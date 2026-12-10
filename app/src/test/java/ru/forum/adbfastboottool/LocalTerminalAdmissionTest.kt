@@ -76,6 +76,9 @@ class LocalTerminalAdmissionTest {
         try {
             assertEquals(DeviceViewModel.LocalTerminalAdmission.USB_BUSY,
                 vm.launchLocalTerminalCommand(this) { fail("Local command started during USB operation") })
+            val session = vm.currentTransportSessionId()
+            assertEquals(R.string.adb_wifi_transport_busy, vm.connectWirelessAdb("127.0.0.1", 5555))
+            assertEquals(session, vm.currentTransportSessionId())
             vm.cancelLocalTerminalCommand()
             assertTrue(usbJob.isActive)
         } finally {

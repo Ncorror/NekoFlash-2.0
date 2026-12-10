@@ -5,7 +5,12 @@ import android.content.res.Configuration
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
 import android.widget.LinearLayout
+import androidx.core.view.descendants
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import org.robolectric.shadows.ShadowDialog
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +22,33 @@ import java.util.Locale
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 34])
 class NavigationLayoutTest {
+    @Test fun connectionPanelOpensWirelessAdbWithoutACable() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            activity.findViewById<View>(R.id.tabSettings).performClick()
+            activity.findViewById<View>(R.id.usbPanel).performClick()
+            val panel = ShadowDialog.getLatestDialog() as BottomSheetDialog
+            val buttons = (panel.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
+            val files = buttons.first { it.text == activity.getString(R.string.adb_device_files) }
+            val wifi = buttons.first { it.text == activity.getString(R.string.adb_wifi_title) }
+            assertFalse(files.isEnabled)
+            assertTrue(wifi.performClick())
+            assertFalse(panel.isShowing)
+            val pairing = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            assertTrue(pairing.isShowing)
+            assertEquals(activity.getString(R.string.close_upper),
+                pairing.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).text.toString())
+            pairing.dismiss()
+            assertTrue(activity.findViewById<View>(R.id.pageSettings).isShown)
+        } finally {
+            controller.pause().stop().destroy()
+            OnboardingGate.endSession()
+        }
+    }
+
     @Test fun largeRussianLabelsLeaveRoomForContentAndStayInsideNavigation() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {

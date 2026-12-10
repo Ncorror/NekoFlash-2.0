@@ -83,14 +83,15 @@ def run():
                 'Unrelated UI still visible on Sideload: ' + unrelated)
     home = ET.parse(base / 'res/layout/page_home.xml').getroot()
     home_ids = [node.attrib.get(AND + 'id') for node in home.iter()]
-    for action in ['btnAdbWifi', 'btnAdbDeviceFiles']:
-        require(home_ids.count('@+id/' + action) == 1, 'Home ADB action missing: ' + action)
-        require('R.id.' + action + ').setOnClickListener' in main, 'Home ADB action not wired: ' + action)
+    panel = main.split('private fun showUsbPanel()', 1)[1].split('private fun updateOtgStatus()', 1)[0]
+    for action, handler in [('btnAdbWifi', 'openAdbWifiDialog()'), ('btnAdbDeviceFiles', 'openAdbDeviceFiles()')]:
+        require('@+id/' + action not in home_ids, 'Connection action is still on Home: ' + action)
+        require(handler in panel, 'Connection panel lost action: ' + handler)
     nav = (base / 'res/layout/activity_main.xml').read_text(encoding='utf-8')
     for tab in ['tabHome','tabFastboot','tabAdb','tabUnlock','tabSettings']:
         require(nav.count('android:id="@+id/' + tab + '"') == 1, 'Missing fifth-tab shell ID: ' + tab)
     require('Sideload' in (base/'res/values-ru/strings.xml').read_text(encoding='utf-8'), 'Sideload tab label missing')
-    print(f'PASS: {len(xmls)} XML resources parsed; Sideload 3-button Choose/Clear/Start contract, Home ADB tools, Settings import fallback; RU/EN; original transport hashes; 5 tabs')
+    print(f'PASS: {len(xmls)} XML resources parsed; Sideload 3-button Choose/Clear/Start contract, connection-panel ADB tools, Settings import fallback; RU/EN; original transport hashes; 5 tabs')
 
 if __name__ == '__main__':
     run()

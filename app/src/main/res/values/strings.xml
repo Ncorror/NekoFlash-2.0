@@ -34,7 +34,6 @@
     <string name="delete_upper">DELETE</string>
     <string name="cancel_upper">Cancel</string>
     <string name="close_upper">CLOSE</string>
-    <string name="home_adb_actions_title">ADB · Connection and files</string>
     <string name="adb_device_files">Device files</string>
     <string name="adb_device_files_location">Device files · %1$s</string>
     <string name="adb_device_files_up">Up</string>
@@ -382,8 +381,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="device_max_download_value">Max download: %1$s%2$s%3$s%4$s</string>
     <string name="console_resize_handle_desc">Drag up to open Terminal and logs, or drag down to collapse.</string>
 
-    <string name="device_transport_placeholder">USB: —\nSession: —</string>
-    <string name="device_transport_value">USB: %1$s\nSession: %2$s</string>
+    <string name="device_transport_value">%1$s\nSession: %2$s</string>
     <string name="console_peek_hint">Drag up: terminal and live logs</string>
     <string name="device_bool_yes">yes</string>
     <string name="device_bool_no">no</string>
@@ -505,10 +503,10 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="layout_sideload_confirm_message">File: %1$s\nSize: %2$s\n\nRecovery will process this ZIP. This may overwrite installed partitions or user data. Start only when the target device is ready.</string>
     <string name="layout_sideload_zip_required">Note: this file has no .zip extension. Recovery will decide whether it is a valid package.</string>
     <string name="layout_sideload_empty_zip">This ZIP is empty. Nothing was sent.</string>
-    <string name="shell_usb_panel_desc">USB connection details</string>
+    <string name="shell_usb_panel_desc">Open connection and device tools</string>
     <string name="shell_terminal_open_desc">Open terminal</string>
     <string name="shell_terminal_icon">&gt;_</string>
-    <string name="shell_usb_details_title">USB connection</string>
+    <string name="shell_usb_details_title">Connection</string>
     <string name="shell_usb_mode">Mode: %1$s</string>
     <string name="shell_usb_otg">%1$s</string>
     <string name="shell_usb_devices_count">USB devices: %1$d</string>
@@ -526,8 +524,6 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="home_android_unknown">Android: unavailable</string>
     <string name="home_android_value">Android: %1$s</string>
     <string name="home_advanced_information">Extended information</string>
-    <string name="home_model_specs">Model specifications</string>
-    <string name="home_specs_unavailable">No verified offline specifications for this model. Device information above is sourced from USB diagnostics.</string>
     <string name="operation_center_collapse">Minimize</string>
     <string name="flash_rev7_quick">Quick Flash</string>
     <string name="flash_rev7_mass">Mass Flash</string>
@@ -702,4 +698,9 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="mi_unlock_success_detail">The bootloader confirmed the unlock command. Wait for the device to finish any data wipe and start. Returning to Fastboot is not required.</string>
     <string name="mi_unlock_device_failed">Mi Unlock device stage %1$s: %2$s</string>
     <string name="mi_unlock_result_unconfirmed">The unlock result is not confirmed: %1$s. Check the device after it starts; do not repeat the unlock automatically.</string>
+    <string name="connection_file_mode">Device files require an ADB connection with file access.</string>
+    <string name="adb_wifi_transport_busy">The current operation or connection change must finish first.</string>
+    <string name="home_hide_details">Hide device details</string>
+    <string name="home_link_usb">USB · OTG</string>
+    <string name="home_link_wifi">ADB over Wi-Fi</string>
 </resources>

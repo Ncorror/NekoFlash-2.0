@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 25 November 2026
+**Updated:** 10 December 2026
 
 ## Signed release
 
@@ -16,6 +16,12 @@
 Public assets are the signed APK, its SHA-256 file and the required filesystem corresponding-source archive. Alpha11 through alpha14 remain available as historical signed releases.
 
 ## Development snapshot
+
+### Home and connection panel — 10 December 2026
+
+The top connection status opens Wireless ADB and Device files from all five pages. Home shows live device information with expandable session and partition details. Wireless connection changes now check for unfinished operations under the same lock used to start a transfer. Wireless pairing and reconnect on physical devices remain to be verified.
+
+PR [#121](https://github.com/Ncorror/NekoFlash-2.0/pull/121) merged as `ebfb00d`. Its [post-merge run](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/47564132005) passed the build, JVM tests and API 34. On API 26 the landscape terminal input had zero height after recreation.
 
 ### Post-PR119 stabilization — 25 November 2026 (merged, automated tests green)
 

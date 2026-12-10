@@ -50,6 +50,7 @@
                 android:id="@+id/tvStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:drawableEnd="@drawable/ic_expand_more"
                 android:ellipsize="end"
                 android:fontFamily="monospace"
                 android:maxLines="1"

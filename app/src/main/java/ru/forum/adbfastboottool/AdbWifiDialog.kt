@@ -124,7 +124,13 @@ internal class AdbWifiDialog(
             connecting = true
             updateDraft(Draft(endpoint.host, endpoint.port.toString(), pairPort.text.toString()))
             // Do not declare success here: DeviceViewModel reports the real connection state.
-            viewModel.connectWirelessAdb(endpoint.host, endpoint.port)
+            val error = viewModel.connectWirelessAdb(endpoint.host, endpoint.port)
+            if (error != null) {
+                connecting = false
+                pairedGuid = null
+                showStatus(error)
+                return
+            }
             dialog.dismiss()
         }
 
@@ -216,10 +222,10 @@ internal class AdbWifiDialog(
             // Preserve a successful pairing while retrying a delayed CONNECT advertisement.
             startDiscovery()
         })
-        if (viewModel.adbProtocol?.isWireless == true) {
+        viewModel.adbProtocol?.takeIf { it.isWireless }?.let { wireless ->
             root.addView(button(R.string.adb_wifi_disconnect) {
-                if (viewModel.adbProtocol?.isWireless == true) viewModel.disconnectCurrent()
-                dialog.dismiss()
+                val error = viewModel.disconnectWirelessAdb(wireless)
+                if (error == null) dialog.dismiss() else showStatus(error)
             })
         }
 

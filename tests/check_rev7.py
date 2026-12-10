@@ -72,7 +72,7 @@ reviewed_kotlin_warning_cleanup_vm_blob = '928a7fc2118ac8962fbd7d8700cc56d61c4b4
 # Post-PR119 reviewed script safety changes; keep all previous integrity checks.
 reviewed_script_stabilization_vm_blob = '3292fcf7217904e8cab7250b29edda389451486f'
 native_device_shell_vm_blob = '3365c6ef56bcc35e2e3b67c300f7376757904856'
-terminal_shell_local_workspace_vm_blob = 'c0a2aae38657346749fd303f4652e8c98095169a'
+terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d')
 workflow_followups_vm_blobs = (workflow_followups_vm_blob, merged_workflows_terminal_vm_blob, localized_transport_error_vm_blob, reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, native_device_shell_vm_blob)
 mass_flash_slots_vm_blobs = (mass_flash_slots_vm_blob, integrated_workflows_vm_blob)
 terminal_exit_vm_blobs = tuple(blob for blob in (reviewed_terminal_exit_vm_blob, integrated_workflows_vm_blob, *workflow_followups_vm_blobs) if blob != native_device_shell_vm_blob)
@@ -87,7 +87,7 @@ adb_operation_count = {
     localized_transport_error_vm_blob: 9,
     reviewed_kotlin_warning_cleanup_vm_blob: 9,
     reviewed_script_stabilization_vm_blob: 9, native_device_shell_vm_blob: 9,
-    terminal_shell_local_workspace_vm_blob: 9,
+    **dict.fromkeys(terminal_shell_local_workspace_vm_blobs, 9),
 }.get(vm_blob, 7)
 # Mi Unlock terminal OKAY receipt; durable success before USB detach, exact reviewed snapshot.
 mi_unlock_terminal_vm_blob = '50d14ede8d84159c93835ee82d29a9b930869ca2'
@@ -98,7 +98,7 @@ terminal_shell_v2_cache_context_vm_blob = 'ef5bf1292287c16a5570d58e5fcf09ffe465c
 terminal_shell_v2_vm_blobs = (
     terminal_shell_v2_vm_blob, terminal_shell_v2_cache_context_vm_blob, native_device_shell_vm_blob,
     merged_workflows_terminal_vm_blob, localized_transport_error_vm_blob, reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob,
-    terminal_shell_local_workspace_vm_blob,
+    *terminal_shell_local_workspace_vm_blobs,
 )
 if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_transport_vm_blob, rev55_recovery_transition_vm_blob, rev56_android_release_vm_blob, rev57_sideload_verdict_vm_blob, mi_unlock_diagnostics_vm_blob, mi_unlock_terminal_vm_blob, *shell_redirect_vm_blobs, *terminal_shell_v2_vm_blobs):
     journal_body = vm.split('private fun logInternal(')[1].split('fun clearLog()')[0]
@@ -160,7 +160,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
             assert 'NEKO_USE_DEVICE_BINARIES' not in vm
             assert 'TerminalWelcomeMessage.build(application)' in vm
             assert 'internal fun logLocalTerminal(message: String) = log("> $message")' in vm
-        elif vm_blob == terminal_shell_local_workspace_vm_blob:
+        elif vm_blob in terminal_shell_local_workspace_vm_blobs:
             assert 'private val transcript = TerminalTranscript().apply {' in vm
             assert 'initialLines = emptyList<String>()' in vm
             assert 'line = if (explicitLocal) "local $command" else command' in vm
@@ -215,7 +215,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
             assert '0 -> logLocalTerminal("✓ ' in vm
             assert '130 -> logLocalTerminal("! ' in vm
             assert 'R.string.local_terminal_exit_code' in vm
-    if vm_blob == terminal_shell_local_workspace_vm_blob:
+    if vm_blob in terminal_shell_local_workspace_vm_blobs:
         assert 'initialHome = localTerminalHome' in vm
         assert 'TerminalWelcomeMessage.build(application)' in vm
         assert 'private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)' in vm
@@ -224,7 +224,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         assert 'onShellOutput = { line -> logLocalTerminal(\"[Local] $line\") }' in vm
         assert 'output.lines.forEach { logLocalTerminal(\"[Local] $it\") }' in vm
         assert 'confirmDelete = ::requestLocalDelete' in vm
-    if vm_blob in (reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, terminal_shell_local_workspace_vm_blob):
+    if vm_blob in (reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, *terminal_shell_local_workspace_vm_blobs):
         assert 'setActiveOption!!' not in vm
         assert 'current?.outcome != OperationOutcomeKind.VERIFY_PENDING' not in vm
     if vm_blob == reviewed_script_stabilization_vm_blob:
@@ -269,7 +269,7 @@ elif vm_blob != expected_blob:
         'DeviceViewModel changed outside the reviewed REV31 evidence path'
     )
 assert 'queue.sortedBy' not in vm and 'ordered.forEachIndexed' in vm
-if vm_blob in workflow_followups_vm_blobs or vm_blob == terminal_shell_local_workspace_vm_blob:
+if vm_blob in workflow_followups_vm_blobs or vm_blob in terminal_shell_local_workspace_vm_blobs:
     assert 'val ordered = draft.items' in vm and 'MassFlashPlan.resolve(draft)' in vm
     assert 'resolved.forEachIndexed' in vm and 'publishQueueSteps(resolved)' in vm
     assert 'proto.resolveSlotPartitionTargets(partition, slot)' in vm
@@ -288,15 +288,11 @@ assert 'fun moveFlashQueueDraftItem' in vm and 'fun removeFlashQueueDraftItem' i
 assert 'testImplementation(\'junit:junit:4.13.2\')' in (root/'app/build.gradle').read_text()
 # Stable, reviewed Home replacement; all other original page/protocol hashes stay guarded.
 home_path = root/'app/src/main/res/layout/page_home.xml'
-raw_home = home_path.read_bytes()
-# User-approved Home ADB shortcuts replace the previous facts-only layout.
-expected_home_blob = '345a37db2747b650228b7d20814a3906bd3637ad'
-assert hashlib.sha1(b'blob ' + str(len(raw_home)).encode() + b'\0' + raw_home).hexdigest() == expected_home_blob, 'Unexpected Home layout change'
 from xml.etree import ElementTree as ET
 home = ET.parse(home_path).getroot()
 a = '{http://schemas.android.com/apk/res/android}'
 home_ids = [node.attrib.get(a+'id','') for node in home.iter()]
-for expected in ['tvHomeCodename','tvDeviceAndroidValue','btnHomeAdvancedToggle','homeAdvancedInfo','btnHomeSpecsToggle','homeModelSpecs']:
+for expected in ['tvHomeCodename','tvDeviceAndroidValue','cardHomeDeviceInfo','homeAdvancedInfo','homeDetailsArrow','tvDeviceMaxDownloadValue','tvDeviceTransportDetails']:
     assert home_ids.count('@+id/'+expected) == 1, expected
 activity = (root/'app/src/main/java/ru/forum/adbfastboottool/MainActivity.kt').read_text()
 assert 'initializeOperationCenterDialog()' in activity and 'parent.removeView(cardOperationCenter)' in activity

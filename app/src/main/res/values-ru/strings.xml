@@ -34,7 +34,6 @@
     <string name="delete_upper">УДАЛИТЬ</string>
     <string name="cancel_upper">ОТМЕНА</string>
     <string name="close_upper">ЗАКРЫТЬ</string>
-    <string name="home_adb_actions_title">ADB · Подключение и файлы</string>
     <string name="adb_device_files">Файлы устройства</string>
     <string name="adb_device_files_location">Файлы устройства · %1$s</string>
     <string name="adb_device_files_up">Вверх</string>
@@ -386,8 +385,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="device_max_download_value">Макс. загрузка: %1$s%2$s%3$s%4$s</string>
     <string name="console_resize_handle_desc">Потяните вверх, чтобы открыть терминал и логи, или вниз, чтобы свернуть.</string>
 
-    <string name="device_transport_placeholder">USB: —\nСессия: —</string>
-    <string name="device_transport_value">USB: %1$s\nСессия: %2$s</string>
+    <string name="device_transport_value">%1$s\nСессия: %2$s</string>
     <string name="console_peek_hint">Потяните вверх: терминал и логи</string>
     <string name="device_bool_yes">да</string>
     <string name="device_bool_no">нет</string>
@@ -509,10 +507,10 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="layout_sideload_confirm_message">Файл: %1$s\nРазмер: %2$s\n\nRecovery обработает этот ZIP. Он может перезаписать разделы или удалить данные. Запускай только на подготовленном устройстве.</string>
     <string name="layout_sideload_zip_required">Внимание: у файла нет расширения .zip. Допустимость пакета проверит Recovery.</string>
     <string name="layout_sideload_empty_zip">ZIP пустой. Передача не запускалась.</string>
-    <string name="shell_usb_panel_desc">USB-подключение: подробности</string>
+    <string name="shell_usb_panel_desc">Открыть подключение и инструменты устройства</string>
     <string name="shell_terminal_open_desc">Открыть терминал</string>
     <string name="shell_terminal_icon">&gt;_</string>
-    <string name="shell_usb_details_title">USB-подключение</string>
+    <string name="shell_usb_details_title">Подключение</string>
     <string name="shell_usb_mode">Режим: %1$s</string>
     <string name="shell_usb_otg">%1$s</string>
     <string name="shell_usb_devices_count">USB-устройств: %1$d</string>
@@ -530,8 +528,6 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="home_android_unknown">Android: недоступно</string>
     <string name="home_android_value">Android: %1$s</string>
     <string name="home_advanced_information">Расширенная информация</string>
-    <string name="home_model_specs">Характеристики модели</string>
-    <string name="home_specs_unavailable">Проверенные офлайн-характеристики для этой модели отсутствуют. Сведения выше получены из USB-диагностики.</string>
     <string name="operation_center_collapse">Свернуть</string>
     <string name="flash_rev7_quick">Быстрая</string>
     <string name="flash_rev7_mass">Массовая</string>
@@ -708,4 +704,9 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="mi_unlock_success_detail">Загрузчик подтвердил команду разблокировки. Дождись завершения очистки данных, если она выполняется, и запуска устройства. Возвращаться в Fastboot не нужно.</string>
     <string name="mi_unlock_device_failed">Mi Unlock, этап на устройстве %1$s: %2$s</string>
     <string name="mi_unlock_result_unconfirmed">Результат разблокировки не подтверждён: %1$s. Проверь устройство после запуска; не повторяй разблокировку автоматически.</string>
+    <string name="connection_file_mode">Для просмотра файлов требуется ADB-подключение с доступом к файлам.</string>
+    <string name="adb_wifi_transport_busy">Дождись завершения текущей операции или смены подключения.</string>
+    <string name="home_hide_details">Скрыть подробности об устройстве</string>
+    <string name="home_link_usb">USB · OTG</string>
+    <string name="home_link_wifi">ADB по Wi-Fi</string>
 </resources>
