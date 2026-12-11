@@ -36,10 +36,10 @@ abstract class RenderLauncherPalette extends DefaultTask {
                     int r = recolor(red, red, chroma, (rgb >> 16) & 255, weight)
                     int g = recolor(green, red, chroma, (rgb >> 8) & 255, weight)
                     int b = recolor(blue, red, chroma, rgb & 255, weight)
-                    bitmap.setRGB(x, y, (pixel & 0xff000000 as int) | (r << 16) | (g << 8) | b)
+                    bitmap.setRGB(x, y, (pixel & (int) 0xff000000) | (r << 16) | (g << 8) | b)
                 }
             }
-            File target = outputDirectory.file(source.parentFile.name + '/ic_launcher_palette.png').get().asFile
+            File target = outputDirectory.file(source.parentFile.name + '/ic_launcher_foreground.png').get().asFile
             target.parentFile.mkdirs()
             ImageIO.write(bitmap, 'png', target)
         }
@@ -52,7 +52,7 @@ abstract class RenderLauncherPalette extends DefaultTask {
 }
 
 ext.launcherPaletteTask = tasks.register('renderLauncherPalette', RenderLauncherPalette) {
-    originals.from(fileTree('src/main/res') { include 'mipmap-*/ic_launcher_foreground.png' })
+    originals.from(fileTree('launcher-artwork') { include 'mipmap-*/ic_launcher_foreground.png' })
     colors.set(layout.projectDirectory.file('src/main/res/values/colors.xml'))
     outputDirectory.set(layout.buildDirectory.dir('generated/launcherPalette/res'))
 }

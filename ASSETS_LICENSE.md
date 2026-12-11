@@ -21,14 +21,16 @@ The following files are NekoFlash project artwork and are excluded from the
 Apache-2.0 grant:
 
 - `app/src/main/res/drawable-nodpi/bg_welcome.jpg`
-- `app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png`
-- `app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png`
-- `app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png`
-- `app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png`
-- `app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png`
+- `app/launcher-artwork/mipmap-mdpi/ic_launcher_foreground.png`
+- `app/launcher-artwork/mipmap-hdpi/ic_launcher_foreground.png`
+- `app/launcher-artwork/mipmap-xhdpi/ic_launcher_foreground.png`
+- `app/launcher-artwork/mipmap-xxhdpi/ic_launcher_foreground.png`
+- `app/launcher-artwork/mipmap-xxxhdpi/ic_launcher_foreground.png`
 - `app/src/main/res/drawable/ic_launcher_monochrome.xml`
 - `docs/artwork/nekoflash_launcher_circle_cat_v6.0.0.png`
 - `docs/artwork/nekoflash_launcher_monochrome_v5.9.13.svg`
+
+The generated Android launcher foregrounds use the same project artwork terms.
 
 Project attribution: Copyright 2026 Ncorror, to the extent copyright or related
 rights apply. These assets were created with AI-assisted tooling and manual
