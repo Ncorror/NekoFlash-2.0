@@ -5,7 +5,12 @@ import android.content.res.Configuration
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
 import android.widget.LinearLayout
+import androidx.core.view.descendants
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import org.robolectric.shadows.ShadowDialog
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +22,41 @@ import java.util.Locale
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 34])
 class NavigationLayoutTest {
+    @Test fun homeFactsAndHeaderWirelessShortcutWorkWithoutACable() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            activity.findViewById<View>(R.id.tabHome).performClick()
+            assertTrue(activity.findViewById<View>(R.id.homeDeviceFacts).isShown)
+            assertTrue(activity.findViewById<View>(R.id.tvDeviceAndroidValue).isShown)
+            assertTrue(activity.findViewById<View>(R.id.cardHomeDeviceInfo).performClick())
+            assertTrue(activity.findViewById<View>(R.id.homeAdvancedInfo).isShown)
+            assertEquals(activity.getString(R.string.layout_model_empty),
+                activity.findViewById<android.widget.TextView>(R.id.tvDeviceProductValue).text)
+            activity.findViewById<View>(R.id.tabSettings).performClick()
+            activity.findViewById<View>(R.id.usbPanel).performClick()
+            val panel = ShadowDialog.getLatestDialog() as BottomSheetDialog
+            val buttons = (panel.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
+            val files = buttons.first { it.text == activity.getString(R.string.adb_device_files) }
+            assertFalse(files.isEnabled)
+            assertTrue(buttons.first { it.text == activity.getString(R.string.adb_wifi_title) }.performClick())
+            assertFalse(panel.isShowing)
+            ShadowDialog.getLatestDialog().dismiss()
+            assertTrue(activity.findViewById<View>(R.id.btnHeaderWifi).performClick())
+            val pairing = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            assertTrue(pairing.isShowing)
+            assertEquals(activity.getString(R.string.close_upper),
+                pairing.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).text.toString())
+            pairing.dismiss()
+            assertTrue(activity.findViewById<View>(R.id.pageSettings).isShown)
+        } finally {
+            controller.pause().stop().destroy()
+            OnboardingGate.endSession()
+        }
+    }
+
     @Test fun largeRussianLabelsLeaveRoomForContentAndStayInsideNavigation() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
@@ -33,6 +73,12 @@ class NavigationLayoutTest {
             root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, width, height)
+            val wifi = root.findViewById<View>(R.id.btnHeaderWifi)
+            val terminal = root.findViewById<View>(R.id.btnTerminalOpen)
+            val status = root.findViewById<View>(R.id.usbPanel)
+            assertTrue(status.width > 0 && status.right <= wifi.left && wifi.right <= terminal.left)
+            assertEquals(terminal.width, wifi.width)
+            assertEquals(terminal.height, wifi.height)
             val navigation = root.findViewById<LinearLayout>(R.id.bottomNavigation)
             assertTrue("Navigation consumed the content area", navigation.height < 120 * density)
             assertTrue(root.findViewById<View>(R.id.contentContainer).height > height / 2)

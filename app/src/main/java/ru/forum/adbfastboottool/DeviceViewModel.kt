@@ -710,14 +710,23 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         AdbWirelessClient(wirelessAdbKeys).pair(host, port, code)
     }
 
-    internal fun connectWirelessAdb(host: String, port: Int) {
-        if (transportRestartRequired.get()) {
-            log(text(R.string.adb_wifi_restart_transport))
-            _connectionState.postValue(ConnectionState.ERROR)
-            return
-        }
+    /** Called under operationLaunchLock before changing the generation or touching the live transport. */
+    private fun wirelessChangeError(): Int? = when {
+        viewModelCleared.get() || transportRestartRequired.get() -> R.string.adb_wifi_restart_transport
+        connectionJob?.isCompleted == false || hasUnfinishedUsbOperation() -> R.string.adb_wifi_transport_busy
+        else -> null
+    }
+
+    internal fun disconnectWirelessAdb(expected: AdbProtocol): Int? = synchronized(operationLaunchLock) {
+        wirelessChangeError()?.let { return@synchronized it }
+        if (adbProtocol !== expected || !expected.isWireless) return@synchronized R.string.adb_device_files_connection_changed
+        disconnectCurrent()
+        null
+    }
+
+    internal fun connectWirelessAdb(host: String, port: Int): Int? {
         synchronized(operationLaunchLock) {
-            if (viewModelCleared.get()) return
+            wirelessChangeError()?.let { return it }
             val generation = connectionGeneration.incrementAndGet()
             val endpoint = if (':' in host) "[$host]:$port" else "$host:$port"
             pendingUsbTargetKey = null
@@ -756,6 +765,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             connectionJob = transitionJob
             transitionJob.start()
+            return null
         }
     }
 

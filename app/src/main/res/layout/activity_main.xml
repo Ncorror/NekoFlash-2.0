@@ -39,6 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@drawable/bg_otg_strip"
+            android:foreground="?attr/selectableItemBackground"
             android:contentDescription="@string/shell_usb_panel_desc"
             android:clickable="true"
             android:focusable="true"
@@ -70,6 +71,18 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/btnHeaderWifi"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_otg_strip"
+            android:foreground="?attr/selectableItemBackground"
+            android:padding="12dp"
+            android:contentDescription="@string/adb_wifi_title"
+            android:tooltipText="@string/adb_wifi_title"
+            app:srcCompat="@drawable/ic_wifi" />
+
         <!-- A single-line, fixed-size terminal trigger; MaterialButton had
              minimum insets that wrapped >_ into two lines on narrow displays. -->
         <TextView
@@ -78,6 +91,7 @@
             android:layout_height="48dp"
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_otg_strip"
+            android:foreground="?attr/selectableItemBackground"
             android:contentDescription="@string/shell_terminal_open_desc"
             android:clickable="true"
             android:focusable="true"
@@ -88,7 +102,7 @@
             android:textColor="@color/accent"
             android:textSize="18sp" />
 
-        <!-- Keep legacy scan ID/handler available without adding a third header button. -->
+        <!-- Scan is available in the connection sheet. -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnScan"
             android:layout_width="0dp"

@@ -1,0 +1,58 @@
+import groovy.transform.CompileStatic
+import javax.imageio.ImageIO
+import org.w3c.dom.Element
+import javax.xml.parsers.DocumentBuilderFactory
+
+/** Render the original launcher artwork at its native densities, keeping every pixel in place. */
+@CacheableTask
+@CompileStatic
+abstract class RenderLauncherPalette extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getOriginals()
+
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getColors()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void render() {
+        def xml = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(colors.get().asFile)
+        def entries = xml.getElementsByTagName('color')
+        Element accent = (0..<entries.length).collect { (Element) entries.item(it) }.find { it.getAttribute('name') == 'accent' }
+        int rgb = Integer.decode(accent.textContent.trim())
+        for (File source : originals.files) {
+            def bitmap = ImageIO.read(source)
+            for (int y = 0; y < bitmap.height; y++) {
+                for (int x = 0; x < bitmap.width; x++) {
+                    int pixel = bitmap.getRGB(x, y)
+                    int red = (pixel >> 16) & 255, green = (pixel >> 8) & 255, blue = pixel & 255
+                    // Saturated cyan carries the glow. A smooth ramp retains the steel and white highlights.
+                    int cool = Math.min(green, blue) - red
+                    if (cool <= 0) continue
+                    int weight = Math.min(48, cool)
+                    int chroma = Math.max(green, blue) - red
+                    int r = recolor(red, red, chroma, (rgb >> 16) & 255, weight)
+                    int g = recolor(green, red, chroma, (rgb >> 8) & 255, weight)
+                    int b = recolor(blue, red, chroma, rgb & 255, weight)
+                    bitmap.setRGB(x, y, (pixel & (int) 0xff000000) | (r << 16) | (g << 8) | b)
+                }
+            }
+            File target = outputDirectory.file(source.parentFile.name + '/ic_launcher_foreground.png').get().asFile
+            target.parentFile.mkdirs()
+            ImageIO.write(bitmap, 'png', target)
+        }
+    }
+
+    private static int recolor(int original, int base, int chroma, int accent, int weight) {
+        int tinted = base + (chroma * accent + 127).intdiv(255)
+        return (original * (48 - weight) + tinted * weight + 24).intdiv(48)
+    }
+}
+
+ext.launcherPaletteTask = tasks.register('renderLauncherPalette', RenderLauncherPalette) {
+    originals.from(fileTree('launcher-artwork') { include 'mipmap-*/ic_launcher_foreground.png' })
+    colors.set(layout.projectDirectory.file('src/main/res/values/colors.xml'))
+    outputDirectory.set(layout.buildDirectory.dir('generated/launcherPalette/res'))
+}

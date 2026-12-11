@@ -117,10 +117,10 @@
             android:insetBottom="0dp"
             android:text="@string/layout_sideload_start"
             android:textAllCaps="false"
-            android:textColor="@color/on_accent"
+            android:textColor="@color/nf_primary_action_text"
             android:textSize="15sp"
             android:textStyle="bold"
-            app:backgroundTint="@color/accent"
+            app:backgroundTint="@color/nf_primary_action_background"
             app:cornerRadius="11dp"
             android:minHeight="52dp" />
 
