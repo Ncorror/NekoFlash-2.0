@@ -597,7 +597,7 @@ class MainActivity : AppCompatActivity() {
             // CoordinatorLayout restores the Material behavior after onStart,
             // without invoking its state callback. Reconcile only after that
             // restore, when ViewModel and transcript observers are ready.
-            consoleDockController.restoreState(savedInstanceState?.getBoolean("rev26.terminal.open") == true)
+            consoleDockController.restoreState(savedInstanceState)
         }
         if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_WIFI_OPEN) == true) {
             openAdbWifiDialog()
@@ -628,7 +628,7 @@ class MainActivity : AppCompatActivity() {
         outState.putBoolean(STATE_OPERATION_CENTER_OPEN, centerPosition != null)
         outState.putBoolean(STATE_OPERATION_STEPS_VISIBLE, operationStepsVisibleForCurrentRun)
         if (centerPosition != null) outState.putInt(STATE_OPERATION_CENTER_SCROLL, centerPosition)
-        if (::consoleDockController.isInitialized) outState.putBoolean("rev26.terminal.open", consoleDockController.isExpanded)
+        if (::consoleDockController.isInitialized) consoleDockController.saveState(outState)
         outState.putStringArrayList("rev26.terminal.history", ArrayList(commandHistory))
         outState.putInt("rev26.terminal.historyIndex", historyIndex)
         super.onSaveInstanceState(outState)

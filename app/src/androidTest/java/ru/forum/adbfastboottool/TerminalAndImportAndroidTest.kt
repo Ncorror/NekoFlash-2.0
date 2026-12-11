@@ -570,7 +570,12 @@ class TerminalAndImportAndroidTest {
                 AndroidUiCapture.save(scenario, "terminal-keyboard.png")
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 waitUi(scenario) { ViewCompat.getRootWindowInsets(it.findViewById(R.id.rootCoordinator))?.isVisible(WindowInsetsCompat.Type.ime()) != true }
-                scenario.recreate(); waitUi(scenario, "terminal expanded") { expanded(it) }
+                scenario.recreate()
+                waitUi(scenario, "terminal restored with dismissed IME") {
+                    expanded(it) && it.hasWindowFocus() &&
+                        ViewCompat.getRootWindowInsets(it.findViewById(R.id.rootCoordinator))
+                            ?.isVisible(WindowInsetsCompat.Type.ime()) == false
+                }
                 scenario.onActivity {
                     assertEquals("adb shell echo draft", it.findViewById<EditText>(R.id.etCommand).text.toString())
                     it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -593,7 +598,8 @@ class TerminalAndImportAndroidTest {
                     val inputBar = activity.findViewById<View>(R.id.consoleInputBar)
                     val controls = listOf(
                         activity.findViewById<View>(R.id.btnConsoleClose),
-                        activity.findViewById<View>(R.id.etCommand)
+                        activity.findViewById<View>(R.id.etCommand),
+                        activity.findViewById<View>(R.id.btnSend)
                     )
                     val visibility = controls.map { view ->
                         val rect = Rect()
@@ -614,6 +620,9 @@ class TerminalAndImportAndroidTest {
                 }
                 scenario.onActivity {
                     visible(it.findViewById(R.id.btnConsoleClose))
+                    assertEquals("Rotation must preserve a dismissed keyboard", false,
+                        ViewCompat.getRootWindowInsets(it.findViewById(R.id.rootCoordinator))
+                            ?.isVisible(WindowInsetsCompat.Type.ime()))
                     val editor = it.findViewById<PtyInputEditText>(R.id.etCommand)
                     visible(editor)
                     assertEquals("Draft must survive rotation", "adb shell echo draft", editor.text.toString())
