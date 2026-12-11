@@ -3,7 +3,7 @@
     <item android:drawable="@color/bg_base" />
     <item android:gravity="center">
         <bitmap
-            android:src="@mipmap/ic_launcher_foreground"
+            android:src="@mipmap/ic_launcher_palette"
             android:gravity="center" />
     </item>
 </layer-list>

@@ -236,6 +236,12 @@ class InterfacePolishAndroidTest {
             }
             scenario.onActivity {
                 assertEquals(View.VISIBLE, it.findViewById<View>(page).visibility)
+                fullyVisible(it.findViewById(R.id.btnHeaderWifi))
+                fullyVisible(it.findViewById(R.id.btnTerminalOpen))
+                if (tab == R.id.tabHome) {
+                    fullyVisible(it.findViewById(R.id.homeDeviceHeading))
+                    assertTrue(it.findViewById<View>(R.id.homeDeviceFacts).isShown)
+                }
                 assertEquals("Главная", it.findViewById<TextView>(R.id.tabHome).text.toString())
                 tabs.forEach { (button, _, _) ->
                     val label = it.findViewById<TextView>(button)

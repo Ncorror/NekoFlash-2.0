@@ -522,10 +522,11 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="shell_usb_refresh">Обновить / поиск устройств</string>
     <string name="shell_usb_diagnostics">Журналы и диагностика</string>
     <string name="home_device_image_placeholder">Фото модели недоступно; стандартная иллюстрация NekoFlash</string>
-    <string name="home_actual_device_facts">СВЕДЕНИЯ ОБ УСТРОЙСТВЕ</string>
-    <string name="home_codename_unknown">Codename: недоступно</string>
-    <string name="home_codename_value">Codename: %1$s</string>
-    <string name="home_android_unknown">Android: недоступно</string>
+    <string name="home_actual_device_facts">Сведения об устройстве</string>
+    <string name="home_connect_hint">Подключи второй телефон по USB или Wi-Fi.</string>
+    <string name="home_codename_unknown">Кодовое имя: —</string>
+    <string name="home_codename_value">Кодовое имя: %1$s</string>
+    <string name="home_android_unknown">Android: —</string>
     <string name="home_android_value">Android: %1$s</string>
     <string name="home_advanced_information">Расширенная информация</string>
     <string name="operation_center_collapse">Свернуть</string>

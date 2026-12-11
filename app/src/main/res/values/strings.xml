@@ -518,10 +518,11 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="shell_usb_refresh">Refresh / scan devices</string>
     <string name="shell_usb_diagnostics">Logs and diagnostics</string>
     <string name="home_device_image_placeholder">Neutral device illustration</string>
-    <string name="home_actual_device_facts">DEVICE INFORMATION</string>
-    <string name="home_codename_unknown">Codename: unavailable</string>
+    <string name="home_actual_device_facts">Device information</string>
+    <string name="home_connect_hint">Connect the other phone by USB or Wi-Fi.</string>
+    <string name="home_codename_unknown">Codename: —</string>
     <string name="home_codename_value">Codename: %1$s</string>
-    <string name="home_android_unknown">Android: unavailable</string>
+    <string name="home_android_unknown">Android: —</string>
     <string name="home_android_value">Android: %1$s</string>
     <string name="home_advanced_information">Extended information</string>
     <string name="operation_center_collapse">Minimize</string>

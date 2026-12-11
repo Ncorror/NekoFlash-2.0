@@ -22,21 +22,29 @@ import java.util.Locale
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 34])
 class NavigationLayoutTest {
-    @Test fun connectionPanelOpensWirelessAdbWithoutACable() {
+    @Test fun homeFactsAndHeaderWirelessShortcutWorkWithoutACable() {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         OnboardingGate.complete()
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
             val activity = controller.get()
+            activity.findViewById<View>(R.id.tabHome).performClick()
+            assertTrue(activity.findViewById<View>(R.id.homeDeviceFacts).isShown)
+            assertTrue(activity.findViewById<View>(R.id.tvDeviceAndroidValue).isShown)
+            assertTrue(activity.findViewById<View>(R.id.cardHomeDeviceInfo).performClick())
+            assertTrue(activity.findViewById<View>(R.id.homeAdvancedInfo).isShown)
+            assertEquals(activity.getString(R.string.layout_model_empty),
+                activity.findViewById<android.widget.TextView>(R.id.tvDeviceProductValue).text)
             activity.findViewById<View>(R.id.tabSettings).performClick()
             activity.findViewById<View>(R.id.usbPanel).performClick()
             val panel = ShadowDialog.getLatestDialog() as BottomSheetDialog
             val buttons = (panel.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
             val files = buttons.first { it.text == activity.getString(R.string.adb_device_files) }
-            val wifi = buttons.first { it.text == activity.getString(R.string.adb_wifi_title) }
             assertFalse(files.isEnabled)
-            assertTrue(wifi.performClick())
+            assertTrue(buttons.first { it.text == activity.getString(R.string.adb_wifi_title) }.performClick())
             assertFalse(panel.isShowing)
+            ShadowDialog.getLatestDialog().dismiss()
+            assertTrue(activity.findViewById<View>(R.id.btnHeaderWifi).performClick())
             val pairing = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
             assertTrue(pairing.isShowing)
             assertEquals(activity.getString(R.string.close_upper),
@@ -65,6 +73,12 @@ class NavigationLayoutTest {
             root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, width, height)
+            val wifi = root.findViewById<View>(R.id.btnHeaderWifi)
+            val terminal = root.findViewById<View>(R.id.btnTerminalOpen)
+            val status = root.findViewById<View>(R.id.usbPanel)
+            assertTrue(status.width > 0 && status.right <= wifi.left && wifi.right <= terminal.left)
+            assertEquals(terminal.width, wifi.width)
+            assertEquals(terminal.height, wifi.height)
             val navigation = root.findViewById<LinearLayout>(R.id.bottomNavigation)
             assertTrue("Navigation consumed the content area", navigation.height < 120 * density)
             assertTrue(root.findViewById<View>(R.id.contentContainer).height > height / 2)

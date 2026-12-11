@@ -637,6 +637,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupButtons() {
         findViewById<Button>(R.id.btnScan).setOnClickListener { updateOtgStatus(); scanForDevices() }
         findViewById<View>(R.id.usbPanel).setOnClickListener { showUsbPanel() }
+        findViewById<View>(R.id.btnHeaderWifi).setOnClickListener { openAdbWifiDialog() }
         findViewById<View>(R.id.btnTerminalOpen).setOnClickListener {
             openConsole(requestCommandFocus = true)
         }
@@ -4655,36 +4656,24 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("SdCardPath")
     private fun updateDeviceOverview() {
-        val diagnostics = viewModel.currentFastbootDiagnostics()
-        val inventory = viewModel.currentFastbootPartitionInventory()
-        val connectionInfo = viewModel.currentConnectionInfo()
-        val modeText = connectionStatusPresentation().first.removePrefix("● ")
-
         val activeAdb = viewModel.adbProtocol?.takeIf { it.isConnected }
+        val fastbootConnected = viewModel.fastbootProtocol?.isConnected == true
+        val connected = activeAdb != null || fastbootConnected
+        val diagnostics = if (fastbootConnected) viewModel.currentFastbootDiagnostics() else null
+        val inventory = if (fastbootConnected) viewModel.currentFastbootPartitionInventory() else null
+        val connectionInfo = if (connected) viewModel.currentConnectionInfo() else null
+        val modeText = connectionStatusPresentation().first.removePrefix("● ")
         val adbBanner = activeAdb?.currentDiagnostics()?.remoteBanner
-        val connected = activeAdb != null || viewModel.fastbootProtocol?.isConnected == true
-        val expanded = connected && homeDetailsExpanded
         val card = findViewById<View>(R.id.cardHomeDeviceInfo)
-        card.isClickable = connected
-        card.isFocusable = connected
-        val clickAction = AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK
-        if (connected) {
-            ViewCompat.replaceAccessibilityAction(card, clickAction,
-                getString(if (expanded) R.string.home_hide_details else R.string.home_advanced_information), null)
-        } else {
-            ViewCompat.removeAccessibilityAction(card, clickAction.id)
-        }
-        findViewById<View>(R.id.homeDeviceFacts).isVisible = connected
-        findViewById<View>(R.id.homeDetailsArrow).apply {
-            isVisible = connected
-            rotation = if (expanded) 180f else 0f
-        }
-        findViewById<View>(R.id.homeAdvancedInfo).isVisible = expanded
-        val product = diagnostics?.product
-            ?: inventory?.product
-            ?: adbBanner?.let { adbBannerProperty(it, "ro.product.model") }
-            ?: extractConnectionField(connectionInfo, "Device").takeUnless { activeAdb?.isWireless == true }
-            ?: "—"
+        ViewCompat.replaceAccessibilityAction(card, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+            getString(if (homeDetailsExpanded) R.string.home_hide_details else R.string.home_advanced_information), null)
+        findViewById<View>(R.id.homeDetailsArrow).rotation = if (homeDetailsExpanded) 180f else 0f
+        findViewById<View>(R.id.homeAdvancedInfo).isVisible = homeDetailsExpanded
+        val fastbootProduct = diagnostics?.product ?: inventory?.product
+        val usbProductName = if (connected && activeAdb?.isWireless != true) {
+            extractConnectionField(connectionInfo, "Device")?.takeUnless { it.startsWith("/dev/") }
+        } else null
+        val product = fastbootProduct ?: adbBanner?.let { adbBannerProperty(it, "ro.product.model") } ?: usbProductName
         val slot = when (inventory?.topology) {
             FastbootPartitionInventory.SlotTopology.LEGACY_A_ONLY -> getString(R.string.device_topology_legacy)
             FastbootPartitionInventory.SlotTopology.A_B ->
@@ -4710,7 +4699,7 @@ class MainActivity : AppCompatActivity() {
         } ?: ""
 
         val actualCodename = adbBanner?.let { adbBannerProperty(it, "ro.product.device") }
-            ?: if (viewModel.fastbootProtocol?.isConnected == true) product.takeUnless { it == "—" } else null
+            ?: fastbootProduct
         val actualAndroid = if (
             activeAdb?.peerMode == AdbProtocol.PeerMode.DEVICE &&
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB
@@ -4724,15 +4713,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvDeviceAndroidValue).text = actualAndroid?.let {
             getString(R.string.home_android_value, it)
         } ?: getString(R.string.home_android_unknown)
-        findViewById<TextView>(R.id.tvDeviceModeValue).apply {
-            isVisible = connected
-            text = getString(R.string.device_mode_value, modeText)
+        val idle = (viewModel.connectionState.value ?: DeviceViewModel.ConnectionState.NONE) == DeviceViewModel.ConnectionState.NONE
+        findViewById<TextView>(R.id.tvDeviceModeValue).text = if (!connected && idle) {
+            getString(R.string.home_connect_hint)
+        } else {
+            getString(R.string.device_mode_value, modeText)
         }
-        findViewById<TextView>(R.id.tvDeviceProductValue).text = if (connected) product else modeText
+        findViewById<TextView>(R.id.tvDeviceProductValue).text = product ?: getString(R.string.layout_model_empty)
         findViewById<TextView>(R.id.tvDeviceSlotValue).text =
             getString(R.string.device_slot_value, slotDisplay)
         findViewById<TextView>(R.id.tvDeviceUnlockedValue).text =
-            getString(R.string.device_bootloader_value, unlocked)
+            getString(R.string.device_bootloader_value, unlocked + vbl)
         val maxFetch = diagnostics?.maxFetchSizeRaw?.let { raw ->
             val bytes = diagnostics.maxFetchSizeBytes
             if (bytes != null && bytes > 0L) "$raw / ${formatFileSize(bytes)}" else raw
@@ -4765,7 +4756,7 @@ class MainActivity : AppCompatActivity() {
             superPart,
             inventoryPart
         )
-        val session = viewModel.currentTransportSessionId() ?: "—"
+        val session = (if (connected) viewModel.currentTransportSessionId() else null) ?: "—"
         val transportInfo = connectionInfo
             ?.split(" | ")
             ?.drop(1)
@@ -4778,7 +4769,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.tvDeviceTransportDetails).text = getString(
             R.string.device_transport_value,
-            transportInfo,
+            transportInfo + serialno,
             session
         )
     }
@@ -5007,20 +4998,20 @@ class MainActivity : AppCompatActivity() {
         val tv = tvOtgStatus ?: return
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST)) {
             tv.text = getString(R.string.shell_usb_compact_unsupported)
-            tv.setTextColor("#E06C75".toColorInt())
+            tv.setTextColor(getColor(R.color.log_error))
             return
         }
         val hasDevices = try { usbManager.deviceList.isNotEmpty() } catch (_: Exception) { false }
         if (hasDevices) {
             tv.text = getString(R.string.shell_usb_compact_active)
-            tv.setTextColor("#69C779".toColorInt())
+            tv.setTextColor(getColor(R.color.log_success))
         } else {
             tv.text = getString(R.string.shell_usb_compact_idle)
-            tv.setTextColor("#F2B766".toColorInt())
+            tv.setTextColor(getColor(R.color.text_secondary))
         }
     }
 
-    private fun connectionStatusPresentation(): Pair<String, String> {
+    private fun connectionStatusPresentation(): Pair<String, Int> {
         val transport = when (viewModel.connectionState.value ?: DeviceViewModel.ConnectionState.NONE) {
             DeviceViewModel.ConnectionState.NONE -> ConnectionModeUiPolicy.Transport.NONE
             DeviceViewModel.ConnectionState.CONNECTING -> ConnectionModeUiPolicy.Transport.CONNECTING
@@ -5044,16 +5035,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         return when (ConnectionModeUiPolicy.resolve(transport, adbMode, fastbootd)) {
-            ConnectionModeUiPolicy.DisplayMode.NO_DEVICE -> getString(R.string.status_no_device) to "#758397"
-            ConnectionModeUiPolicy.DisplayMode.CONNECTING -> getString(R.string.status_connecting) to "#F2B766"
-            ConnectionModeUiPolicy.DisplayMode.FASTBOOT_BOOTLOADER -> getString(R.string.status_fastboot) to "#E9782B"
-            ConnectionModeUiPolicy.DisplayMode.FASTBOOTD -> getString(R.string.status_fastbootd) to "#E98B49"
-            ConnectionModeUiPolicy.DisplayMode.FASTBOOT_UNKNOWN -> getString(R.string.status_fastboot_unknown) to "#AEB8C5"
-            ConnectionModeUiPolicy.DisplayMode.ADB_SYSTEM -> getString(R.string.status_adb_system) to "#69C779"
-            ConnectionModeUiPolicy.DisplayMode.ADB_RECOVERY -> getString(R.string.status_adb_recovery) to "#6FB7D8"
-            ConnectionModeUiPolicy.DisplayMode.ADB_SIDELOAD -> getString(R.string.status_adb_sideload) to "#F2B766"
-            ConnectionModeUiPolicy.DisplayMode.ADB_UNKNOWN -> getString(R.string.status_adb_unknown) to "#AEB8C5"
-            ConnectionModeUiPolicy.DisplayMode.ERROR -> getString(R.string.status_error) to "#E06C75"
+            ConnectionModeUiPolicy.DisplayMode.NO_DEVICE -> getString(R.string.status_no_device) to R.color.text_muted
+            ConnectionModeUiPolicy.DisplayMode.CONNECTING -> getString(R.string.status_connecting) to R.color.log_warning
+            ConnectionModeUiPolicy.DisplayMode.FASTBOOT_BOOTLOADER -> getString(R.string.status_fastboot) to R.color.accent
+            ConnectionModeUiPolicy.DisplayMode.FASTBOOTD -> getString(R.string.status_fastbootd) to R.color.log_command
+            ConnectionModeUiPolicy.DisplayMode.FASTBOOT_UNKNOWN -> getString(R.string.status_fastboot_unknown) to R.color.text_secondary
+            ConnectionModeUiPolicy.DisplayMode.ADB_SYSTEM -> getString(R.string.status_adb_system) to R.color.log_success
+            ConnectionModeUiPolicy.DisplayMode.ADB_RECOVERY -> getString(R.string.status_adb_recovery) to R.color.log_transport
+            ConnectionModeUiPolicy.DisplayMode.ADB_SIDELOAD -> getString(R.string.status_adb_sideload) to R.color.log_warning
+            ConnectionModeUiPolicy.DisplayMode.ADB_UNKNOWN -> getString(R.string.status_adb_unknown) to R.color.text_secondary
+            ConnectionModeUiPolicy.DisplayMode.ERROR -> getString(R.string.status_error) to R.color.log_error
         }
     }
 
@@ -5061,7 +5052,7 @@ class MainActivity : AppCompatActivity() {
         if (!::tvStatus.isInitialized) return
         val (text, color) = connectionStatusPresentation()
         tvStatus.text = text
-        tvStatus.setTextColor(color.toColorInt())
+        tvStatus.setTextColor(getColor(color))
     }
 
     private fun renderOperationProgressUi(rawProgress: DeviceViewModel.OperationProgress?) {
