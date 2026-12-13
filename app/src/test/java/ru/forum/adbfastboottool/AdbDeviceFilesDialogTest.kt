@@ -102,10 +102,19 @@ class AdbDeviceFilesDialogTest {
             dialog.findViewById<View>(R.id.transferAction)!!.performClick()
             assertEquals("/sdcard/Download", sent)
             other.performClick()
+            val cancelled = ShadowDialog.getLatestDialog() as AlertDialog
+            cancelled.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(null, received)
+            assertTrue(dialog.isShowing)
+            other.performClick()
             val confirm = ShadowDialog.getLatestDialog() as AlertDialog
             assertEquals(null, received)
             confirm.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            // AppCompat posts the button callback and dismiss to the main looper.
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals("/sdcard/Download/", received)
+            assertFalse(dialog.isShowing)
         } finally { controller.pause().stop().destroy() }
     }
 }
