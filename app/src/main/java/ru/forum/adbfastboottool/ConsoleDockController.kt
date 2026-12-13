@@ -1,6 +1,8 @@
 package ru.forum.adbfastboottool
 
+import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -121,8 +123,26 @@ internal class ConsoleDockController(
         }
     }
 
-    /** Called after Android restores CoordinatorLayout/BottomSheet view state. */
-    fun restoreState(expanded: Boolean) {
+    fun saveState(outState: Bundle) {
+        outState.putBoolean(STATE_OPEN, isExpanded)
+        val insets = ViewCompat.getRootWindowInsets(root)
+        if (isExpanded && insets != null) {
+            outState.putBoolean(STATE_IME_HIDDEN, !insets.isVisible(WindowInsetsCompat.Type.ime()))
+        }
+    }
+
+    /** Called after Android restores the sheet and editor, before the window takes focus. */
+    fun restoreState(savedState: Bundle?) {
+        val expanded = savedState?.getBoolean(STATE_OPEN) == true
+        if (expanded && savedState?.getBoolean(STATE_IME_HIDDEN) == true) {
+            // Back can dismiss the keyboard while leaving the editor focused. On
+            // API 26 restoring that focus can reopen it on the next rotation.
+            val window = activity.window
+            val adjustMode = window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE.inv()
+            window.setSoftInputMode(adjustMode or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            hideCommandIme()
+        }
+
         val target = if (expanded) BottomSheetBehavior.STATE_EXPANDED else BottomSheetBehavior.STATE_COLLAPSED
         if (behavior.state == target) {
             renderState(target)
@@ -362,6 +382,8 @@ internal class ConsoleDockController(
     }
 
     private companion object {
+        const val STATE_OPEN = "rev26.terminal.open"
+        const val STATE_IME_HIDDEN = "terminal.ime_hidden"
         const val HALF_EXPANDED_RATIO = 0.55f
     }
 }

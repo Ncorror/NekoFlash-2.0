@@ -130,6 +130,13 @@ android {
     }
 }
 
+apply from: 'launcher-palette.gradle'
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.res.addGeneratedSourceDirectory(launcherPaletteTask, { it.outputDirectory })
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget("17")

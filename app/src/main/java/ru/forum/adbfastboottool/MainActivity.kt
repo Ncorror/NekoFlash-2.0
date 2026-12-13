@@ -47,6 +47,8 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -128,6 +130,7 @@ class MainActivity : AppCompatActivity() {
     private var operationHiddenProgressFingerprint: String? = null
     private var operationCancelRequested: Boolean = false
     private var terminalShowsLocalCommand = false
+    private var homeDetailsExpanded = false
     private var terminalWelcomePending = true
     private var followConsoleAfterCommand = false
     private var consoleFollowTail = false
@@ -344,7 +347,6 @@ class MainActivity : AppCompatActivity() {
         historyIndex = savedInstanceState?.getInt("rev26.terminal.historyIndex", commandHistory.size) ?: commandHistory.size
         tvStatus = findViewById(R.id.tvStatus)
         tvOtgStatus = findViewById(R.id.tvOtgStatus)
-        updateOtgStatus()
         cardOperationCenter = findViewById(R.id.cardOperationCenter)
         operationCenterDetails = findViewById(R.id.operationCenterDetails)
         operationCenterScroll = findViewById(R.id.operationCenterScroll)
@@ -367,6 +369,7 @@ class MainActivity : AppCompatActivity() {
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
         viewModel = DeviceSessionStore.attachUi(application)
         viewModelReady = true
+        updateOtgStatus()
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
         selectedSideloadSource = restoreSideloadSelection(savedInstanceState)
         // A non-null Bundle can also belong to a process Android has killed.
@@ -406,8 +409,11 @@ class MainActivity : AppCompatActivity() {
         }
         viewModel.workspaceImport.state.observe(this) { renderWorkspaceImport(it) }
 
-        viewModel.connectionState.observe(this) {
+        viewModel.connectionState.observe(this) { state ->
+            if (DeviceConnectionService.keepsConnection(state)) DeviceConnectionService.start(this, viewModel)
+            if (state != DeviceViewModel.ConnectionState.ADB) adbDeviceFilesDialog?.dismiss()
             refreshConnectionStatusLabel()
+            updateOtgStatus()
             updateSideloadSelectionUi()
             updateDeviceOverview()
             if (selectedWindow == "unlock") buildUnlockPage()
@@ -531,6 +537,7 @@ class MainActivity : AppCompatActivity() {
         }
         registerMassBatchImageLauncher()
         registerAdbPushDocumentLauncher()
+        homeDetailsExpanded = savedInstanceState?.getBoolean(STATE_HOME_DETAILS_EXPANDED) == true
         setupButtons()
         setupFastbootWorkflowUi()
         initializeOperationCenterDialog()
@@ -593,10 +600,15 @@ class MainActivity : AppCompatActivity() {
             // CoordinatorLayout restores the Material behavior after onStart,
             // without invoking its state callback. Reconcile only after that
             // restore, when ViewModel and transcript observers are ready.
-            consoleDockController.restoreState(savedInstanceState?.getBoolean("rev26.terminal.open") == true)
+            consoleDockController.restoreState(savedInstanceState)
         }
         if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_WIFI_OPEN) == true) {
             openAdbWifiDialog()
+        } else if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_FILES_OPEN) == true &&
+            viewModel.pendingAdbPushLocation == null) {
+            viewModel.lastAdbFilesLocation?.takeIf { isAdbFilesProtocolCurrent(it.protocol) }?.let {
+                openAdbDeviceFiles(it.protocol, it.directory)
+            }
         }
     }
 
@@ -605,12 +617,14 @@ class MainActivity : AppCompatActivity() {
         outState.putString("mass_picker_partition", pendingMassPartition)
         if (::massQueueUi.isInitialized) outState.putBundle("mass_queue_ui", massQueueUi.saveFormState())
         outState.putBundle(STATE_ADB_WIFI_DRAFT, adbWifiDraft.toBundle())
+        outState.putBoolean(STATE_ADB_FILES_OPEN, adbDeviceFilesDialog?.isShowing == true)
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
         selectedSideloadSource?.let { source ->
             outState.putString(STATE_SIDELOAD_URI, source.uri.toString())
             outState.putString(STATE_SIDELOAD_NAME, source.displayName)
             source.sizeHint?.let { outState.putLong(STATE_SIDELOAD_SIZE, it) }
         }
+        outState.putBoolean(STATE_HOME_DETAILS_EXPANDED, homeDetailsExpanded)
         outState.putString(STATE_SELECTED_WINDOW, selectedWindow)
         outState.putString(STATE_OPERATION_SESSION_ID, operationSessionId)
         outState.putBoolean(STATE_HIDE_STORED_OPERATION_PROGRESS, operationStoredProgressHidden)
@@ -623,7 +637,7 @@ class MainActivity : AppCompatActivity() {
         outState.putBoolean(STATE_OPERATION_CENTER_OPEN, centerPosition != null)
         outState.putBoolean(STATE_OPERATION_STEPS_VISIBLE, operationStepsVisibleForCurrentRun)
         if (centerPosition != null) outState.putInt(STATE_OPERATION_CENTER_SCROLL, centerPosition)
-        if (::consoleDockController.isInitialized) outState.putBoolean("rev26.terminal.open", consoleDockController.isExpanded)
+        if (::consoleDockController.isInitialized) consoleDockController.saveState(outState)
         outState.putStringArrayList("rev26.terminal.history", ArrayList(commandHistory))
         outState.putInt("rev26.terminal.historyIndex", historyIndex)
         super.onSaveInstanceState(outState)
@@ -632,6 +646,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupButtons() {
         findViewById<Button>(R.id.btnScan).setOnClickListener { updateOtgStatus(); scanForDevices() }
         findViewById<View>(R.id.usbPanel).setOnClickListener { showUsbPanel() }
+        findViewById<View>(R.id.btnHeaderWifi).setOnClickListener { openAdbWifiDialog() }
         findViewById<View>(R.id.btnTerminalOpen).setOnClickListener {
             openConsole(requestCommandFocus = true)
         }
@@ -640,13 +655,9 @@ class MainActivity : AppCompatActivity() {
         // Режим перезагрузки в блоке прошивки — то же меню, что было на главной.
         findViewById<View>(R.id.btnFlashRebootMode).setOnClickListener { showRebootMenu() }
         findViewById<Button>(R.id.btnHomeRefreshData).setOnClickListener { refreshDeviceDataFromUi() }
-        findViewById<View>(R.id.btnHomeAdvancedToggle).setOnClickListener {
-            val details = findViewById<View>(R.id.homeAdvancedInfo)
-            details.isVisible = !details.isVisible
-        }
-        findViewById<View>(R.id.btnHomeSpecsToggle).setOnClickListener {
-            val specs = findViewById<View>(R.id.homeModelSpecs)
-            specs.isVisible = !specs.isVisible
+        findViewById<View>(R.id.cardHomeDeviceInfo).setOnClickListener {
+            homeDetailsExpanded = !homeDetailsExpanded
+            updateDeviceOverview()
         }
         findViewById<View>(R.id.btnOperationCenterMinimize).setOnClickListener { operationCenterDialog?.dismiss() }
         btnOperationFullSteps.setOnClickListener {
@@ -712,8 +723,6 @@ class MainActivity : AppCompatActivity() {
         }
         updateSideloadSelectionUi()
         // Wireless ADB and remote files are Home shortcuts; workspace Import is in Settings.
-        findViewById<View>(R.id.btnAdbDeviceFiles).setOnClickListener { openAdbDeviceFiles() }
-        findViewById<View>(R.id.btnAdbWifi).setOnClickListener { openAdbWifiDialog() }
 
         findViewById<Button>(R.id.btnCancel).setOnClickListener {
             requestOperationCancelFromUi()
@@ -2461,24 +2470,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun openAdbWifiDialog() {
         if (adbWifiDialog?.isShowing == true) return
-        adbWifiDialog = AdbWifiDialog(this, viewModel, lifecycleScope, adbWifiDraft) { adbWifiDraft = it }.show()
+        adbWifiDialog = AdbWifiDialog(this, viewModel, lifecycleScope, adbWifiDraft,
+            openFiles = { openAdbDeviceFiles() },
+            updateDraft = { adbWifiDraft = it }
+        ).show()
     }
 
     @SuppressLint("SdCardPath") // The path belongs to the connected ADB device.
     private fun openAdbDeviceFiles(
         protocol: AdbProtocol? = viewModel.adbProtocol,
-        directory: String = "/sdcard"
+        directory: String? = null
     ) {
-        if (protocol?.isConnected != true) {
-            Toast.makeText(this, R.string.error_no_adb, Toast.LENGTH_SHORT).show()
+        if (protocol?.isConnected != true || protocol.peerMode == AdbProtocol.PeerMode.SIDELOAD) {
+            Toast.makeText(this, R.string.connection_file_mode, Toast.LENGTH_SHORT).show()
             return
         }
+        val initialDirectory = directory
+            ?: viewModel.lastAdbFilesLocation?.takeIf { it.protocol === protocol }?.directory
+            ?: if (protocol.peerMode == AdbProtocol.PeerMode.DEVICE) "/sdcard/Download" else "/sdcard"
+        adbDeviceFilesDialog?.dismiss()
         adbDeviceFilesDialog = AdbDeviceFilesDialog(
             activity = this,
-            initialDirectory = directory,
+            initialDirectory = initialDirectory,
             list = { viewModel.listAdbDeviceFiles(protocol, it) },
             pull = { pullAdbDeviceFile(protocol, it) },
-            send = { chooseAdbPushDocuments(protocol, it) }
+            send = { chooseAdbPushDocuments(protocol, it) },
+            onDirectoryChanged = { viewModel.lastAdbFilesLocation = DeviceViewModel.AdbPushLocation(protocol, it) }
         ).also { it.show() }
     }
 
@@ -4571,7 +4588,7 @@ class MainActivity : AppCompatActivity() {
     private fun logBatteryOptimizationState() {
         val powerManager = getSystemService(PowerManager::class.java)
         if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
-            viewModel.log("⚠️ For long flashing, it is recommended to disable battery optimization: Battery button.")
+            viewModel.log(DiagnosticLogPolicy.Level.WARNING, getString(R.string.battery_long_operation_hint))
         }
     }
 
@@ -4656,15 +4673,24 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("SdCardPath")
     private fun updateDeviceOverview() {
-        val diagnostics = viewModel.currentFastbootDiagnostics()
-        val inventory = viewModel.currentFastbootPartitionInventory()
-        val connectionInfo = viewModel.currentConnectionInfo()
+        val activeAdb = viewModel.adbProtocol?.takeIf { it.isConnected }
+        val fastbootConnected = viewModel.fastbootProtocol?.isConnected == true
+        val connected = activeAdb != null || fastbootConnected
+        val diagnostics = if (fastbootConnected) viewModel.currentFastbootDiagnostics() else null
+        val inventory = if (fastbootConnected) viewModel.currentFastbootPartitionInventory() else null
+        val connectionInfo = if (connected) viewModel.currentConnectionInfo() else null
         val modeText = connectionStatusPresentation().first.removePrefix("● ")
-
-        val product = diagnostics?.product
-            ?: inventory?.product
-            ?: extractConnectionField(connectionInfo, "Device")
-            ?: "—"
+        val adbBanner = activeAdb?.currentDiagnostics()?.remoteBanner
+        val card = findViewById<View>(R.id.cardHomeDeviceInfo)
+        ViewCompat.replaceAccessibilityAction(card, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+            getString(if (homeDetailsExpanded) R.string.home_hide_details else R.string.home_advanced_information), null)
+        findViewById<View>(R.id.homeDetailsArrow).rotation = if (homeDetailsExpanded) 180f else 0f
+        findViewById<View>(R.id.homeAdvancedInfo).isVisible = homeDetailsExpanded
+        val fastbootProduct = diagnostics?.product ?: inventory?.product
+        val usbProductName = if (connected && activeAdb?.isWireless != true) {
+            extractConnectionField(connectionInfo, "Device")?.takeUnless { it.startsWith("/dev/") }
+        } else null
+        val product = fastbootProduct ?: adbBanner?.let { adbBannerProperty(it, "ro.product.model") } ?: usbProductName
         val slot = when (inventory?.topology) {
             FastbootPartitionInventory.SlotTopology.LEGACY_A_ONLY -> getString(R.string.device_topology_legacy)
             FastbootPartitionInventory.SlotTopology.A_B ->
@@ -4689,10 +4715,8 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.device_extra_bootloader_version, it)
         } ?: ""
 
-        val activeAdb = viewModel.adbProtocol?.takeIf { it.isConnected }
-        val adbBanner = activeAdb?.currentDiagnostics()?.remoteBanner
         val actualCodename = adbBanner?.let { adbBannerProperty(it, "ro.product.device") }
-            ?: if (viewModel.fastbootProtocol?.isConnected == true) product.takeUnless { it == "—" } else null
+            ?: fastbootProduct
         val actualAndroid = if (
             activeAdb?.peerMode == AdbProtocol.PeerMode.DEVICE &&
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB
@@ -4706,13 +4730,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvDeviceAndroidValue).text = actualAndroid?.let {
             getString(R.string.home_android_value, it)
         } ?: getString(R.string.home_android_unknown)
-        findViewById<TextView>(R.id.tvDeviceModeValue).text =
+        val idle = (viewModel.connectionState.value ?: DeviceViewModel.ConnectionState.NONE) == DeviceViewModel.ConnectionState.NONE
+        findViewById<TextView>(R.id.tvDeviceModeValue).text = if (!connected && idle) {
+            getString(R.string.home_connect_hint)
+        } else {
             getString(R.string.device_mode_value, modeText)
-        findViewById<TextView>(R.id.tvDeviceProductValue).text = product
+        }
+        findViewById<TextView>(R.id.tvDeviceProductValue).text = product ?: getString(R.string.layout_model_empty)
         findViewById<TextView>(R.id.tvDeviceSlotValue).text =
             getString(R.string.device_slot_value, slotDisplay)
         findViewById<TextView>(R.id.tvDeviceUnlockedValue).text =
-            getString(R.string.device_bootloader_value, unlocked)
+            getString(R.string.device_bootloader_value, unlocked + vbl)
         val maxFetch = diagnostics?.maxFetchSizeRaw?.let { raw ->
             val bytes = diagnostics.maxFetchSizeBytes
             if (bytes != null && bytes > 0L) "$raw / ${formatFileSize(bytes)}" else raw
@@ -4745,16 +4773,20 @@ class MainActivity : AppCompatActivity() {
             superPart,
             inventoryPart
         )
-        val session = viewModel.currentTransportSessionId() ?: "—"
+        val session = (if (connected) viewModel.currentTransportSessionId() else null) ?: "—"
         val transportInfo = connectionInfo
             ?.split(" | ")
             ?.drop(1)
             ?.joinToString(" • ")
             ?.ifBlank { null }
             ?: "—"
-        findViewById<TextView>(R.id.tvDeviceWorkspaceValue).text = getString(
+        findViewById<TextView>(R.id.tvDeviceWorkspaceValue).apply {
+            isVisible = connected
+            setText(if (activeAdb?.isWireless == true) R.string.home_link_wifi else R.string.home_link_usb)
+        }
+        findViewById<TextView>(R.id.tvDeviceTransportDetails).text = getString(
             R.string.device_transport_value,
-            transportInfo,
+            transportInfo + serialno,
             session
         )
     }
@@ -4884,12 +4916,31 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
-        val title = TextView(this).apply {
-            text = getString(R.string.shell_usb_details_title)
-            textSize = 18f
-            setTextColor(getColor(R.color.text_primary))
+        val controls = ConnectionUi(this)
+        root.addView(controls.header(R.string.shell_usb_details_title, R.drawable.ic_connection_usb) {
+            dialog.dismiss()
+        })
+        val filesButton = controls.action(R.string.adb_device_files, true, R.drawable.ic_device_folder) {
+            dialog.dismiss()
+            openAdbDeviceFiles()
         }
-        root.addView(title)
+        root.addView(filesButton)
+        val filesHint = controls.label(R.string.connection_file_mode)
+        root.addView(filesHint)
+        root.addView(controls.action(R.string.adb_wifi_title, icon = R.drawable.ic_wifi) {
+            dialog.dismiss()
+            openAdbWifiDialog()
+        })
+        fun updateFileAction() {
+            val available = viewModel.adbProtocol?.let {
+                it.isConnected && it.peerMode != AdbProtocol.PeerMode.SIDELOAD
+            } == true
+            filesButton.isEnabled = available
+            filesHint.isVisible = !available
+        }
+        updateFileAction()
+        viewModel.connectionState.observe(dialog) { updateFileAction() }
+        viewModel.adbPeerMode.observe(dialog) { updateFileAction() }
         val details = TextView(this).apply {
             textSize = 14f
             setTextColor(getColor(R.color.text_secondary))
@@ -4930,46 +4981,54 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        details.visibility = View.GONE
+        root.addView(controls.action(R.string.shell_usb_refresh) {
+            dialog.dismiss()
+            updateOtgStatus()
+            scanForDevices()
+        })
+        root.addView(controls.action(R.string.connection_usb_details, icon = R.drawable.ic_expand_more) {
+            details.isVisible = !details.isVisible
+        })
         root.addView(details)
-        val refreshButton = MaterialButton(this).apply {
-            text = getString(R.string.shell_usb_refresh)
-            setOnClickListener {
-                dialog.dismiss()
-                updateOtgStatus()
-                scanForDevices() // Reuses the original candidate/permission chooser.
-            }
-        }
-        root.addView(refreshButton)
-        val logsButton = MaterialButton(this).apply {
-            text = getString(R.string.shell_usb_diagnostics)
-            setOnClickListener {
-                dialog.dismiss()
-                showLogsMenu()
-            }
-        }
-        root.addView(logsButton)
+        root.addView(controls.action(R.string.shell_usb_diagnostics, icon = R.drawable.ic_nf_reports) {
+            dialog.dismiss()
+            showLogsMenu()
+        })
         dialog.setContentView(ScrollView(this).apply { addView(root) })
         dialog.show()
     }
 
     private fun updateOtgStatus() {
         val tv = tvOtgStatus ?: return
+        if (viewModel.connectionState.value == DeviceViewModel.ConnectionState.ERROR &&
+            viewModel.currentTransportSessionId()?.startsWith("wifi-adb-") == true) {
+            tv.setText(if (viewModel.adbProtocol?.isWireless == true) R.string.adb_wifi_lost_short
+                else R.string.adb_wifi_failed_short)
+            tv.setTextColor(getColor(R.color.log_warning))
+            return
+        }
+        if (viewModel.adbProtocol?.let { it.isWireless && it.isConnected } == true) {
+            tv.setText(R.string.home_link_wifi)
+            tv.setTextColor(getColor(R.color.text_secondary))
+            return
+        }
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST)) {
             tv.text = getString(R.string.shell_usb_compact_unsupported)
-            tv.setTextColor("#E06C75".toColorInt())
+            tv.setTextColor(getColor(R.color.log_error))
             return
         }
         val hasDevices = try { usbManager.deviceList.isNotEmpty() } catch (_: Exception) { false }
         if (hasDevices) {
             tv.text = getString(R.string.shell_usb_compact_active)
-            tv.setTextColor("#69C779".toColorInt())
+            tv.setTextColor(getColor(R.color.log_success))
         } else {
             tv.text = getString(R.string.shell_usb_compact_idle)
-            tv.setTextColor("#F2B766".toColorInt())
+            tv.setTextColor(getColor(R.color.text_secondary))
         }
     }
 
-    private fun connectionStatusPresentation(): Pair<String, String> {
+    private fun connectionStatusPresentation(): Pair<String, Int> {
         val transport = when (viewModel.connectionState.value ?: DeviceViewModel.ConnectionState.NONE) {
             DeviceViewModel.ConnectionState.NONE -> ConnectionModeUiPolicy.Transport.NONE
             DeviceViewModel.ConnectionState.CONNECTING -> ConnectionModeUiPolicy.Transport.CONNECTING
@@ -4993,16 +5052,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         return when (ConnectionModeUiPolicy.resolve(transport, adbMode, fastbootd)) {
-            ConnectionModeUiPolicy.DisplayMode.NO_DEVICE -> getString(R.string.status_no_device) to "#758397"
-            ConnectionModeUiPolicy.DisplayMode.CONNECTING -> getString(R.string.status_connecting) to "#F2B766"
-            ConnectionModeUiPolicy.DisplayMode.FASTBOOT_BOOTLOADER -> getString(R.string.status_fastboot) to "#E9782B"
-            ConnectionModeUiPolicy.DisplayMode.FASTBOOTD -> getString(R.string.status_fastbootd) to "#E98B49"
-            ConnectionModeUiPolicy.DisplayMode.FASTBOOT_UNKNOWN -> getString(R.string.status_fastboot_unknown) to "#AEB8C5"
-            ConnectionModeUiPolicy.DisplayMode.ADB_SYSTEM -> getString(R.string.status_adb_system) to "#69C779"
-            ConnectionModeUiPolicy.DisplayMode.ADB_RECOVERY -> getString(R.string.status_adb_recovery) to "#6FB7D8"
-            ConnectionModeUiPolicy.DisplayMode.ADB_SIDELOAD -> getString(R.string.status_adb_sideload) to "#F2B766"
-            ConnectionModeUiPolicy.DisplayMode.ADB_UNKNOWN -> getString(R.string.status_adb_unknown) to "#AEB8C5"
-            ConnectionModeUiPolicy.DisplayMode.ERROR -> getString(R.string.status_error) to "#E06C75"
+            ConnectionModeUiPolicy.DisplayMode.NO_DEVICE -> getString(R.string.status_no_device) to R.color.text_muted
+            ConnectionModeUiPolicy.DisplayMode.CONNECTING -> getString(R.string.status_connecting) to R.color.log_warning
+            ConnectionModeUiPolicy.DisplayMode.FASTBOOT_BOOTLOADER -> getString(R.string.status_fastboot) to R.color.accent
+            ConnectionModeUiPolicy.DisplayMode.FASTBOOTD -> getString(R.string.status_fastbootd) to R.color.log_command
+            ConnectionModeUiPolicy.DisplayMode.FASTBOOT_UNKNOWN -> getString(R.string.status_fastboot_unknown) to R.color.text_secondary
+            ConnectionModeUiPolicy.DisplayMode.ADB_SYSTEM -> getString(R.string.status_adb_system) to R.color.log_success
+            ConnectionModeUiPolicy.DisplayMode.ADB_RECOVERY -> getString(R.string.status_adb_recovery) to R.color.log_transport
+            ConnectionModeUiPolicy.DisplayMode.ADB_SIDELOAD -> getString(R.string.status_adb_sideload) to R.color.log_warning
+            ConnectionModeUiPolicy.DisplayMode.ADB_UNKNOWN -> getString(R.string.status_adb_unknown) to R.color.text_secondary
+            ConnectionModeUiPolicy.DisplayMode.ERROR -> getString(R.string.status_error) to R.color.log_error
         }
     }
 
@@ -5010,7 +5069,7 @@ class MainActivity : AppCompatActivity() {
         if (!::tvStatus.isInitialized) return
         val (text, color) = connectionStatusPresentation()
         tvStatus.text = text
-        tvStatus.setTextColor(color.toColorInt())
+        tvStatus.setTextColor(getColor(color))
     }
 
     private fun renderOperationProgressUi(rawProgress: DeviceViewModel.OperationProgress?) {
@@ -5401,7 +5460,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvOperationStripTitle.text = headline
-        tvOperationStripMeta.text = metaText
+        val fileReceipt = progress?.takeIf {
+            finished && it.success && (it.title == getString(R.string.adb_device_files_send_title) ||
+                it.title == getString(R.string.adb_device_files_download_title))
+        }?.detail
+        tvOperationStripMeta.maxLines = if (fileReceipt == null) 1 else 2
+        tvOperationStripMeta.text = fileReceipt ?: metaText
         tvOperationStripPercent.text = percent?.let {
             getString(R.string.layout_operation_progress_percent, it)
         }.orEmpty()
@@ -5703,7 +5767,9 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_SIDELOAD_URI = "sideload_source_uri"
         private const val STATE_SIDELOAD_NAME = "sideload_source_name"
         private const val STATE_SIDELOAD_SIZE = "sideload_source_size"
+        private const val STATE_HOME_DETAILS_EXPANDED = "home_details_expanded"
         private const val STATE_ADB_WIFI_DRAFT = "adb_wifi_draft"
+        private const val STATE_ADB_FILES_OPEN = "adb_files_open"
         private const val STATE_ADB_WIFI_OPEN = "adb_wifi_open"
         private const val STATE_SELECTED_WINDOW = "state_selected_window"
         private const val STATE_OPERATION_SESSION_ID = "state_operation_session_id"

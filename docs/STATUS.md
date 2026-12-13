@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 25 November 2026
+**Updated:** 13 December 2026
 
 ## Signed release
 
@@ -16,6 +16,26 @@
 Public assets are the signed APK, its SHA-256 file and the required filesystem corresponding-source archive. Alpha11 through alpha14 remain available as historical signed releases.
 
 ## Development snapshot
+
+### Home and connection panel — 13 December 2026
+
+All five pages have a dedicated Wi-Fi shortcut beside Terminal. The status panel still offers Device files and USB diagnostics. Home always shows the device fields. Connecting fills in the available values, tapping the card expands transport and partition details, and disconnecting clears the target values. The launcher and splash use an orange palette derived from the app accent and the original cat artwork. The inactive Start Sideload button uses the same disabled colors as Quick Flash. Wireless connection changes now check for unfinished operations under the same lock used to start a transfer. A wireless connection was established on a real phone. Automatic discovery runs only with the Wi-Fi dialog open and the activity started.
+
+PR [#121](https://github.com/Ncorror/NekoFlash-2.0/pull/121) merged as `ebfb00d`. Its [post-merge run](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/47564132005) passed the build, JVM tests and API 34. On API 26 the landscape terminal input had zero height after recreation. PR [#122](https://github.com/Ncorror/NekoFlash-2.0/pull/122) now saves whether the keyboard was dismissed and restores that choice before the window gains focus. The rotation test checks the draft, keyboard, editor, Send and Close at 130% font size.
+
+The phone test on 13 December used a `creek` target running Android 16 over Wireless ADB. Three socket aborts followed host backgrounding by five seconds. Both 524,309-byte uploads completed, once to `/sdcard` and once to `/sdcard/Download`. The latter matched the test file's SHA-256. The archive contained no download back to the host. A foreground connected-device service now keeps established ADB and Fastboot sessions active while the screen is in the background. The Wi-Fi dialog prioritizes code-based pairing and hides raw ports during normal use. Device files opens Downloads in Android system mode, shows both device and host paths, and requires a separate download tap.
+
+The [retest build](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49158728683) at `8f566c4` passed 552 JVM tests, Android Lint and 31 installed tests per API (26 and 34). A second physical run on 13 December kept a single Wi-Fi session through multiple background transitions. The tester switched off Wi-Fi before the final disconnect. All five recorded operations succeeded (three listings and two uploads). The SHA-256 from the host Downloads directory belonged to the original file. No reverse transfer was logged.
+
+The updated connection dialogs separate automatic discovery, manual connection and pairing. Selecting a file replaces the upload action with an explicit download to this phone. Whole-folder downloads require confirmation. Successful transfers report the destination. The USB panel, terminal controls and wireless error messages use the app palette and language.
+
+Branch review found no outstanding changes in the five branches of IQ-HARRY7’s fork. The old integration branch from PR #118 has the same tree as `9baf726`, already merged via #119. The remaining five old fix and discovery branches are ancestors of `ebfb00d`.
+
+Before a release candidate:
+
+- Check the launcher mask and contrast on a physical phone in both themes. Review the narrow Russian layout with large text, particularly the lower navigation and the Wi-Fi pairing form with the keyboard open. Settings and Unlock still mix colored emoji with the monochrome navigation icons.
+- On onyx → vayu verify OTG, Wi-Fi pairing/reconnect and a small file round trip with matching SHA-256. Switch between Android, recovery and Fastboot to confirm that Home shows values for the current target only. [Hardware evidence](HARDWARE_VALIDATION.md)
+- Check file-browser folder restoration across rotation, stopping wireless discovery in the background, and cancellation of child processes started by ROM scripts. Prior hardware results are scoped to the builds recorded in the ledger.
 
 ### Post-PR119 stabilization — 25 November 2026 (merged, automated tests green)
 

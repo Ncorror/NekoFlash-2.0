@@ -19,6 +19,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,6 +36,7 @@ class InterfacePolishAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val prefs get() = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private var previousTheme: String? = null
     private var previousLanguage: String? = null
     private var previousPlatformLanguage = ""
     private val state get() = File(context.filesDir, "execution-state")
@@ -64,6 +66,7 @@ class InterfacePolishAndroidTest {
     @After fun clearEmulatorFixtures() {
         instrumentation.runOnMainSync {
             DeviceSessionStore.viewModelStore.clear()
+            previousTheme?.let { AppTheme.setMode(context, it) }
             setTestLocale(if (Build.VERSION.SDK_INT >= 33) previousPlatformLanguage else previousLanguage.orEmpty())
         }
         prefs.edit().putString("language_tag", previousLanguage).commit()
@@ -236,6 +239,12 @@ class InterfacePolishAndroidTest {
             }
             scenario.onActivity {
                 assertEquals(View.VISIBLE, it.findViewById<View>(page).visibility)
+                fullyVisible(it.findViewById(R.id.btnHeaderWifi))
+                fullyVisible(it.findViewById(R.id.btnTerminalOpen))
+                if (tab == R.id.tabHome) {
+                    fullyVisible(it.findViewById(R.id.homeDeviceHeading))
+                    assertTrue(it.findViewById<View>(R.id.homeDeviceFacts).isShown)
+                }
                 assertEquals("Главная", it.findViewById<TextView>(R.id.tabHome).text.toString())
                 tabs.forEach { (button, _, _) ->
                     val label = it.findViewById<TextView>(button)
@@ -269,7 +278,49 @@ class InterfacePolishAndroidTest {
     }
 
     @Test fun allFiveTabsAndFastbootSectionsRenderInRussian() {
-        ActivityScenario.launch(MainActivity::class.java).use { capturePages(it, "portrait") }
+        // Cover both palettes across the emulator matrix without duplicating the captures.
+        if (Build.VERSION.SDK_INT == 26) {
+            previousTheme = AppTheme.selectedMode(context)
+            instrumentation.runOnMainSync { AppTheme.setMode(context, AppTheme.MODE_DARK) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (Build.VERSION.SDK_INT == 26) {
+                waitUi(scenario) {
+                    it.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                }
+            }
+            capturePages(scenario, "portrait")
+            lateinit var wifi: androidx.appcompat.app.AlertDialog
+            lateinit var files: androidx.appcompat.app.AlertDialog
+            scenario.onActivity { activity ->
+                wifi = AdbWifiDialog(activity, vm(), activity.lifecycleScope, AdbWifiDialog.Draft(), {}, {}).show()
+            }
+            AndroidUiCapture.save(scenario, "wifi-discovery.png")
+            scenario.onActivity { wifi.findViewById<View>(R.id.wifiManual)!!.performClick() }
+            AndroidUiCapture.save(scenario, "wifi-manual.png")
+            scenario.onActivity { activity ->
+                wifi.dismiss()
+                files = AdbDeviceFilesDialog(activity, "/sdcard/Download", list = {
+                    listOf(AdbDeviceDirectory.Entry("Documents", true),
+                        AdbDeviceDirectory.Entry("nekoflash-test.bin", false),
+                        AdbDeviceDirectory.Entry("backup.zip", false))
+                }, pull = { error("Unexpected download") }, send = { error("Unexpected upload") }).show()
+            }
+            AndroidUiCapture.save(scenario, "device-files.png")
+            scenario.onActivity {
+                val rows = files.findViewById<android.widget.ListView>(R.id.deviceEntries)!!
+                assertEquals(3, rows.adapter.count)
+                fullyVisible(files.findViewById<View>(R.id.transferAction)!!)
+                assertTrue(rows.height >= rows.getChildAt(0).height)
+                rows.performItemClick(rows.getChildAt(1), 1, rows.adapter.getItemId(1))
+            }
+            AndroidUiCapture.save(scenario, "device-download.png")
+            scenario.onActivity {
+                assertFalse(files.findViewById<View>(R.id.transferAction)!!.isShown)
+                fullyVisible(files.findViewById<View>(R.id.transferDownload)!!)
+                files.dismiss()
+            }
+        }
     }
 
     private fun shell(command: String): String = instrumentation.uiAutomation.executeShellCommand(command).use {

@@ -39,6 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@drawable/bg_otg_strip"
+            android:foreground="?attr/selectableItemBackground"
             android:contentDescription="@string/shell_usb_panel_desc"
             android:clickable="true"
             android:focusable="true"
@@ -70,6 +71,18 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/btnHeaderWifi"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_otg_strip"
+            android:foreground="?attr/selectableItemBackground"
+            android:padding="12dp"
+            android:contentDescription="@string/adb_wifi_title"
+            android:tooltipText="@string/adb_wifi_title"
+            app:srcCompat="@drawable/ic_wifi" />
+
         <!-- A single-line, fixed-size terminal trigger; MaterialButton had
              minimum insets that wrapped >_ into two lines on narrow displays. -->
         <TextView
@@ -78,6 +91,7 @@
             android:layout_height="48dp"
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_otg_strip"
+            android:foreground="?attr/selectableItemBackground"
             android:contentDescription="@string/shell_terminal_open_desc"
             android:clickable="true"
             android:focusable="true"
@@ -88,7 +102,7 @@
             android:textColor="@color/accent"
             android:textSize="18sp" />
 
-        <!-- Keep legacy scan ID/handler available without adding a third header button. -->
+        <!-- Scan is available in the connection sheet. -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnScan"
             android:layout_width="0dp"
@@ -527,9 +541,16 @@
                 android:paddingStart="0dp"
                 android:paddingEnd="0dp"
                 android:gravity="center"
-                android:text="@string/layout_icon_up"
+                app:icon="@drawable/ic_queue_up"
+                app:iconGravity="textStart"
+                app:iconTint="@color/text_secondary"
+                app:iconPadding="0dp"
+                app:iconSize="20dp"
                 android:textSize="16sp"
                 android:textColor="@color/text_muted"
+                android:stateListAnimator="@null"
+                app:strokeWidth="1dp"
+                app:strokeColor="@color/stroke"
                 app:backgroundTint="@color/bg_card"
                 app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_previous" />
 
@@ -545,10 +566,17 @@
                 android:paddingStart="0dp"
                 android:paddingEnd="0dp"
                 android:gravity="center"
-                android:text="@string/layout_icon_down"
+                app:icon="@drawable/ic_queue_down"
+                app:iconGravity="textStart"
+                app:iconTint="@color/text_secondary"
+                app:iconPadding="0dp"
+                app:iconSize="20dp"
                 android:textSize="16sp"
                 android:textColor="@color/text_muted"
                 android:layout_marginStart="4dp"
+                android:stateListAnimator="@null"
+                app:strokeWidth="1dp"
+                app:strokeColor="@color/stroke"
                 app:backgroundTint="@color/bg_card"
                 app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_next" />
 
@@ -671,7 +699,7 @@
             <LinearLayout
                 android:id="@+id/terminalToolbar"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="48dp"
                 android:layout_below="@id/terminalOperationStatus"
                 android:background="@color/bg_header"
                 android:gravity="center_vertical"
@@ -688,14 +716,14 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTerminalZoomOut"
-                    android:layout_width="36dp"
-                    android:layout_height="32dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="7dp"
                     android:contentDescription="@string/terminal_zoom_out"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
+                    android:insetTop="5dp"
+                    android:insetBottom="5dp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
                     android:padding="0dp"
@@ -717,13 +745,13 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTerminalZoomIn"
-                    android:layout_width="36dp"
-                    android:layout_height="32dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:contentDescription="@string/terminal_zoom_in"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
+                    android:insetTop="5dp"
+                    android:insetBottom="5dp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
                     android:padding="0dp"
@@ -741,17 +769,21 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTerminalCopy"
-                    android:layout_width="64dp"
-                    android:layout_height="32dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:contentDescription="@string/rev26_terminal_copy"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
+                    android:insetTop="5dp"
+                    android:insetBottom="5dp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
                     android:paddingHorizontal="6dp"
-                    android:text="@string/terminal_copy_short"
+                    app:icon="@drawable/ic_terminal_copy"
+                    app:iconSize="21dp"
+                    app:iconTint="@color/accent"
+                    app:iconPadding="0dp"
+                    app:iconGravity="textStart"
                     android:textAllCaps="true"
                     android:textColor="@color/accent"
                     android:textSize="11sp"
