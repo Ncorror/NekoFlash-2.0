@@ -411,6 +411,7 @@ class MainActivity : AppCompatActivity() {
 
         viewModel.connectionState.observe(this) { state ->
             if (DeviceConnectionService.keepsConnection(state)) DeviceConnectionService.start(this, viewModel)
+            if (state != DeviceViewModel.ConnectionState.ADB) adbDeviceFilesDialog?.dismiss()
             refreshConnectionStatusLabel()
             updateOtgStatus()
             updateSideloadSelectionUi()
@@ -603,6 +604,11 @@ class MainActivity : AppCompatActivity() {
         }
         if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_WIFI_OPEN) == true) {
             openAdbWifiDialog()
+        } else if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_FILES_OPEN) == true &&
+            viewModel.pendingAdbPushLocation == null) {
+            viewModel.lastAdbFilesLocation?.takeIf { isAdbFilesProtocolCurrent(it.protocol) }?.let {
+                openAdbDeviceFiles(it.protocol, it.directory)
+            }
         }
     }
 
@@ -611,6 +617,7 @@ class MainActivity : AppCompatActivity() {
         outState.putString("mass_picker_partition", pendingMassPartition)
         if (::massQueueUi.isInitialized) outState.putBundle("mass_queue_ui", massQueueUi.saveFormState())
         outState.putBundle(STATE_ADB_WIFI_DRAFT, adbWifiDraft.toBundle())
+        outState.putBoolean(STATE_ADB_FILES_OPEN, adbDeviceFilesDialog?.isShowing == true)
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
         selectedSideloadSource?.let { source ->
             outState.putString(STATE_SIDELOAD_URI, source.uri.toString())
@@ -4581,7 +4588,7 @@ class MainActivity : AppCompatActivity() {
     private fun logBatteryOptimizationState() {
         val powerManager = getSystemService(PowerManager::class.java)
         if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
-            viewModel.log("⚠️ For long flashing, it is recommended to disable battery optimization: Battery button.")
+            viewModel.log(DiagnosticLogPolicy.Level.WARNING, getString(R.string.battery_long_operation_hint))
         }
     }
 
@@ -4909,29 +4916,21 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
-        val title = TextView(this).apply {
-            text = getString(R.string.shell_usb_details_title)
-            textSize = 18f
-            setTextColor(getColor(R.color.text_primary))
-        }
-        root.addView(title)
-        root.addView(MaterialButton(this).apply {
-            setText(R.string.adb_wifi_title)
-            setOnClickListener {
-                dialog.dismiss()
-                openAdbWifiDialog()
-            }
+        val controls = ConnectionUi(this)
+        root.addView(controls.header(R.string.shell_usb_details_title, R.drawable.ic_connection_usb) {
+            dialog.dismiss()
         })
-        val filesButton = MaterialButton(this).apply {
-            setText(R.string.adb_device_files)
-            setOnClickListener {
-                dialog.dismiss()
-                openAdbDeviceFiles()
-            }
+        val filesButton = controls.action(R.string.adb_device_files, true, R.drawable.ic_device_folder) {
+            dialog.dismiss()
+            openAdbDeviceFiles()
         }
         root.addView(filesButton)
-        val filesHint = TextView(this).apply { setText(R.string.connection_file_mode) }
+        val filesHint = controls.label(R.string.connection_file_mode)
         root.addView(filesHint)
+        root.addView(controls.action(R.string.adb_wifi_title, icon = R.drawable.ic_wifi) {
+            dialog.dismiss()
+            openAdbWifiDialog()
+        })
         fun updateFileAction() {
             val available = viewModel.adbProtocol?.let {
                 it.isConnected && it.peerMode != AdbProtocol.PeerMode.SIDELOAD
@@ -4983,34 +4982,31 @@ class MainActivity : AppCompatActivity() {
             }
         }
         details.visibility = View.GONE
-        root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            setText(R.string.connection_usb_details)
-            setOnClickListener { details.isVisible = !details.isVisible }
+        root.addView(controls.action(R.string.shell_usb_refresh) {
+            dialog.dismiss()
+            updateOtgStatus()
+            scanForDevices()
+        })
+        root.addView(controls.action(R.string.connection_usb_details, icon = R.drawable.ic_expand_more) {
+            details.isVisible = !details.isVisible
         })
         root.addView(details)
-        val refreshButton = MaterialButton(this).apply {
-            text = getString(R.string.shell_usb_refresh)
-            setOnClickListener {
-                dialog.dismiss()
-                updateOtgStatus()
-                scanForDevices() // Reuses the original candidate/permission chooser.
-            }
-        }
-        root.addView(refreshButton)
-        val logsButton = MaterialButton(this).apply {
-            text = getString(R.string.shell_usb_diagnostics)
-            setOnClickListener {
-                dialog.dismiss()
-                showLogsMenu()
-            }
-        }
-        root.addView(logsButton)
+        root.addView(controls.action(R.string.shell_usb_diagnostics, icon = R.drawable.ic_nf_reports) {
+            dialog.dismiss()
+            showLogsMenu()
+        })
         dialog.setContentView(ScrollView(this).apply { addView(root) })
         dialog.show()
     }
 
     private fun updateOtgStatus() {
         val tv = tvOtgStatus ?: return
+        if (viewModel.connectionState.value == DeviceViewModel.ConnectionState.ERROR &&
+            viewModel.currentTransportSessionId()?.startsWith("wifi-adb-") == true) {
+            tv.setText(R.string.adb_wifi_lost_short)
+            tv.setTextColor(getColor(R.color.log_warning))
+            return
+        }
         if (viewModel.adbProtocol?.let { it.isWireless && it.isConnected } == true) {
             tv.setText(R.string.home_link_wifi)
             tv.setTextColor(getColor(R.color.text_secondary))
@@ -5463,7 +5459,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvOperationStripTitle.text = headline
-        tvOperationStripMeta.text = metaText
+        val fileReceipt = progress?.takeIf {
+            finished && it.success && (it.title == getString(R.string.adb_device_files_send_title) ||
+                it.title == getString(R.string.adb_device_files_download_title))
+        }?.detail
+        tvOperationStripMeta.maxLines = if (fileReceipt == null) 1 else 2
+        tvOperationStripMeta.text = fileReceipt ?: metaText
         tvOperationStripPercent.text = percent?.let {
             getString(R.string.layout_operation_progress_percent, it)
         }.orEmpty()
@@ -5767,6 +5768,7 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_SIDELOAD_SIZE = "sideload_source_size"
         private const val STATE_HOME_DETAILS_EXPANDED = "home_details_expanded"
         private const val STATE_ADB_WIFI_DRAFT = "adb_wifi_draft"
+        private const val STATE_ADB_FILES_OPEN = "adb_files_open"
         private const val STATE_ADB_WIFI_OPEN = "adb_wifi_open"
         private const val STATE_SELECTED_WINDOW = "state_selected_window"
         private const val STATE_OPERATION_SESSION_ID = "state_operation_session_id"

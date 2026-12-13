@@ -354,6 +354,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private var activeTransportSessionId: String? = null
     private val transportSessionSequence = AtomicLong(0L)
     private val adbKeyDir: File = File(application.filesDir, "adbkeys")
+    @Volatile internal var wirelessKeyRejected = false
+        private set
     private val wirelessAdbKeys = AdbKeyStore(File(application.filesDir, "adb-wifi-keys")) { logFileOnly(it) }
 
     @Volatile
@@ -728,6 +730,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         synchronized(operationLaunchLock) {
             wirelessChangeError()?.let { return it }
             val generation = connectionGeneration.incrementAndGet()
+            wirelessKeyRejected = false
             val endpoint = if (':' in host) "[$host]:$port" else "$host:$port"
             pendingUsbTargetKey = null
             _adbAndroidRelease.postValue(null)
@@ -756,7 +759,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             host = host,
                             port = port,
                             rawShellLogsDir = File(workspaceRoot ?: getApplication<Application>().filesDir, "logs"),
-                            onLog = { msg -> logInternal(msg, declaredLevel = null, protocol = true) },
+                            onLog = { msg ->
+                                val rejected = msg.startsWith("ERROR: ADB Wireless debugging connection failed:") &&
+                                    msg.contains("certificate_unknown", ignoreCase = true)
+                                if (rejected && generation == connectionGeneration.get()) wirelessKeyRejected = true
+                                // Preserve raw socket errors in the diagnostics. Show one actionable message.
+                                if (rejected || msg.startsWith("❌ ADB reader stopped [")) {
+                                    logFileOnly(msg)
+                                    if (rejected) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_certificate))
+                                } else logInternal(msg, declaredLevel = null, protocol = true)
+                            },
                             onProgress = ::postAdbProgress
                         ),
                         generation
@@ -885,7 +897,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     diagnosticSessionTracker.recordMilestone("adb.reader.failure", 0L)
                     persistSessionSummary()
                     _connectionState.postValue(ConnectionState.ERROR)
-                    log("⛔ ADB transport stopped [${code.name}]: $message. Auto-retry is forbidden until manual reconnection.")
+                    if (proto.isWireless) {
+                        log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_lost))
+                    } else {
+                        log("⛔ ADB transport stopped [${code.name}]: $message. Auto-retry is forbidden until manual reconnection.")
+                    }
                 }
             }
         }
@@ -2264,6 +2280,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             if (!protocol.pushDocuments(sources, location.directory, context::ensureActive)) {
                 failOperation("ADB push failed")
             }
+            val saved = sources.singleOrNull()?.let { AdbDeviceDirectory.child(location.directory, it.name) }
+            confirmSuccess(text(R.string.adb_device_files_sent, saved ?: location.directory))
         } != null
     }
 
@@ -2285,6 +2303,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             if (expectedProtocol != null && proto !== expectedProtocol) failOperation("ADB connection changed before starting the transfer")
             val context = kotlinx.coroutines.currentCoroutineContext()
             if (!proto.pullFiles(remotePaths, localFile) { context.ensureActive() }) failOperation("ADB pull failed")
+            if (expectedProtocol != null) confirmSuccess(text(R.string.adb_device_files_received, localFile.name))
         } != null
     }
 

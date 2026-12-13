@@ -47,9 +47,19 @@ class NavigationLayoutTest {
             assertTrue(activity.findViewById<View>(R.id.btnHeaderWifi).performClick())
             val pairing = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
             assertTrue(pairing.isShowing)
-            assertEquals(activity.getString(R.string.close_upper),
-                pairing.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).text.toString())
-            pairing.dismiss()
+            val controls = (pairing.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
+            val code = pairing.findViewById<View>(R.id.wifiPairingCode)!!
+            val manual = pairing.findViewById<View>(R.id.wifiManual)!!
+            assertFalse(code.isShown)
+            assertTrue(manual.performClick())
+            assertFalse(code.isShown)
+            assertTrue(controls.first { it.text == activity.getString(R.string.adb_wifi_use_pairing) }.performClick())
+            assertTrue(code.isShown)
+            assertFalse(code.isSaveEnabled)
+            assertTrue(manual.performClick())
+            assertFalse(code.isShown)
+            assertTrue(pairing.findViewById<View>(R.id.connectionClose)!!.performClick())
+            assertFalse(pairing.isShowing)
             assertTrue(activity.findViewById<View>(R.id.pageSettings).isShown)
         } finally {
             controller.pause().stop().destroy()

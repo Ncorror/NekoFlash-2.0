@@ -73,7 +73,9 @@ reviewed_kotlin_warning_cleanup_vm_blob = '928a7fc2118ac8962fbd7d8700cc56d61c4b4
 reviewed_script_stabilization_vm_blob = '3292fcf7217904e8cab7250b29edda389451486f'
 native_device_shell_vm_blob = '3365c6ef56bcc35e2e3b67c300f7376757904856'
 # Includes the wireless result callback and session-bound browser navigation.
-terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392')
+terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
+    # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
+    '28fdb36c55273d63bd1426e663e9d4f60dcd7098')
 workflow_followups_vm_blobs = (workflow_followups_vm_blob, merged_workflows_terminal_vm_blob, localized_transport_error_vm_blob, reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, native_device_shell_vm_blob)
 mass_flash_slots_vm_blobs = (mass_flash_slots_vm_blob, integrated_workflows_vm_blob)
 terminal_exit_vm_blobs = tuple(blob for blob in (reviewed_terminal_exit_vm_blob, integrated_workflows_vm_blob, *workflow_followups_vm_blobs) if blob != native_device_shell_vm_blob)
