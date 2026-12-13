@@ -409,8 +409,10 @@ class MainActivity : AppCompatActivity() {
         }
         viewModel.workspaceImport.state.observe(this) { renderWorkspaceImport(it) }
 
-        viewModel.connectionState.observe(this) {
+        viewModel.connectionState.observe(this) { state ->
+            if (DeviceConnectionService.keepsConnection(state)) DeviceConnectionService.start(this, viewModel)
             refreshConnectionStatusLabel()
+            updateOtgStatus()
             updateSideloadSelectionUi()
             updateDeviceOverview()
             if (selectedWindow == "unlock") buildUnlockPage()
@@ -2461,24 +2463,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun openAdbWifiDialog() {
         if (adbWifiDialog?.isShowing == true) return
-        adbWifiDialog = AdbWifiDialog(this, viewModel, lifecycleScope, adbWifiDraft) { adbWifiDraft = it }.show()
+        adbWifiDialog = AdbWifiDialog(this, viewModel, lifecycleScope, adbWifiDraft,
+            openFiles = { openAdbDeviceFiles() },
+            updateDraft = { adbWifiDraft = it }
+        ).show()
     }
 
     @SuppressLint("SdCardPath") // The path belongs to the connected ADB device.
     private fun openAdbDeviceFiles(
         protocol: AdbProtocol? = viewModel.adbProtocol,
-        directory: String = "/sdcard"
+        directory: String? = null
     ) {
         if (protocol?.isConnected != true || protocol.peerMode == AdbProtocol.PeerMode.SIDELOAD) {
             Toast.makeText(this, R.string.connection_file_mode, Toast.LENGTH_SHORT).show()
             return
         }
+        val initialDirectory = directory
+            ?: viewModel.lastAdbFilesLocation?.takeIf { it.protocol === protocol }?.directory
+            ?: if (protocol.peerMode == AdbProtocol.PeerMode.DEVICE) "/sdcard/Download" else "/sdcard"
+        adbDeviceFilesDialog?.dismiss()
         adbDeviceFilesDialog = AdbDeviceFilesDialog(
             activity = this,
-            initialDirectory = directory,
+            initialDirectory = initialDirectory,
             list = { viewModel.listAdbDeviceFiles(protocol, it) },
             pull = { pullAdbDeviceFile(protocol, it) },
-            send = { chooseAdbPushDocuments(protocol, it) }
+            send = { chooseAdbPushDocuments(protocol, it) },
+            onDirectoryChanged = { viewModel.lastAdbFilesLocation = DeviceViewModel.AdbPushLocation(protocol, it) }
         ).also { it.show() }
     }
 
@@ -4972,6 +4982,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        details.visibility = View.GONE
+        root.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setText(R.string.connection_usb_details)
+            setOnClickListener { details.isVisible = !details.isVisible }
+        })
         root.addView(details)
         val refreshButton = MaterialButton(this).apply {
             text = getString(R.string.shell_usb_refresh)
@@ -4996,6 +5011,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateOtgStatus() {
         val tv = tvOtgStatus ?: return
+        if (viewModel.adbProtocol?.let { it.isWireless && it.isConnected } == true) {
+            tv.setText(R.string.home_link_wifi)
+            tv.setTextColor(getColor(R.color.text_secondary))
+            return
+        }
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST)) {
             tv.text = getString(R.string.shell_usb_compact_unsupported)
             tv.setTextColor(getColor(R.color.log_error))

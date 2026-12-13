@@ -1,5 +1,6 @@
 package ru.forum.adbfastboottool
 
+import android.content.DialogInterface
 import android.os.Bundle
 import android.os.Looper
 import androidx.appcompat.app.AlertDialog
@@ -7,6 +8,7 @@ import androidx.appcompat.app.AppCompatActivity
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -30,6 +32,7 @@ class AdbDeviceFilesDialogTest {
     @Test fun aLateListingDoesNotOverwriteTheCurrentDirectory() {
         val controller = Robolectric.buildActivity(Screen::class.java).setup()
         try {
+            var downloaded: String? = null
             var olderRequest: Continuation<List<AdbDeviceDirectory.Entry>?>? = null
             val browser = AdbDeviceFilesDialog(
                 activity = controller.get(),
@@ -41,7 +44,7 @@ class AdbDeviceFilesDialogTest {
                         else -> emptyList()
                     }
                 },
-                pull = { false },
+                pull = { downloaded = it; true },
                 send = {}
             )
             browser.show()
@@ -62,7 +65,12 @@ class AdbDeviceFilesDialogTest {
             olderRequest!!.resume(listOf(AdbDeviceDirectory.Entry("stale.txt", false)))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("fresh.txt", dialog.listView.adapter.getItem(0).toString())
-            browser.dismiss()
+            val list = dialog.listView
+            list.performItemClick(null, 0, list.adapter.getItemId(0))
+            assertEquals(null, downloaded)
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+            assertEquals("/sdcard/newer/fresh.txt", downloaded)
+            assertFalse(dialog.isShowing)
         } finally {
             controller.pause().stop().destroy()
         }

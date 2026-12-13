@@ -1,13 +1,19 @@
 package ru.forum.adbfastboottool
 
-import android.content.Context
 import android.os.Bundle
+import android.text.InputFilter
 import android.text.InputType
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Observer
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -20,16 +26,18 @@ import kotlinx.coroutines.launch
 
 /** Short discovery-first Wireless ADB panel. The proven transport and pairing client are reused. */
 internal class AdbWifiDialog(
-    private val context: Context,
+    private val context: AppCompatActivity,
     private val viewModel: DeviceViewModel,
     private val scope: CoroutineScope,
     private val draft: Draft,
+    private val openFiles: () -> Unit,
     private val updateDraft: (Draft) -> Unit
 ) {
     data class Draft(
         val address: String = "",
         val connectionPort: String = "",
-        val pairingPort: String = ""
+        val pairingPort: String = "",
+        val serviceName: String? = null
     ) {
         fun toBundle() = Bundle().apply {
             putString("address", address)
@@ -76,19 +84,54 @@ internal class AdbWifiDialog(
             orientation = LinearLayout.VERTICAL
             setPaddingRelative(dp(20), dp(8), dp(20), dp(12))
         }
-        root.addView(info(R.string.adb_wifi_discovery_guide))
+        val dialog = MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.adb_wifi_title)
+            .setView(ScrollView(context).apply { addView(root) })
+            .setNegativeButton(R.string.close_upper, null)
+            .create()
+
+        val wireless = viewModel.adbProtocol?.takeIf { it.isWireless && it.isConnected }
+        if (wireless != null) {
+            root.addView(info(R.string.adb_wifi_active))
+            if (wireless.peerMode != AdbProtocol.PeerMode.SIDELOAD) {
+                root.addView(button(R.string.adb_device_files) {
+                    dialog.dismiss()
+                    openFiles()
+                })
+            }
+            val status = info(R.string.adb_wifi_active).apply { isVisible = false }
+            root.addView(button(R.string.adb_wifi_disconnect) {
+                val error = viewModel.disconnectWirelessAdb(wireless)
+                if (error == null) dialog.dismiss() else {
+                    status.setText(error)
+                    status.isVisible = true
+                }
+            })
+            root.addView(status)
+            val stateObserver = Observer<DeviceViewModel.ConnectionState> {
+                if (!wireless.isConnected) dialog.dismiss()
+            }
+            dialog.setOnDismissListener { viewModel.connectionState.removeObserver(stateObserver) }
+            dialog.show()
+            viewModel.connectionState.observe(context, stateObserver)
+            return dialog
+        }
+
+        val guide = info(R.string.adb_wifi_discovery_guide)
+        root.addView(guide)
         val heading = info(R.string.adb_wifi_discovery_searching)
         root.addView(heading)
-        val discovered = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(discovered)
         val code = field(root, R.string.adb_wifi_pairing_code,
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
-        val status = info(R.string.adb_wifi_discovery_searching).apply { visibility = View.GONE }
+        code.filters = arrayOf(InputFilter.LengthFilter(6))
+        val action = MaterialButton(context).apply { setAllCaps(false) }
+        root.addView(action)
+        val status = info(R.string.adb_wifi_discovery_searching).apply { isVisible = false }
         root.addView(status)
 
         val advanced = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+            isVisible = false
         }
         val host = field(advanced, R.string.adb_wifi_host,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI).apply { setText(draft.address) }
@@ -98,114 +141,139 @@ internal class AdbWifiDialog(
             InputType.TYPE_CLASS_NUMBER).apply { setText(draft.pairingPort) }
         for (f in listOf(host, connectPort, pairPort)) {
             f.doAfterTextChanged {
-                updateDraft(Draft(host.text.toString(), connectPort.text.toString(), pairPort.text.toString()))
+                updateDraft(draft.copy(address = host.text.toString(),
+                    connectionPort = connectPort.text.toString(), pairingPort = pairPort.text.toString()))
             }
         }
-
-        val dialog = MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.adb_wifi_title)
-            .setView(ScrollView(context).apply { addView(root) })
-            .setNegativeButton(R.string.close_upper, null)
-            .create()
 
         var pairingJob: Job? = null
         var discovery: AdbWifiDiscovery? = null
         var candidates: List<AdbWifiDiscovery.Endpoint> = emptyList()
         var pairedGuid: String? = null
         var connecting = false
+        var pairing = false
+        var endpointChooser: AlertDialog? = null
 
         fun showStatus(resource: Int) {
             status.setText(resource)
-            status.visibility = View.VISIBLE
+            status.isVisible = true
+        }
+
+        fun setBusy(busy: Boolean) {
+            action.isEnabled = !busy
+            code.isEnabled = !busy
+            for (index in 0 until advanced.childCount) advanced.getChildAt(index).isEnabled = !busy
         }
 
         fun connect(endpoint: AdbWifiDiscovery.Endpoint) {
-            if (connecting) return
+            if (connecting || pairing) return
             connecting = true
-            updateDraft(Draft(endpoint.host, endpoint.port.toString(), pairPort.text.toString()))
-            // Do not declare success here: DeviceViewModel reports the real connection state.
-            val error = viewModel.connectWirelessAdb(endpoint.host, endpoint.port)
+            setBusy(true)
+            showStatus(R.string.adb_wifi_connecting)
+            val error = viewModel.connectWirelessAdb(endpoint.host, endpoint.port) { success ->
+                if (!dialog.isShowing) return@connectWirelessAdb
+                connecting = false
+                setBusy(false)
+                if (success) {
+                    updateDraft(Draft(endpoint.host, endpoint.port.toString(), pairPort.text.toString(),
+                        endpoint.name.takeUnless { it == "manual" }))
+                    dialog.dismiss()
+                } else {
+                    showStatus(R.string.adb_wifi_connect_failed)
+                }
+            }
             if (error != null) {
                 connecting = false
-                pairedGuid = null
+                setBusy(false)
                 showStatus(error)
-                return
             }
-            dialog.dismiss()
         }
 
         fun connectIfPaired() {
+            if (!context.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
             val guid = pairedGuid ?: return
             val endpoint = candidates.firstOrNull {
-                it.kind == AdbWifiDiscovery.Kind.CONNECT &&
-                    AdbWifiEndpointMatch.isPairMate(it.name, guid)
+                it.kind == AdbWifiDiscovery.Kind.CONNECT && AdbWifiEndpointMatch.isPairMate(it.name, guid)
             }
             if (endpoint == null) showStatus(R.string.adb_wifi_discovery_wait_connect)
-            else connect(endpoint)
+            else {
+                pairedGuid = null
+                connect(endpoint)
+            }
         }
 
         fun pair(targetHost: String, port: Int) {
-            if (pairingJob?.isActive == true) return
+            if (connecting || pairing) return
             val pin = code.text.toString().trim()
             if (pin.length != 6 || pin.any { it !in '0'..'9' }) {
                 code.error = context.getString(R.string.adb_wifi_code_error)
                 code.requestFocus()
                 return
             }
+            pairing = true
+            setBusy(true)
             showStatus(R.string.adb_wifi_pairing)
             pairingJob = scope.launch {
                 try {
                     pairedGuid = viewModel.pairWirelessAdb(targetHost, port, pin)
                     code.text?.clear()
                     showStatus(R.string.adb_wifi_paired)
-                    connectIfPaired()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     showStatus(R.string.adb_wifi_pair_failed)
+                } finally {
+                    pairing = false
+                    setBusy(false)
                 }
+                connectIfPaired()
             }
+        }
+
+        fun choose(endpoints: List<AdbWifiDiscovery.Endpoint>, onSelected: (AdbWifiDiscovery.Endpoint) -> Unit) {
+            if (endpoints.size == 1) {
+                onSelected(endpoints.single())
+                return
+            }
+            endpointChooser = MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.adb_wifi_choose_device)
+                .setItems(endpoints.map { "${it.host} · ${it.port}" }.toTypedArray()) { _, index ->
+                    // Discovery may update while the choice is on screen.
+                    val endpoint = endpoints[index]
+                    if (endpoint in candidates) onSelected(endpoint)
+                    else showStatus(R.string.adb_wifi_endpoint_gone)
+                }
+                .setNegativeButton(R.string.close_upper, null)
+                .show()
         }
 
         fun render(endpoints: List<AdbWifiDiscovery.Endpoint>, failed: Boolean) {
             candidates = endpoints
-            discovered.removeAllViews()
+            val pairingEndpoints = endpoints.filter { it.kind == AdbWifiDiscovery.Kind.PAIR }
+            val connectionEndpoints = endpoints.filter { it.kind == AdbWifiDiscovery.Kind.CONNECT }
+            val preferred = connectionEndpoints.firstOrNull { it.name == draft.serviceName }
+            val canPair = pairingEndpoints.isNotEmpty()
+            guide.isVisible = endpoints.isEmpty()
+            code.isVisible = canPair || advanced.isVisible
+            action.isVisible = canPair || connectionEndpoints.isNotEmpty()
             heading.setText(when {
-                endpoints.isNotEmpty() -> R.string.adb_wifi_discovery_found
+                canPair -> R.string.adb_wifi_code_ready
+                preferred != null -> R.string.adb_wifi_previous_found
+                connectionEndpoints.isNotEmpty() -> R.string.adb_wifi_discovery_found
                 failed -> R.string.adb_wifi_discovery_unavailable
                 else -> R.string.adb_wifi_discovery_searching
             })
-            endpoints.forEach { endpoint ->
-                discovered.addView(TextView(context).apply {
-                    text = context.getString(
-                        if (endpoint.kind == AdbWifiDiscovery.Kind.PAIR)
-                            R.string.adb_wifi_discovery_pair_device
-                        else R.string.adb_wifi_discovery_connect_device,
-                        endpoint.host, endpoint.port
-                    )
-                    setPadding(0, dp(5), 0, 0)
-                })
-                discovered.addView(button(
-                    if (endpoint.kind == AdbWifiDiscovery.Kind.PAIR)
-                        R.string.adb_wifi_pair else R.string.adb_wifi_connect
-                ) {
-                    if (endpoint.kind == AdbWifiDiscovery.Kind.PAIR) pair(endpoint.host, endpoint.port)
-                    else connect(endpoint)
-                })
+            action.setText(if (canPair) R.string.adb_wifi_pair_and_connect else R.string.adb_wifi_connect)
+            action.setOnClickListener {
+                if (canPair) choose(pairingEndpoints) { pair(it.host, it.port) }
+                else choose(preferred?.let { listOf(it) } ?: connectionEndpoints, ::connect)
             }
             connectIfPaired()
         }
 
-        fun startDiscovery() {
-            discovery?.close()
-            candidates = emptyList()
-            discovered.removeAllViews()
-            heading.setText(R.string.adb_wifi_discovery_searching)
-            discovery = AdbWifiDiscovery(context, ::render).also { it.start() }
-        }
-
         root.addView(button(R.string.adb_wifi_manual_expand) {
-            advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            advanced.isVisible = !advanced.isVisible
+            code.isVisible = advanced.isVisible || candidates.any { it.kind == AdbWifiDiscovery.Kind.PAIR }
         })
         advanced.addView(button(R.string.adb_wifi_pair) {
             val address = readAddress(host) ?: return@button
@@ -218,23 +286,29 @@ internal class AdbWifiDialog(
             connect(AdbWifiDiscovery.Endpoint("manual", address.host, port, AdbWifiDiscovery.Kind.CONNECT))
         })
         root.addView(advanced)
-        root.addView(button(R.string.adb_wifi_discovery_rescan) {
-            // Preserve a successful pairing while retrying a delayed CONNECT advertisement.
-            startDiscovery()
-        })
-        viewModel.adbProtocol?.takeIf { it.isWireless }?.let { wireless ->
-            root.addView(button(R.string.adb_wifi_disconnect) {
-                val error = viewModel.disconnectWirelessAdb(wireless)
-                if (error == null) dialog.dismiss() else showStatus(error)
-            })
-        }
 
+        val observer = object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                if (!dialog.isShowing || discovery != null) return
+                discovery = AdbWifiDiscovery(context, ::render).also { it.start() }
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                endpointChooser?.dismiss()
+                discovery?.close()
+                discovery = null
+                candidates = emptyList()
+            }
+        }
         dialog.setOnDismissListener {
+            context.lifecycle.removeObserver(observer)
+            endpointChooser?.dismiss()
             pairingJob?.cancel()
             discovery?.close()
         }
+        render(emptyList(), false)
         dialog.show()
-        startDiscovery()
+        context.lifecycle.addObserver(observer)
         return dialog
     }
 

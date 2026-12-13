@@ -23,6 +23,8 @@ All five pages have a dedicated Wi-Fi shortcut beside Terminal. The status panel
 
 PR [#121](https://github.com/Ncorror/NekoFlash-2.0/pull/121) merged as `ebfb00d`. Its [post-merge run](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/47564132005) passed the build, JVM tests and API 34. On API 26 the landscape terminal input had zero height after recreation. PR [#122](https://github.com/Ncorror/NekoFlash-2.0/pull/122) now saves whether the keyboard was dismissed and restores that choice before the window gains focus. The rotation test checks the draft, keyboard, editor, Send and Close at 130% font size.
 
+The phone test on 13 December used a `creek` target running Android 16 over Wireless ADB. Three socket aborts followed host backgrounding by five seconds. Both 524,309-byte uploads completed, once to `/sdcard` and once to `/sdcard/Download`. The latter matched the test file's SHA-256. The archive contained no download back to the host. A foreground connected-device service now keeps established ADB and Fastboot sessions active while the screen is in the background. The Wi-Fi dialog prioritizes code-based pairing and hides raw ports during normal use. Device files opens Downloads in Android system mode, shows both device and host paths, and requires a separate download tap. Physical retest of the new build is pending.
+
 Before a release candidate:
 
 - Check the launcher mask and contrast on a physical phone in both themes. Review the narrow Russian layout with large text, particularly the lower navigation and the Wi-Fi pairing form with the keyboard open. Settings and Unlock still mix colored emoji with the monochrome navigation icons.

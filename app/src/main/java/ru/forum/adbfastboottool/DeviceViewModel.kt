@@ -724,7 +724,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         null
     }
 
-    internal fun connectWirelessAdb(host: String, port: Int): Int? {
+    internal fun connectWirelessAdb(host: String, port: Int, onResult: ((Boolean) -> Unit)? = null): Int? {
         synchronized(operationLaunchLock) {
             wirelessChangeError()?.let { return it }
             val generation = connectionGeneration.incrementAndGet()
@@ -764,6 +764,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             connectionJob = transitionJob
+            if (onResult != null) {
+                transitionJob.invokeOnCompletion { error ->
+                    mainHandler.post {
+                        onResult(error == null && generation == connectionGeneration.get() &&
+                            adbProtocol?.let { it.isWireless && it.isConnected } == true)
+                    }
+                }
+            }
             transitionJob.start()
             return null
         }
@@ -1030,6 +1038,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         connectedUsbTarget = null
         connectedUsbManager = null
         connectedDeviceInfo = null
+        lastAdbFilesLocation = null
         activeTransportSessionId = null
         _transportSessionId.postValue(null)
         _connectionInfo.postValue(null)
@@ -2203,11 +2212,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     // The document picker can return to a recreated Activity in the same device session.
     internal var pendingAdbPushLocation: AdbPushLocation? = null
+    @Volatile internal var lastAdbFilesLocation: AdbPushLocation? = null
 
     internal fun runAdbPushDocuments(documents: List<Uri>, location: AdbPushLocation): Boolean {
         return startOperation(
-            text(R.string.notif_adb_command),
-            text(R.string.notif_executing, "push ${location.directory}"),
+            text(R.string.adb_device_files_send_title),
+            text(R.string.adb_device_files_sending, location.directory),
             requiredTransport = UsbOperationAdmission.RequiredTransport.ADB
         ) {
             val protocol = location.protocol
@@ -2266,7 +2276,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     internal fun runAdbPull(remotePaths: List<String>, localFile: File, expectedProtocol: AdbProtocol? = null): Boolean {
         val sourceNames = remotePaths.joinToString(" ")
-        return startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, "pull $sourceNames"), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
+        val title = if (expectedProtocol == null) R.string.notif_adb_command else R.string.adb_device_files_download_title
+        val detail = if (expectedProtocol == null) text(R.string.notif_executing, "pull $sourceNames")
+            else text(R.string.adb_device_files_saving, localFile.name)
+        return startOperation(text(title), detail, requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
             if (expectedProtocol != null && proto !== expectedProtocol) failOperation("ADB connection changed before starting the transfer")

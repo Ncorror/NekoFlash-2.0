@@ -16,12 +16,17 @@ internal class AdbDeviceFilesDialog(
     initialDirectory: String,
     private val list: suspend (String) -> List<AdbDeviceDirectory.Entry>?,
     private val pull: (String) -> Boolean,
-    private val send: (String) -> Unit
+    private val send: (String) -> Unit,
+    private val onDirectoryChanged: (String) -> Unit = {}
 ) {
     private val adapter = ArrayAdapter<String>(activity, android.R.layout.simple_list_item_1)
     private val title = TextView(activity).apply { setTextAppearance(android.R.style.TextAppearance_Material_Title) }
+    private val destination = TextView(activity).apply {
+        setText(R.string.adb_device_files_download_destination)
+    }
     private val sendButton = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
         setText(R.string.adb_device_files_push_here)
+        setAllCaps(false)
         setOnClickListener { send(directory) }
     }
     private val header = LinearLayout(activity).apply {
@@ -29,7 +34,8 @@ internal class AdbDeviceFilesDialog(
         val padding = (24 * resources.displayMetrics.density).toInt()
         setPaddingRelative(padding, padding, padding, 0)
         addView(title)
-        addView(sendButton, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        addView(destination)
+        addView(sendButton)
     }
     private val dialog = MaterialAlertDialogBuilder(activity)
         .setCustomTitle(header)
@@ -40,6 +46,7 @@ internal class AdbDeviceFilesDialog(
         .create()
     private var directory = initialDirectory
     private var entries: List<AdbDeviceDirectory.Entry>? = null
+    private var selectedFile: String? = null
     private var loadJob: Job? = null
     private var loadGeneration = 0L
 
@@ -53,12 +60,19 @@ internal class AdbDeviceFilesDialog(
             AdbDeviceDirectory.parent(directory)?.let(::open)
         }
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-            if (pull(directory.trimEnd('/') + "/")) dialog.dismiss()
+            val path = selectedFile?.let { AdbDeviceDirectory.child(directory, it) } ?: (directory.trimEnd('/') + "/")
+            if (pull(path)) dialog.dismiss()
         }
         dialog.listView?.setOnItemClickListener { _, _, position, _ ->
             val entry = entries?.getOrNull(position) ?: return@setOnItemClickListener
             val path = AdbDeviceDirectory.child(directory, entry.name)
-            if (entry.isDirectory) open(path) else if (pull(path)) dialog.dismiss()
+            if (entry.isDirectory) {
+                open(path)
+            } else {
+                selectedFile = entry.name
+                destination.text = activity.getString(R.string.adb_device_files_selected, entry.name)
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE).setText(R.string.adb_device_files_pull_file)
+            }
         }
         open(directory)
     }
@@ -71,9 +85,15 @@ internal class AdbDeviceFilesDialog(
         val generation = ++loadGeneration
         directory = path
         entries = null
+        selectedFile = null
+        onDirectoryChanged(path)
+        destination.setText(R.string.adb_device_files_download_destination)
         title.text = activity.getString(R.string.adb_device_files_location, path)
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL).isEnabled = false
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).isEnabled = false
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).apply {
+            isEnabled = false
+            setText(R.string.adb_device_files_pull_directory)
+        }
         sendButton.isEnabled = false
         replaceRows(listOf(activity.getString(R.string.adb_device_files_loading)))
         loadJob = activity.lifecycleScope.launch {
@@ -88,7 +108,7 @@ internal class AdbDeviceFilesDialog(
             replaceRows(rows)
             dialog.getButton(DialogInterface.BUTTON_NEUTRAL).isEnabled = AdbDeviceDirectory.parent(path) != null
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).isEnabled = listing != null
-            sendButton.isEnabled = true
+            sendButton.isEnabled = listing != null
         }
     }
 
