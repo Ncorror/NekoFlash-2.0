@@ -347,7 +347,6 @@ class MainActivity : AppCompatActivity() {
         historyIndex = savedInstanceState?.getInt("rev26.terminal.historyIndex", commandHistory.size) ?: commandHistory.size
         tvStatus = findViewById(R.id.tvStatus)
         tvOtgStatus = findViewById(R.id.tvOtgStatus)
-        updateOtgStatus()
         cardOperationCenter = findViewById(R.id.cardOperationCenter)
         operationCenterDetails = findViewById(R.id.operationCenterDetails)
         operationCenterScroll = findViewById(R.id.operationCenterScroll)
@@ -370,6 +369,7 @@ class MainActivity : AppCompatActivity() {
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
         viewModel = DeviceSessionStore.attachUi(application)
         viewModelReady = true
+        updateOtgStatus()
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
         selectedSideloadSource = restoreSideloadSelection(savedInstanceState)
         // A non-null Bundle can also belong to a process Android has killed.

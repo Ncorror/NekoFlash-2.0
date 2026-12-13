@@ -90,6 +90,29 @@ class ForegroundServiceLifecycleTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test fun connectionStaysForegroundWithoutAnActivityUntilTheTransportEnds() {
+        val session = DeviceSessionStore.get(app)
+        val field = DeviceViewModel::class.java.getDeclaredField("_connectionState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val state = field.get(session) as MutableLiveData<DeviceViewModel.ConnectionState>
+        val controller = Robolectric.buildService(DeviceConnectionService::class.java).create()
+        try {
+            state.value = DeviceViewModel.ConnectionState.CONNECTING
+            val service = controller.get()
+            service.onStartCommand(Intent(), 0, 1)
+            assertNotNull(shadowOf(service).lastForegroundNotification)
+            state.value = DeviceViewModel.ConnectionState.ADB
+            assertFalse(shadowOf(service).isStoppedBySelf)
+            state.value = DeviceViewModel.ConnectionState.CONNECTING
+            state.value = DeviceViewModel.ConnectionState.FASTBOOT
+            assertFalse(shadowOf(service).isStoppedBySelf)
+            state.value = DeviceViewModel.ConnectionState.NONE
+            assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally {
+            controller.destroy()
+        }
+    }
+
     @Test fun foregroundPromotionFailurePreventsAnyExecution() {
         val calls = AtomicInteger()
         val task = operation { calls.incrementAndGet() }
