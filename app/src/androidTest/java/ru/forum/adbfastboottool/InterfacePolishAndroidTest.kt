@@ -36,6 +36,7 @@ class InterfacePolishAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val prefs get() = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private var previousTheme: String? = null
     private var previousLanguage: String? = null
     private var previousPlatformLanguage = ""
     private val state get() = File(context.filesDir, "execution-state")
@@ -65,6 +66,7 @@ class InterfacePolishAndroidTest {
     @After fun clearEmulatorFixtures() {
         instrumentation.runOnMainSync {
             DeviceSessionStore.viewModelStore.clear()
+            previousTheme?.let { AppTheme.setMode(context, it) }
             setTestLocale(if (Build.VERSION.SDK_INT >= 33) previousPlatformLanguage else previousLanguage.orEmpty())
         }
         prefs.edit().putString("language_tag", previousLanguage).commit()
@@ -276,7 +278,17 @@ class InterfacePolishAndroidTest {
     }
 
     @Test fun allFiveTabsAndFastbootSectionsRenderInRussian() {
+        // Cover both palettes across the emulator matrix without duplicating the captures.
+        if (Build.VERSION.SDK_INT == 26) {
+            previousTheme = AppTheme.selectedMode(context)
+            instrumentation.runOnMainSync { AppTheme.setMode(context, AppTheme.MODE_DARK) }
+        }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            if (Build.VERSION.SDK_INT == 26) {
+                waitUi(scenario) {
+                    it.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                }
+            }
             capturePages(scenario, "portrait")
             lateinit var wifi: androidx.appcompat.app.AlertDialog
             lateinit var files: androidx.appcompat.app.AlertDialog

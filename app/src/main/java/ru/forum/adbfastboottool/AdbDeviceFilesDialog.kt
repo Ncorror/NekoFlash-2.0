@@ -111,7 +111,16 @@ internal class AdbDeviceFilesDialog(
         }
     }
 
-    private val root = LinearLayout(activity).apply {
+    // AlertDialog measures custom content with AT_MOST even in a fixed-height window.
+    // Fill that space so the actions stay put when the folder or selection changes.
+    private val root = object : LinearLayout(activity) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val heightSpec = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.AT_MOST) {
+                MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.EXACTLY)
+            } else heightMeasureSpec
+            super.onMeasure(widthMeasureSpec, heightSpec)
+        }
+    }.apply {
         orientation = LinearLayout.VERTICAL
         setPaddingRelative(dp(16), dp(6), dp(16), dp(12))
     }

@@ -37,7 +37,7 @@ internal class ConnectionUi(private val context: Context) {
             setImageResource(icon)
             contentDescription = context.getString(description)
             tooltipText = contentDescription
-            setBackgroundResource(android.R.drawable.list_selector_background)
+            setBackgroundResource(R.drawable.bg_connection_icon)
             setOnClickListener { click() }
         }
 
