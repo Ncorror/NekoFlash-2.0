@@ -8,6 +8,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.view.ViewCompat
 import com.google.android.material.button.MaterialButton
@@ -18,7 +19,7 @@ internal class ConnectionUi(private val context: Context) {
     fun dp(value: Int) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
 
     fun dialog() = MaterialAlertDialogBuilder(context)
-        .setBackground(context.getDrawable(R.drawable.bg_connection_dialog))
+        .setBackground(AppCompatResources.getDrawable(context, R.drawable.bg_connection_dialog))
         .setBackgroundInsetStart(dp(12)).setBackgroundInsetEnd(dp(12))
         .setBackgroundInsetTop(dp(12)).setBackgroundInsetBottom(dp(12))
 
