@@ -5003,7 +5003,8 @@ class MainActivity : AppCompatActivity() {
         val tv = tvOtgStatus ?: return
         if (viewModel.connectionState.value == DeviceViewModel.ConnectionState.ERROR &&
             viewModel.currentTransportSessionId()?.startsWith("wifi-adb-") == true) {
-            tv.setText(R.string.adb_wifi_lost_short)
+            tv.setText(if (viewModel.adbProtocol?.isWireless == true) R.string.adb_wifi_lost_short
+                else R.string.adb_wifi_failed_short)
             tv.setTextColor(getColor(R.color.log_warning))
             return
         }

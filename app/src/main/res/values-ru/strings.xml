@@ -737,4 +737,5 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="adb_device_files_sent">На устройстве · %1$s</string>
     <string name="adb_device_files_received">На этом телефоне · Download/NekoFlash/%1$s</string>
     <string name="battery_long_operation_hint">Перед долгой передачей проверь ограничения батареи в настройках.</string>
+    <string name="adb_wifi_failed_short">Нет подключения по Wi-Fi</string>
 </resources>
