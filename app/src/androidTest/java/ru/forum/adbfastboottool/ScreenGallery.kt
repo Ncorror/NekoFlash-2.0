@@ -1,0 +1,147 @@
+package ru.forum.adbfastboottool
+
+import android.accessibilityservice.AccessibilityService
+import android.app.ActivityManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.material.button.MaterialButtonToggleGroup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+
+/** UI-only walkthrough for the isolated CI emulator. Never confirm a device operation. */
+internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity>) {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val automation get() = instrumentation.uiAutomation
+
+    private fun click(id: Int) {
+        scenario.onActivity { assertTrue(it.findViewById<View>(id).performClick()) }
+    }
+
+    private fun waitForUi(description: String, condition: (MainActivity) -> Boolean) {
+        val end = SystemClock.uptimeMillis() + 10_000
+        do {
+            var ready = false
+            scenario.onActivity { ready = condition(it) }
+            if (ready) return
+            SystemClock.sleep(40)
+        } while (SystemClock.uptimeMillis() < end)
+        error("Timed out waiting for $description")
+    }
+
+    private fun capture(name: String) = AndroidUiCapture.save(scenario, "$name.png")
+
+    private fun panel(name: String, open: () -> Unit) {
+        waitForUi("focus before $name") { it.hasWindowFocus() }
+        open()
+        waitForUi("opening $name") { !it.hasWindowFocus() }
+        capture(name)
+        assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        waitForUi("closing $name") { it.hasWindowFocus() }
+    }
+
+    fun navigation() {
+        panel("mass-source") { click(R.id.btnMassSelectImage) }
+        panel("mass-slot") { click(R.id.btnMassSlot) }
+        lateinit var mapping: MassFlashImageMappingDialog
+        scenario.onActivity { activity ->
+            mapping = MassFlashImageMappingDialog.create(
+                listOf(Uri.parse("file:///boot.img"), Uri.parse("file:///vendor_boot.img")),
+                listOf("boot", "vendor_boot")
+            )
+            mapping.showNow(activity.supportFragmentManager, "gallery-mapping")
+        }
+        waitForUi("image names") {
+            val root = mapping.dialog?.window?.decorView as? ViewGroup
+            root?.descendants?.filterIsInstance<android.widget.EditText>()?.count() == 2
+        }
+        capture("mass-mapping")
+        scenario.onActivity { mapping.dismissNow() }
+        click(R.id.btnFastbootSectionQuick)
+        panel("quick-source") { click(R.id.btnQuickSelectImage) }
+        scenario.onActivity { it.findViewById<android.widget.Spinner>(R.id.spinQuickSlot).performClick() }
+        capture("quick-slots")
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        instrumentation.waitForIdleSync()
+        click(R.id.tabHome)
+        click(R.id.cardHomeDeviceInfo)
+        capture("home-expanded")
+        panel("usb-panel") { click(R.id.usbPanel) }
+    }
+
+    private fun setting(label: Int) {
+        scenario.onActivity { activity ->
+            val rows = activity.findViewById<ViewGroup>(R.id.settingsContainer)
+            val title = rows.descendants.filterIsInstance<TextView>().first { it.text == activity.getString(label) }
+            assertTrue((title.parent as View).performClick())
+        }
+    }
+
+    private fun select(id: Int, expected: String, night: Int? = null) {
+        click(id)
+        waitForUi("theme $expected") { activity ->
+            val group = activity.findViewById<MaterialButtonToggleGroup>(R.id.themeSwitch)
+            val mask = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            group.isShown && group.checkedButtonId == id && group.width > 0 &&
+                AppTheme.selectedMode(activity) == expected && (night == null || night == mask)
+        }
+    }
+
+    fun settingsAndRecents() {
+        click(R.id.tabSettings)
+        panel("settings-language") { setting(R.string.settings_open_language) }
+        panel("settings-permissions") { setting(R.string.settings_open_permissions) }
+        panel("settings-battery") { setting(R.string.settings_open_battery) }
+        scenario.onActivity { it.findViewById<ScrollView>(R.id.pageSettings).fullScroll(View.FOCUS_DOWN) }
+        capture("settings-links")
+        panel("about") { setting(R.string.settings_about) }
+        panel("reports") { setting(R.string.layout_reports_menu) }
+        panel("logs") { click(R.id.btnConsoleLogs) }
+        panel("transcript") { scenario.onActivity { it.findViewById<View>(R.id.btnTerminalCopy).performLongClick() } }
+        panel("log-summary") { scenario.onActivity { it.showCurrentSessionSummaryDialog() } }
+        panel("export-warning") { scenario.onActivity { it.requestDiagnosticArchive() } }
+        scenario.onActivity { it.findViewById<ScrollView>(R.id.pageSettings).scrollTo(0, 0) }
+        select(R.id.themeLight, AppTheme.MODE_WHITE, Configuration.UI_MODE_NIGHT_NO)
+        capture("theme-light")
+        select(R.id.themeDark, AppTheme.MODE_DARK, Configuration.UI_MODE_NIGHT_YES)
+        scenario.recreate()
+        waitForUi("saved dark theme") {
+            it.findViewById<MaterialButtonToggleGroup>(R.id.themeSwitch).checkedButtonId == R.id.themeDark &&
+                it.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        }
+        capture("theme-dark")
+        select(R.id.themeSystem, AppTheme.MODE_FOLLOW_SYSTEM)
+        capture("theme-system")
+        click(R.id.tabHome)
+        waitForUi("Home before switching apps") { it.hasWindowFocus() && it.findViewById<View>(R.id.pageHome).isShown }
+        capture("before-recents")
+        lateinit var task: ActivityManager.AppTask
+        var taskId = -1
+        scenario.onActivity { activity ->
+            taskId = activity.taskId
+            @Suppress("DEPRECATION")
+            task = (activity.getSystemService(android.content.Context.ACTIVITY_SERVICE) as ActivityManager).appTasks.first { it.taskInfo.id == taskId }
+        }
+        assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS))
+        try {
+            // Wait for the system launcher, which is not driven by the activity frame clock.
+            SystemClock.sleep(1200)
+            AndroidUiCapture.saveDisplay("system-recents.png")
+        } finally {
+            task.moveToFront()
+        }
+        waitForUi("return from Recents") { it.hasWindowFocus() }
+        scenario.onActivity {
+            assertEquals(taskId, it.taskId)
+            assertTrue(it.findViewById<View>(R.id.pageHome).isShown)
+        }
+        capture("after-recents")
+    }
+}

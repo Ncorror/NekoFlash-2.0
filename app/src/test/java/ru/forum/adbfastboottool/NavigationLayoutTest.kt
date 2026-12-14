@@ -67,6 +67,38 @@ class NavigationLayoutTest {
         }
     }
 
+    @Test fun settingsKeepOneInlineChoiceAndExposeAllLanguages() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            activity.findViewById<View>(R.id.tabSettings).performClick()
+            val choices = activity.findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.themeSwitch)
+            assertTrue(choices.isShown)
+            assertEquals(3, choices.childCount)
+            val selected = when (AppTheme.selectedMode(activity)) {
+                AppTheme.MODE_DARK -> R.id.themeDark
+                AppTheme.MODE_WHITE -> R.id.themeLight
+                else -> R.id.themeSystem
+            }
+            assertEquals(listOf(selected), choices.checkedButtonIds)
+            choices.findViewById<View>(selected).performClick()
+            assertEquals(listOf(selected), choices.checkedButtonIds)
+            val rows = activity.findViewById<ViewGroup>(R.id.settingsContainer)
+            val language = rows.descendants.filterIsInstance<android.widget.TextView>()
+                .first { it.text == activity.getString(R.string.settings_open_language) }
+            (language.parent as View).performClick()
+            val dialog = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            assertTrue(dialog.listView.isShown)
+            assertEquals(3, dialog.listView.count)
+            dialog.dismiss()
+        } finally {
+            controller.pause().stop().destroy()
+            OnboardingGate.endSession()
+        }
+    }
+
     @Test fun largeRussianLabelsLeaveRoomForContentAndStayInsideNavigation() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {

@@ -57,6 +57,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -2828,7 +2829,8 @@ class MainActivity : AppCompatActivity() {
         ) + File(filesDir, "diagnostics") // Preserve app-private crash evidence.
     ).distinctBy { it.absolutePath }
 
-    private fun requestDiagnosticArchive() {
+    @androidx.annotation.VisibleForTesting
+    internal fun requestDiagnosticArchive() {
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.logs_export_zip)
             .setMessage(R.string.logs_export_raw_warning)
@@ -2918,8 +2920,9 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         }
-        dialog.setContentView(container)
+        dialog.setContentView(ScrollView(this).apply { addView(container) })
         dialog.show()
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
     }
 
     private fun showLogsMenu() {
@@ -3009,8 +3012,9 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         }
-        dialog.setContentView(root)
+        dialog.setContentView(ScrollView(this).apply { addView(root) })
         dialog.show()
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
     }
 
     private fun changeTerminalTextSize(delta: Float) {
@@ -3085,7 +3089,8 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showCurrentSessionSummaryDialog() {
+    @androidx.annotation.VisibleForTesting
+    internal fun showCurrentSessionSummaryDialog() {
         val snapshot = viewModel.currentDiagnosticSessionSummary()
         val none = getString(R.string.logs_none)
         val text = buildString {
@@ -3647,6 +3652,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun row(text: String, sub: String? = null, onClick: () -> Unit) = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
             minimumHeight = dp(56)
@@ -3659,13 +3665,15 @@ class MainActivity : AppCompatActivity() {
                 this.text = text
                 setTextColor(getColor(R.color.text_primary))
                 textSize = 16f
-                typeface = android.graphics.Typeface.MONOSPACE
+                setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_arrow_right, 0)
+                compoundDrawableTintList = ColorStateList.valueOf(getColor(R.color.text_muted))
+                compoundDrawablePadding = dp(8)
             })
             if (sub != null) addView(android.widget.TextView(this@MainActivity).apply {
                 this.text = sub
                 setTextColor(getColor(R.color.text_secondary))
                 textSize = 13f
-                typeface = android.graphics.Typeface.MONOSPACE
+                setPadding(0, dp(4), 0, 0)
             })
             setOnClickListener { onClick() }
         }
@@ -3712,6 +3720,26 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
             }
 
+        container.addView(sectionTitle(getString(R.string.settings_theme)))
+        val themeSwitch = layoutInflater.inflate(R.layout.settings_theme_switch, container, false)
+            as MaterialButtonToggleGroup
+        themeSwitch.check(when (AppTheme.selectedMode(this)) {
+            AppTheme.MODE_DARK -> R.id.themeDark
+            AppTheme.MODE_WHITE -> R.id.themeLight
+            else -> R.id.themeSystem
+        })
+        themeSwitch.addOnButtonCheckedListener { _, id, checked ->
+            if (checked) {
+                val mode = when (id) {
+                    R.id.themeDark -> AppTheme.MODE_DARK
+                    R.id.themeLight -> AppTheme.MODE_WHITE
+                    else -> AppTheme.MODE_FOLLOW_SYSTEM
+                }
+                if (AppTheme.selectedMode(this) != mode) AppTheme.setMode(this, mode)
+            }
+        }
+        container.addView(themeSwitch)
+
         // ── Система ──
         container.addView(sectionTitle(getString(R.string.settings_section_system)))
         val sysCard = card()
@@ -3719,18 +3747,6 @@ class MainActivity : AppCompatActivity() {
         sysCard.addView(row(getString(R.string.settings_open_permissions)) { showPermissionsDialog() })
         sysCard.addView(row(getString(R.string.settings_open_battery)) { showBatteryOptimizationDialog() })
         container.addView(sysCard)
-
-        container.addView(sectionTitle(getString(R.string.settings_section_ui)))
-        val uiCard = card()
-        val selectedThemeLabel = getString(when (AppTheme.selectedMode(this)) {
-            AppTheme.MODE_DARK -> R.string.settings_theme_dark
-            AppTheme.MODE_WHITE -> R.string.settings_theme_white
-            else -> R.string.settings_theme_follow_system
-        })
-        uiCard.addView(row(getString(R.string.settings_theme), selectedThemeLabel) {
-            showThemeModeDialog()
-        })
-        container.addView(uiCard)
 
         // ── Сервис ──
         container.addView(sectionTitle(getString(R.string.settings_section_service)))
@@ -3758,29 +3774,6 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.settings_telegram_sub)
         ) { openExternalLink(TELEGRAM_URL) })
         container.addView(linksCard)
-    }
-
-    private fun showThemeModeDialog() {
-        val modes = arrayOf(
-            AppTheme.MODE_FOLLOW_SYSTEM,
-            AppTheme.MODE_DARK,
-            AppTheme.MODE_WHITE
-        )
-        val options = arrayOf(
-            getString(R.string.settings_theme_follow_system),
-            getString(R.string.settings_theme_dark),
-            getString(R.string.settings_theme_white)
-        )
-        val checked = modes.indexOf(AppTheme.selectedMode(this)).coerceAtLeast(0)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_theme_dialog_title)
-            .setSingleChoiceItems(options, checked) { dialog, which ->
-                if (which in modes.indices) AppTheme.setMode(this, modes[which])
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.cancel_upper, null)
-            .show()
     }
 
     private fun openExternalLink(url: String) {
@@ -4642,7 +4635,6 @@ class MainActivity : AppCompatActivity() {
 
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.language_dialog_title))
-            .setMessage(getString(R.string.language_dialog_message))
             .setSingleChoiceItems(options, checked) { dialog, which ->
                 val selectedTag = tags[which]
                 prefs.edit { putString(PREF_LANGUAGE_TAG, selectedTag) }

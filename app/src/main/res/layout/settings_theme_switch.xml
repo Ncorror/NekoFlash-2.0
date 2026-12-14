@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.button.MaterialButtonToggleGroup
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/themeSwitch"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:contentDescription="@string/settings_theme"
+    android:orientation="horizontal"
+    app:selectionRequired="true"
+    app:singleSelection="true">
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/themeLight"
+        style="@style/Widget.NekoFlash.ThemeChoice"
+        android:text="@string/settings_theme_white" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/themeDark"
+        style="@style/Widget.NekoFlash.ThemeChoice"
+        android:text="@string/settings_theme_dark" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/themeSystem"
+        style="@style/Widget.NekoFlash.ThemeChoice"
+        android:contentDescription="@string/settings_theme_follow_system"
+        android:tooltipText="@string/settings_theme_follow_system"
+        android:text="@string/settings_theme_auto" />
+</com.google.android.material.button.MaterialButtonToggleGroup>

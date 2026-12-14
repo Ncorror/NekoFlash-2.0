@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 13 December 2026
+**Updated:** 14 December 2026
 
 ## Signed release
 
@@ -16,6 +16,12 @@
 Public assets are the signed APK, its SHA-256 file and the required filesystem corresponding-source archive. Alpha11 through alpha14 remain available as historical signed releases.
 
 ## Development snapshot
+
+### Theme and screen gallery — 14 December 2026
+
+PR [#122](https://github.com/Ncorror/NekoFlash-2.0/pull/122) merged as `25c40ee`. Its [main build](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49167924744) passed 554 JVM tests, Lint, 31 installed tests per API and verified APK packaging. The seven reviewed branches were removed after the merge. The signed release is unchanged.
+
+Settings now offers Light, Dark and Auto in one row. Auto keeps the existing system preference. The CI walkthrough exercises all three choices, recreation, the system Recents view and return to the same task. The two Android filesystem evidence archives contain the PNGs in `android-interface-ui/` and `android-source-ui/`. Files, queues and operation states in the gallery are emulator fixtures. Account sign-in, vendor permission prompts, live targets and device-specific launchers still need phone checks. Do not start a flash or unlock just to preview a screen.
 
 ### Home and connection panel — 13 December 2026
 
@@ -33,7 +39,7 @@ Branch review found no outstanding changes in the five branches of IQ-HARRY7’s
 
 Before a release candidate:
 
-- Check the launcher mask and contrast on a physical phone in both themes. Review the narrow Russian layout with large text, particularly the lower navigation and the Wi-Fi pairing form with the keyboard open. Settings and Unlock still mix colored emoji with the monochrome navigation icons.
+- Check the launcher mask and contrast on a physical phone in both themes. Review the narrow Russian layout with large text, particularly the lower navigation and the Wi-Fi pairing form with the keyboard open. Review the remaining icon styles in Unlock.
 - On onyx → vayu verify OTG, Wi-Fi pairing/reconnect and a small file round trip with matching SHA-256. Switch between Android, recovery and Fastboot to confirm that Home shows values for the current target only. [Hardware evidence](HARDWARE_VALIDATION.md)
 - Check file-browser folder restoration across rotation, stopping wireless discovery in the background, and cancellation of child processes started by ROM scripts. Prior hardware results are scoped to the builds recorded in the ledger.
 

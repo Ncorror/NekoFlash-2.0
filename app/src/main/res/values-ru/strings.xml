@@ -71,7 +71,6 @@
     <string name="dialog_usb_choose_title">Выберите USB-устройство</string>
     <string name="dialog_file_choose_title">Выберите файл</string>
     <string name="dialog_battery_title">Оптимизация батареи</string>
-    <string name="language_dialog_message">Выберите язык интерфейса приложения. Системный режим берёт язык из настроек Android.</string>
     <string name="share_file_chooser">Отправить файл</string>
     <string name="share_file_text">Файл: %1$s</string>
     <string name="battery_optimization_already_disabled">✅ Оптимизация батареи уже отключена для приложения</string>
@@ -277,14 +276,13 @@
     <string name="reports_sheet_title">📋 Отчёты и логи</string>
     <string name="reports_open_folder">📂  Открыть папку отчётов</string>
     <string name="reports_log_actions">📄  Логи и сессии</string>
-    <string name="settings_open_language">🌐  Язык</string>
-    <string name="settings_open_permissions">🔐  Разрешения</string>
-    <string name="settings_open_battery">🔋  Оптимизация батареи</string>
+    <string name="settings_open_language">Язык</string>
+    <string name="settings_open_permissions">Разрешения</string>
+    <string name="settings_open_battery">Оптимизация батареи</string>
     <string name="terminal_batch_syntax_hint">💡 Это синтаксис ПК-батника/shell-скрипта («%1$s»), а не команда fastboot/adb — у устройства нет такой wire-команды. Откройте .bat/.sh файл и выполняйте fastboot/adb-команды из него по одной, без служебных строк echo/if/for/set/pause/label.</string>
     <string name="layout_sideload_import">Импорт файла</string>
-    <string name="settings_section_ui">ИНТЕРФЕЙС</string>
     <string name="settings_theme">Тема приложения</string>
-    <string name="settings_theme_dialog_title">Выберите тему приложения</string>
+    <string name="settings_theme_auto">Авто</string>
     <string name="settings_theme_follow_system">Как в системе</string>
     <string name="settings_theme_dark">Тёмная</string>
     <string name="settings_theme_white">Светлая</string>
@@ -298,7 +296,7 @@
     <string name="settings_link_open_error">Не удалось открыть ссылку: %1$s</string>
     <string name="settings_import_workspace">Импорт в рабочую папку</string>
     <string name="settings_import_workspace_sub">Скопировать файл в Download/NekoFlash</string>
-    <string name="settings_clear_workspace">🗑 Очистить рабочую папку</string>
+    <string name="settings_clear_workspace">Очистить рабочую папку</string>
     <string name="settings_clear_workspace_sub">Удалить импортированные файлы из рабочей папки</string>
     <string name="settings_clear_workspace_confirm">Удалить все файлы в:
 %1$s
@@ -311,7 +309,7 @@
         <item quantity="many">🗑 Рабочая папка очищена: удалено %1$d файлов</item>
         <item quantity="other">🗑 Рабочая папка очищена: удалено %1$d файла</item>
     </plurals>
-    <string name="settings_about">ℹ️ О NekoFlash</string>
+    <string name="settings_about">О NekoFlash</string>
     <string name="settings_about_sub">Версия %1$s</string>
     <string name="settings_about_body">NekoFlash v%1$s
 
