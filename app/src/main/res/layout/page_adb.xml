@@ -107,7 +107,16 @@
             app:backgroundTint="@android:color/transparent"
             app:strokeColor="@color/stroke"
             app:strokeWidth="1dp"
-            app:cornerRadius="11dp" android:minHeight="52dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" app:icon="@drawable/ic_device_folder" app:iconTint="@color/accent" />
+            app:cornerRadius="11dp"
+            android:minHeight="52dp"
+            android:letterSpacing="0"
+            android:stateListAnimator="@null"
+            android:elevation="0dp"
+            app:iconSize="20dp"
+            app:iconGravity="textStart"
+            app:iconPadding="8dp"
+            app:icon="@drawable/ic_device_folder"
+            app:iconTint="@color/accent" />
 
         <!-- File selection is non-destructive; only this separate button can initiate ADB Sideload. -->
         <com.google.android.material.button.MaterialButton

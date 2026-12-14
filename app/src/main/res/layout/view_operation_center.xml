@@ -72,7 +72,11 @@
                     android:text="@string/layout_operation_center_idle"
                     android:textColor="@color/text_secondary"
                     android:textSize="15sp"
-                    android:textStyle="bold" android:background="@drawable/bg_panel_inset" android:padding="12dp" android:gravity="center_vertical" android:drawablePadding="9dp" />
+                    android:textStyle="bold"
+                    android:background="@drawable/bg_panel_inset"
+                    android:padding="12dp"
+                    android:gravity="center_vertical"
+                    android:drawablePadding="9dp" />
 
                 <TextView
                     android:id="@+id/tvOperationCenterHint"
@@ -198,7 +202,15 @@
                     android:textColor="@color/on_accent"
                     android:textSize="14sp"
                     app:backgroundTint="@color/accent"
-                    app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" app:icon="@drawable/ic_panel_terminal" app:iconTint="@color/on_accent" />
+                    app:cornerRadius="12dp"
+                    android:letterSpacing="0"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp"
+                    app:iconSize="20dp"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:icon="@drawable/ic_panel_terminal"
+                    app:iconTint="@color/on_accent" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnReportsMenu"
@@ -217,7 +229,13 @@
                     app:icon="@drawable/ic_nf_reports"
                     app:iconSize="20dp"
                     app:iconGravity="textStart"
-                    app:iconTint="@color/text_primary" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:iconPadding="8dp" app:strokeColor="@color/stroke" app:strokeWidth="1dp" />
+                    app:iconTint="@color/text_primary"
+                    android:letterSpacing="0"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp"
+                    app:iconPadding="8dp"
+                    app:strokeColor="@color/stroke"
+                    app:strokeWidth="1dp" />
             </LinearLayout>
         </ru.forum.adbfastboottool.OperationCenterScrollView>
 

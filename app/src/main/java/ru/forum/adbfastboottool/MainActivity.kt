@@ -2846,10 +2846,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Единое меню отчётов и логов (BottomSheet). Собирает 5 разбросанных
-     * функций логов и отчётов в одну панель без скрытой дублирующей страницы.
-     */
     private fun showReportsMenu() {
         AppPanel(this, R.string.reports_sheet_title, R.drawable.ic_panel_list).apply {
             row(getString(R.string.reports_copy_short_summary), R.drawable.ic_terminal_copy) { copyDiagnosticSummary() }
@@ -5101,8 +5097,10 @@ class MainActivity : AppCompatActivity() {
                 else -> R.drawable.ic_panel_info
             }
             tvOperationCenterStatus.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
-            tvOperationCenterStatus.compoundDrawableTintList =
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
+                tvOperationCenterStatus,
                 if (colorRes == R.color.log_success) null else ColorStateList.valueOf(getColor(colorRes))
+            )
             tvOperationCenterStatus.setTextColor(getColor(colorRes))
         }
         cardOperationCenter.strokeColor = getColor(R.color.stroke)

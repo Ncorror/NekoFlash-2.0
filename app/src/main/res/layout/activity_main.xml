@@ -321,7 +321,14 @@
             app:textAllCaps="false"
             android:textColor="@color/accent"
             app:backgroundTint="@color/bg_elevated"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_home" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_home"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
 
         <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/stroke" />
 
@@ -348,7 +355,14 @@
             app:textAllCaps="false"
             android:textColor="@color/text_secondary"
             app:backgroundTint="@color/bg_card"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_flash" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_flash"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
 
         <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/stroke" />
 
@@ -375,7 +389,14 @@
             app:textAllCaps="false"
             android:textColor="@color/text_secondary"
             app:backgroundTint="@color/bg_card"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_sideload" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_sideload"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
 
         <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/stroke" />
 
@@ -402,7 +423,14 @@
             app:textAllCaps="false"
             android:textColor="@color/text_secondary"
             app:backgroundTint="@color/bg_card"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_unlock" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_unlock"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
 
         <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/stroke" />
 
@@ -429,7 +457,14 @@
             app:textAllCaps="false"
             android:textColor="@color/text_secondary"
             app:backgroundTint="@color/bg_card"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_settings" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_settings"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
     </LinearLayout>
 
     </LinearLayout>
@@ -552,7 +587,10 @@
                 app:strokeWidth="1dp"
                 app:strokeColor="@color/stroke"
                 app:backgroundTint="@color/bg_card"
-                app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_previous" android:letterSpacing="0" android:elevation="0dp" />
+                app:cornerRadius="9dp"
+                android:contentDescription="@string/rev18_history_previous"
+                android:letterSpacing="0"
+                android:elevation="0dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnHistoryDown"
@@ -578,7 +616,10 @@
                 app:strokeWidth="1dp"
                 app:strokeColor="@color/stroke"
                 app:backgroundTint="@color/bg_card"
-                app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_next" android:letterSpacing="0" android:elevation="0dp" />
+                app:cornerRadius="9dp"
+                android:contentDescription="@string/rev18_history_next"
+                android:letterSpacing="0"
+                android:elevation="0dp" />
 
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnConsoleClose"
@@ -732,7 +773,10 @@
                     android:textColor="@color/text_primary"
                     android:textSize="17sp"
                     app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" />
+                    app:cornerRadius="8dp"
+                    android:letterSpacing="0"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp" />
 
                 <TextView
                     android:id="@+id/tvTerminalTextSize"
@@ -760,7 +804,10 @@
                     android:textColor="@color/text_primary"
                     android:textSize="17sp"
                     app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" />
+                    app:cornerRadius="8dp"
+                    android:letterSpacing="0"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp" />
 
                 <View
                     android:layout_width="0dp"
@@ -788,12 +835,16 @@
                     android:textColor="@color/accent"
                     android:textSize="11sp"
                     app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" />
+                    app:cornerRadius="8dp"
+                    android:letterSpacing="0"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp" />
             </LinearLayout>
 
             <!-- RecyclerView wraps output to the available screen width. -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvConsoleOutput"
+                android:background="@color/bg_console"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:layout_below="@id/terminalToolbar"
