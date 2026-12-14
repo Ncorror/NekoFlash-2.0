@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -85,11 +86,16 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
     }
 
     private fun select(id: Int, expected: String, night: Int? = null) {
-        click(id)
+        scenario.onActivity { activity ->
+            val button = activity.findViewById<MaterialButton>(id)
+            assertTrue(button.isEnabled && button.isShown)
+            // The group handles selection. performClick() only reports a button click listener.
+            button.performClick()
+        }
         waitForUi("theme $expected") { activity ->
             val group = activity.findViewById<MaterialButtonToggleGroup>(R.id.themeSwitch)
             val mask = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-            group.isShown && group.checkedButtonId == id && group.width > 0 &&
+            activity.hasWindowFocus() && group.isShown && group.checkedButtonId == id && group.width > 0 &&
                 AppTheme.selectedMode(activity) == expected && (night == null || night == mask)
         }
     }
@@ -113,7 +119,7 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         select(R.id.themeDark, AppTheme.MODE_DARK, Configuration.UI_MODE_NIGHT_YES)
         scenario.recreate()
         waitForUi("saved dark theme") {
-            it.findViewById<MaterialButtonToggleGroup>(R.id.themeSwitch).checkedButtonId == R.id.themeDark &&
+            it.hasWindowFocus() && it.findViewById<MaterialButtonToggleGroup>(R.id.themeSwitch).checkedButtonId == R.id.themeDark &&
                 it.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         }
         capture("theme-dark")
