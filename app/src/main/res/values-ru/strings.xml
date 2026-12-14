@@ -30,10 +30,10 @@
     <string name="status_fastboot_unknown">● FASTBOOT • UNKNOWN</string>
     <string name="status_error">● Ошибка</string>
     <string name="language_changed">Язык изменён. Интерфейс перезапущен.</string>
-    <string name="copy_upper">КОПИРОВАТЬ</string>
-    <string name="delete_upper">УДАЛИТЬ</string>
-    <string name="cancel_upper">ОТМЕНА</string>
-    <string name="close_upper">ЗАКРЫТЬ</string>
+    <string name="copy_upper">Копировать</string>
+    <string name="delete_upper">Удалить</string>
+    <string name="cancel_upper">Отмена</string>
+    <string name="close_upper">Закрыть</string>
     <string name="adb_device_files">Файлы устройства</string>
     <string name="adb_device_files_location">На устройстве · %1$s</string>
     <string name="adb_device_files_up">Вверх</string>
@@ -65,9 +65,6 @@
     <string name="adb_wifi_pair_failed">Сопряжение не удалось. Проверьте адрес, порт сопряжения и действующий код, затем попробуйте ещё раз.</string>
     <string name="adb_wifi_restart_transport">Перезапустите NekoFlash, чтобы завершить закрытие предыдущего сеанса перед подключением.</string>
     <string name="adb_wifi_endpoint">ADB по Wi-Fi · %1$s</string>
-    <string name="ok_understood_upper">ПОНЯТНО</string>
-    <string name="open_upper">ОТКРЫТЬ</string>
-    <string name="later_upper">ПОЗЖЕ</string>
     <string name="dialog_usb_choose_title">Выберите USB-устройство</string>
     <string name="dialog_file_choose_title">Выберите файл</string>
     <string name="dialog_battery_title">Оптимизация батареи</string>
@@ -138,30 +135,14 @@
     <string name="service_channel_name">Операции ADB/Fastboot</string>
     <string name="service_channel_description">Уведомление во время прошивки или ADB Sideload</string>
     <string name="dialog_permissions_title">Разрешения</string>
-    <string name="permissions_dialog_message">Текущий статус:
-
-Доступ ко всем файлам: %1$s
-Уведомления: %2$s
-Исключение из оптимизации батареи: %3$s
-Защита от окон поверх приложения: %4$s
-
-Используемые разрешения:
-• Доступ ко всем файлам — читает выбранные пользователем образы, ZIP/APK и диагностические файлы из /sdcard/Download/NekoFlash.
-• Уведомления — показывает foreground-уведомление во время операции.
-• WakeLock — держит CPU активным только во время прошивки или sideload и освобождается после операции.
-• Hide overlay windows — на Android 12+ блокирует чужие окна поверх приложения во время чувствительных действий.
-• Интернет/состояние сети — используется только в Mi Account / Mi Unlock для связи с официальными HTTPS-серверами Xiaomi.
-
-Не запрашивается:
-• Поверх всех окон / SYSTEM_ALERT_WINDOW.
-• Контакты, SMS, микрофон, камера, телефон или геолокация.</string>
+    <string name="permissions_dialog_message">Доступ к файлам нужен для образов, импорта и журналов в Download/NekoFlash. Уведомления показывают ход операций.\n\nВо время передачи приложение может поддерживать процессор в активном состоянии. На Android 12 и новее защита скрывает чужие окна поверх важных экранов.\n\nСеть используется для ADB по Wi-Fi и сервисов Xiaomi. Контакты, SMS, камера, микрофон, геолокация и разрешение рисовать поверх других приложений не нужны.</string>
     <string name="permission_status_granted">выдано</string>
     <string name="permission_status_not_granted">не выдано</string>
-    <string name="permission_status_optional">необязательно / рекомендуется для долгих операций</string>
+    <string name="permission_status_optional">По желанию для долгих операций</string>
     <string name="permission_status_not_required">не требуется на этой версии Android</string>
     <string name="permission_status_enabled">включена</string>
     <string name="permission_status_not_supported">не поддерживается на этой версии Android</string>
-    <string name="open_app_settings_upper">НАСТРОЙКИ ПРИЛОЖЕНИЯ</string>
+    <string name="open_app_settings_upper">Настройки приложения</string>
     <string name="app_settings_open_error">ОШИБКА: не удалось открыть настройки приложения: %1$s</string>
     <string name="overlay_protection_enabled">✅ Защита от overlay включена: другие приложения не могут перекрыть окно утилиты.</string>
     <string name="overlay_protection_error">⚠️ Не удалось включить защиту от overlay: %1$s</string>
@@ -209,7 +190,7 @@
     <string name="layout_partition_init_boot">init_boot</string>
     <string name="layout_partition_vendor_boot">vendor_boot</string>
     <string name="layout_partition_dtbo">dtbo</string>
-    <string name="layout_adb_sideload_title">ADB SIDELOAD</string>
+    <string name="layout_adb_sideload_title">Подготовка устройства</string>
     <string name="layout_sideload_recovery_hint">Recovery → Apply update → Apply from ADB</string>
     <string name="layout_choose_zip_sideload">Выбрать файл для Sideload</string>
     <string name="layout_console_title">ТЕРМИНАЛ</string>
@@ -217,7 +198,7 @@
     <string name="layout_icon_up">▲</string>
     <string name="layout_icon_down">▼</string>
     <string name="layout_command_hint">Команда или help</string>
-    <string name="continue_upper">ПРОДОЛЖИТЬ</string>
+    <string name="continue_upper">Продолжить</string>
 
     <!-- 2.5.1 Classic Recovery UI -->
 
@@ -270,12 +251,12 @@
     </plurals>
 
 
-    <string name="layout_reboot_menu">⟳ Перезагрузка</string>
+    <string name="layout_reboot_menu">Перезагрузка</string>
     <string name="layout_reboot_fastbootd">Fastbootd</string>
     <string name="layout_reports_menu">Отчёты</string>
-    <string name="reports_sheet_title">📋 Отчёты и логи</string>
-    <string name="reports_open_folder">📂  Открыть папку отчётов</string>
-    <string name="reports_log_actions">📄  Логи и сессии</string>
+    <string name="reports_sheet_title">Отчёты и логи</string>
+    <string name="reports_open_folder">Открыть папку отчётов</string>
+    <string name="reports_log_actions">Логи и сессии</string>
     <string name="settings_open_language">Язык</string>
     <string name="settings_open_permissions">Разрешения</string>
     <string name="settings_open_battery">Оптимизация батареи</string>
@@ -286,9 +267,9 @@
     <string name="settings_theme_follow_system">Как в системе</string>
     <string name="settings_theme_dark">Тёмная</string>
     <string name="settings_theme_white">Светлая</string>
-    <string name="settings_section_system">СИСТЕМА</string>
-    <string name="settings_section_service">СЕРВИС</string>
-    <string name="settings_section_links">ССЫЛКИ</string>
+    <string name="settings_section_system">Система</string>
+    <string name="settings_section_service">Сервис</string>
+    <string name="settings_section_links">Ссылки</string>
     <string name="settings_github">GitHub</string>
     <string name="settings_github_sub">Исходный код, релизы и задачи проекта</string>
     <string name="settings_telegram">Telegram</string>
@@ -311,14 +292,7 @@
     </plurals>
     <string name="settings_about">О NekoFlash</string>
     <string name="settings_about_sub">Версия %1$s</string>
-    <string name="settings_about_body">NekoFlash v%1$s
-
-Инструмент прошивки Android через USB-host (ADB/Fastboot).
-Прошивка без ПК — телефон прошивает телефон.
-
-Используйте на свой риск. Прошивка может превратить устройство в кирпич.
-
-Android robot attribution: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.</string>
+    <string name="settings_about_body">Работа с Android без компьютера. Подключи второй телефон по USB для ADB и Fastboot или по Wi-Fi для ADB.</string>
     <string name="layout_icon_settings_tab">Настр.</string>
     <string name="layout_flash_reboot_mode">Перезагрузка</string>
     <string name="flash_progress_writing">Запись…</string>
@@ -343,12 +317,12 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="mi_login_missing_cookies">Xiaomi завершила вход, но не вернула обязательные cookies сессии unlockApi. Повторите вход или сначала выйдите из Mi Аккаунта в браузере.</string>
     <string name="mi_login_cancelled_by_user">Вход отменён пользователем.</string>
     <string name="logs_export_zip">Экспорт всех логов в ZIP</string>
-    <string name="logs_export_raw_warning">В архив войдут исходные журналы без очистки. Они могут содержать идентификаторы устройств и вывод команд. Сохраняй ZIP и передавай только проверенной команде тестирования. Исходные файлы не изменятся и не удалятся.</string>
+    <string name="logs_export_raw_warning">В ZIP попадут журналы без очистки. В них могут быть идентификаторы устройств и вывод команд. Передавай архив только проверенным тестировщикам.</string>
     <string name="logs_export_continue">Выбрать место для ZIP</string>
     <string name="logs_export_done">ZIP журналов сохранён. Файлов в архиве: %1$d. Приложи его к отчёту тестирования.</string>
     <string name="logs_export_failed">Не удалось экспортировать журналы: %1$s</string>
     <string name="logs_export_incomplete">ZIP создан, но история диагностики неполная или менялась при экспорте. Файлов: %1$d. Предупреждений: %2$d. Проверь EXPORT-MANIFEST.txt; не считай архив полным отчётом.</string>
-    <string name="logs_sheet_title">ЛОГИ И СЕССИИ</string>
+    <string name="logs_sheet_title">Логи и сессии</string>
     <string name="logs_current_summary">Текущая сессия</string>
     <string name="logs_current_compact">Компактный лог</string>
     <string name="logs_current_trace">Трассировка протокола</string>
@@ -372,7 +346,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="logs_history_count">%1$s (%2$d)</string>
     <string name="logs_entry_summary">%1$s\n%2$s\n%3$s</string>
     <string name="logs_preview_content">%1$s\n\n%2$s</string>
-    <string name="mi_unlock_sign_in_button">🔑 Войти в Mi-аккаунт</string>
+    <string name="mi_unlock_sign_in_button">Войти в Mi-аккаунт</string>
     <string name="mi_unlock_change_zone_button">🌍 Сменить dataCenterZone</string>
     <string name="device_mode_value">Режим: %1$s</string>
     <string name="device_slot_value">Слот: %1$s</string>
@@ -410,10 +384,10 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="quick_flash_all_slots" tools:ignore="TypographyDashes">Все слоты (--slot=all)</string>
 
     <!-- Mi Unlock page -->
-    <string name="mi_unlock_page_title">🔓 РАЗБЛОКИРОВКА ЗАГРУЗЧИКА</string>
+    <string name="mi_unlock_page_title">Разблокировка загрузчика</string>
     <string name="mi_unlock_page_subtitle">Авторизация Xiaomi и разблокировка загрузчика</string>
     <string name="mi_unlock_data_warning">⚠ Разблокировка удалит пользовательские данные. Сохраните важные файлы перед продолжением.</string>
-    <string name="mi_unlock_account_section">MI-АККАУНТ</string>
+    <string name="mi_unlock_account_section">Mi-аккаунт</string>
     <string name="mi_unlock_sign_in_hint">Войдите в аккаунт для авторизации Xiaomi.</string>
     <string name="mi_unlock_exchange_loading">Проверяем авторизацию Xiaomi…</string>
     <string name="mi_unlock_exchange_failed">Не удалось завершить авторизацию Xiaomi. Войди ещё раз.</string>
@@ -433,7 +407,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="mi_unlock_sign_out_title">Выход из аккаунта</string>
     <string name="mi_unlock_sign_out_message">Сохранённая авторизация Xiaomi для ID %1$s (регион %2$s) будет удалена из NekoFlash.</string>
     <string name="mi_unlock_sign_out">ВЫЙТИ</string>
-    <string name="mi_unlock_bootloader_section">ЗАГРУЗЧИК</string>
+    <string name="mi_unlock_bootloader_section">Загрузчик</string>
     <string name="mi_unlock_bootloader_unlocked">✅ Загрузчик уже разблокирован</string>
     <string name="mi_unlock_repeat_not_needed">Повторная разблокировка не требуется.</string>
     <string name="mi_unlock_fastboot_requirement">Перед разблокировкой подключите целевое устройство в режиме Fastboot.</string>
@@ -540,7 +514,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="flash_rev7_device_control">Управление устройством</string>
     <string name="flash_rev7_reboot">Перезагрузка (вручную)</string>
     <string name="flash_rev7_add_image">Добавить / заменить образ</string>
-    <string name="mass_flash_pick_multiple">Файлы Android · несколько образов</string>
+    <string name="mass_flash_pick_multiple">Несколько образов</string>
     <string name="mass_flash_assign_partitions">Разделы для выбранных образов</string>
     <string name="mass_flash_loading_images">Загрузка имён файлов…</string>
     <string name="mass_flash_add_to_queue">Добавить в очередь</string>
@@ -635,8 +609,8 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="rev13_unnamed_image">selected-image.img</string>
     <string name="rev13_image_selected">Выбран образ Fastboot: %1$s (напрямую из документов Android).</string>
     <string name="rev13_image_source_title">Источник образа</string>
-    <string name="rev13_image_source_android">Файлы Android · прямой SAF</string>
-    <string name="rev13_image_source_workspace">Рабочая папка NekoFlash · локальный образ</string>
+    <string name="rev13_image_source_android">Файлы Android</string>
+    <string name="rev13_image_source_workspace">Рабочая папка NekoFlash</string>
     <string name="rev15_shell_not_open">Интерактивный ADB shell не открыт.</string>
     <string name="rev15_shell_already_closed">Интерактивный ADB shell уже закрыт.</string>
 
@@ -682,7 +656,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="rev26_terminal_copy">Копировать вывод терминала</string>
     <string name="terminal_copy_description">Скопировать весь вывод терминала. Удерживайте, чтобы выделить весь текст.</string>
     <string name="terminal_transcript_title">Вывод терминала</string>
-    <string name="terminal_transcript_select_hint">Нажмите и удерживайте текст, затем выберите «Выбрать всё», чтобы выделить весь вывод терминала.</string>
+    <string name="terminal_transcript_select_hint">Удерживай текст для выделения. Длинные строки можно прокручивать вбок.</string>
     <string name="rev26_terminal_copied">Вывод терминала скопирован</string>
     <string name="rev26_import_busy">Дождитесь завершения текущей операции с рабочей папкой перед импортом.</string>
     <string name="rev26_import_cancelled">Импорт отменён. Временный файл удалён.</string>
@@ -690,8 +664,8 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="rev26_import_progress_known">Скопировано %1$s из %2$s</string>
     <string name="rev26_import_progress_unknown">Скопировано %1$s · размер источника неизвестен</string>
     <string name="rev26_import_space">Недостаточно места. Нужно: %1$s; доступно: %2$s.</string>
-    <string name="operation_hint_running">Не отключай USB/OTG. Окно можно свернуть — операция продолжится.</string>
-    <string name="operation_hint_success">Операция завершилась успешно. Подробности и журналы доступны ниже.</string>
+    <string name="operation_hint_running">Не прерывай подключение. Окно можно свернуть без остановки операции.</string>
+    <string name="operation_hint_success">Подробности можно посмотреть в консоли или сохранить в отчёте.</string>
     <string name="operation_hint_pending">Результат ещё не подтверждён. Перед продолжением проверь экран устройства или Recovery. Завершение передачи само по себе не подтверждает установку.</string>
     <string name="operation_hint_cancelled">Операция отменена. Уже записанные изменения не откатываются — перед продолжением проверь устройство.</string>
     <string name="operation_hint_failed">Перед повтором проверь подробности и состояние устройства. Журналы доступны ниже.</string>
@@ -736,4 +710,32 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="adb_device_files_received">На этом телефоне · Download/NekoFlash/%1$s</string>
     <string name="battery_long_operation_hint">Перед долгой передачей проверь ограничения батареи в настройках.</string>
     <string name="adb_wifi_failed_short">Нет подключения по Wi-Fi</string>
+    <string name="panel_expanded">Развёрнуто</string>
+    <string name="panel_collapsed">Свёрнуто</string>
+    <string name="panel_storage">Доступ ко всем файлам</string>
+    <string name="panel_notifications">Уведомления</string>
+    <string name="panel_overlay">Защита от наложений</string>
+    <string name="panel_power">Работа без ограничений батареи</string>
+    <string name="panel_access_detail">Зачем нужны разрешения</string>
+    <string name="panel_risk">Перед прошивкой</string>
+    <string name="panel_about_warning">Проверь модель и сохрани важные данные. Из-за неподходящего образа телефон может перестать загружаться. Прошивка выполняется на твой риск.</string>
+    <string name="panel_licenses">Авторство и лицензия Android</string>
+    <string name="panel_attribution">Android robot attribution: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.</string>
+    <string name="panel_session_ids">Сборка и идентификаторы</string>
+    <string name="panel_operation">Операции</string>
+    <string name="panel_messages">Сообщения</string>
+    <string name="panel_warning">Последнее предупреждение</string>
+    <string name="panel_error">Последняя ошибка</string>
+    <string name="panel_export_warning">Личные данные</string>
+    <string name="panel_source_one">Выбери один образ без импорта</string>
+    <string name="panel_source_workspace">Из папки Download/NekoFlash</string>
+    <string name="panel_source_many">Назначь раздел для каждого файла</string>
+    <string name="panel_log_list">Файлы журналов</string>
+    <string name="panel_log_tools">Действия</string>
+    <string name="panel_transfer">Выбери, куда сохранить архив журналов. Исходные файлы останутся на этом телефоне.</string>
+    <string name="panel_battery_button">Настройки батареи</string>
+    <string name="panel_storage_settings">Настроить доступ к файлам</string>
+    <string name="panel_flash_image">Файл образа</string>
+    <string name="panel_session_stats">Успешно %1$d из %2$d · Ошибок %3$d\nОтменено %4$d · Ждут проверки %5$d</string>
+    <string name="panel_message_stats">Информация %1$d · Успех %2$d\nПредупреждения %3$d · Ошибки %4$d</string>
 </resources>

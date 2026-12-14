@@ -496,8 +496,8 @@
                 android:maxLines="1"
                 android:layout_height="wrap_content"
                 android:text="@string/layout_console_title"
-                android:textColor="@color/accent"
-                android:textSize="11sp"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 android:letterSpacing="0.04"
                 android:fontFamily="monospace" />
@@ -552,7 +552,7 @@
                 app:strokeWidth="1dp"
                 app:strokeColor="@color/stroke"
                 app:backgroundTint="@color/bg_card"
-                app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_previous" />
+                app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_previous" android:letterSpacing="0" android:elevation="0dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnHistoryDown"
@@ -578,7 +578,7 @@
                 app:strokeWidth="1dp"
                 app:strokeColor="@color/stroke"
                 app:backgroundTint="@color/bg_card"
-                app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_next" />
+                app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_next" android:letterSpacing="0" android:elevation="0dp" />
 
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnConsoleClose"
@@ -732,7 +732,7 @@
                     android:textColor="@color/text_primary"
                     android:textSize="17sp"
                     app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" />
+                    app:cornerRadius="8dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" />
 
                 <TextView
                     android:id="@+id/tvTerminalTextSize"
@@ -760,7 +760,7 @@
                     android:textColor="@color/text_primary"
                     android:textSize="17sp"
                     app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" />
+                    app:cornerRadius="8dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" />
 
                 <View
                     android:layout_width="0dp"
@@ -788,7 +788,7 @@
                     android:textColor="@color/accent"
                     android:textSize="11sp"
                     app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" />
+                    app:cornerRadius="8dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" />
             </LinearLayout>
 
             <!-- RecyclerView wraps output to the available screen width. -->

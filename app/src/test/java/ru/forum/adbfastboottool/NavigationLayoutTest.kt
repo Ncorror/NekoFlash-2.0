@@ -22,6 +22,40 @@ import java.util.Locale
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 34])
 class NavigationLayoutTest {
+    @Test fun settingsKeepLongDetailsOptionalAndCloseBackToSettings() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            activity.findViewById<View>(R.id.tabSettings).performClick()
+            val rows = activity.findViewById<ViewGroup>(R.id.settingsContainer)
+            fun verify(entry: Int, toggle: Int, details: Int) {
+                val label = rows.descendants.filterIsInstance<android.widget.TextView>()
+                    .first { it.text.toString() == activity.getString(entry) }
+                assertTrue((label.parent as View).performClick())
+                val dialog = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+                val texts = (dialog.window!!.decorView as ViewGroup).descendants
+                    .filterIsInstance<android.widget.TextView>().toList()
+                val action = texts.first { it.text.toString() == activity.getString(toggle) }
+                val detail = texts.first { it.text.toString() == activity.getString(details) }
+                assertEquals(View.GONE, detail.visibility)
+                assertTrue(action.performClick())
+                assertEquals(View.VISIBLE, detail.visibility)
+                assertTrue(action.performClick())
+                assertEquals(View.GONE, detail.visibility)
+                assertTrue(dialog.findViewById<View>(R.id.connectionClose)!!.performClick())
+                assertFalse(dialog.isShowing)
+                assertTrue(activity.findViewById<View>(R.id.pageSettings).isShown)
+            }
+            verify(R.string.settings_open_permissions, R.string.panel_access_detail, R.string.permissions_dialog_message)
+            verify(R.string.settings_about, R.string.panel_licenses, R.string.panel_attribution)
+        } finally {
+            controller.pause().stop().destroy()
+            OnboardingGate.endSession()
+        }
+    }
+
     @Test fun homeFactsAndHeaderWirelessShortcutWorkWithoutACable() {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         OnboardingGate.complete()

@@ -27,7 +27,9 @@
 
     <style name="ThemeOverlay.NekoFlash.AlertDialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
         <item name="colorPrimary">@color/accent</item>
-        <item name="colorSurface">@color/bg_elevated</item>
+        <item name="colorSurface">@color/bg_card</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.NekoFlash.DialogAction</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.NekoFlash.DialogAction</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
@@ -100,5 +102,13 @@
         <item name="backgroundTint">@color/nf_theme_fill</item>
         <item name="strokeColor">@color/stroke</item>
         <item name="cornerRadius">12dp</item>
+    </style>
+
+    <style name="Widget.NekoFlash.DialogAction" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textColor">@color/accent</item>
+        <item name="android:stateListAnimator">@null</item>
     </style>
 </resources>
