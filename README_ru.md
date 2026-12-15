@@ -1,6 +1,6 @@
 # NekoFlash 2.0
 
-<p align="center"><a href="https://nekoflash.ncorror.chatgpt.site/ru/"><img src="docs/assets/nekoflash-2.0-banner.webp" width="960" alt="NekoFlash 2.0 — прошивка Android через USB OTG без компьютера"></a></p>
+<p align="center"><a href="https://ncorror.github.io/NekoFlash-2.0/ru/"><img src="docs/assets/nekoflash-2.0-banner.webp" width="960" alt="NekoFlash 2.0 — прошивка Android через USB OTG без компьютера"></a></p>
 
 <p align="center"><strong>ADB · Fastboot · Recovery · Sideload</strong><br>Управляй одним Android-телефоном с другого через USB OTG.</p>
 
@@ -10,9 +10,9 @@
   <a href="https://github.com/Ncorror/NekoFlash-2.0/releases"><img src="docs/assets/readme/releases-ru.svg" width="170" height="46" alt="Все релизы"></a>
 </p>
 <p align="center">
-  <a href="https://nekoflash.ncorror.chatgpt.site/ru/"><img src="docs/assets/readme/website-ru.svg" width="130" height="46" alt="Сайт"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/"><img src="docs/assets/readme/website-ru.svg" width="130" height="46" alt="Сайт"></a>
   <a href="https://t.me/+NR_FiUmvXlViOTUy"><img src="docs/assets/readme/telegram-ru.svg" width="154" height="46" alt="Telegram"></a>
-  <a href="https://nekoflash.ncorror.chatgpt.site/ru/guides/"><img src="docs/assets/readme/guides-ru.svg" width="180" height="46" alt="Руководства"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/guides/"><img src="docs/assets/readme/guides-ru.svg" width="180" height="46" alt="Руководства"></a>
 </p>
 
 <p align="center">Android 8.0+ · USB Host / OTG · Без root на телефоне-хосте<br><a href="README.md">English</a> · <strong>Русский</strong></p>
@@ -27,7 +27,7 @@ NekoFlash превращает Android-телефон или планшет в �
 2. **Подключи второй телефон через USB OTG.** Используй кабель или переходник с передачей данных и разреши NekoFlash доступ к USB-устройству.
 3. **Выбери режим на втором телефоне.** Для ADB включи USB-отладку и подтверди RSA-запрос. Для Fastboot загрузи устройство в bootloader. Для Sideload включи ADB Sideload в Recovery.
 
-[Помощь с подключением](https://nekoflash.ncorror.chatgpt.site/ru/help/#start) · [Как выбрать способ прошивки](https://nekoflash.ncorror.chatgpt.site/ru/guides/flash-android-without-pc/)
+[Помощь с подключением](https://ncorror.github.io/NekoFlash-2.0/ru/help/#start) · [Как выбрать способ прошивки](https://ncorror.github.io/NekoFlash-2.0/ru/guides/flash-android-without-pc/)
 
 ## Возможности
 
@@ -42,7 +42,7 @@ NekoFlash превращает Android-телефон или планшет в �
 
 Root на телефоне-хосте не требуется. Операции на втором устройстве зависят от его режима, состояния загрузчика и схемы разделов. NekoFlash поддерживает устройства без A/B-слотов и не предполагает, что слоты есть у всех.
 
-**Статус Xiaomi Unlock:** 22 ноября 2026 года подписанная сборка Alpha15 успешно разблокировала POCO F5 (`marble`) через USB OTG. При последующем подключении Fastboot подтвердил `unlocked=yes`. [Актуальная инструкция](https://nekoflash.ncorror.chatgpt.site/ru/guides/xiaomi-unlock-without-pc/).
+**Статус Xiaomi Unlock:** 22 ноября 2026 года подписанная сборка Alpha15 успешно разблокировала POCO F5 (`marble`) через USB OTG. При последующем подключении Fastboot подтвердил `unlocked=yes`. [Актуальная инструкция](https://ncorror.github.io/NekoFlash-2.0/ru/guides/xiaomi-unlock-without-pc/).
 
 ## В разработке
 
@@ -55,21 +55,21 @@ Root на телефоне-хосте не требуется. Операции 
 ## Интерфейс
 
 <p align="center">
-  <a href="https://nekoflash.ncorror.chatgpt.site/ru/#inside"><img src="docs/assets/alpha12-quick.png" width="176" alt="Быстрая прошивка: раздел и образ"></a>
-  <a href="https://nekoflash.ncorror.chatgpt.site/ru/#inside"><img src="docs/assets/alpha12-sideload.png" width="176" alt="Sideload: выбор ZIP и отдельный запуск"></a>
-  <a href="https://nekoflash.ncorror.chatgpt.site/ru/#inside"><img src="docs/assets/alpha12-terminal.png" width="176" alt="Терминал ADB и Fastboot"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/alpha12-quick.png" width="176" alt="Быстрая прошивка: раздел и образ"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/alpha12-sideload.png" width="176" alt="Sideload: выбор ZIP и отдельный запуск"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/alpha12-terminal.png" width="176" alt="Терминал ADB и Fastboot"></a>
 </p>
 
-Реальные снимки **alpha12 с русской локализацией**. [Открыть галерею на сайте](https://nekoflash.ncorror.chatgpt.site/ru/#inside).
+Реальные снимки **alpha12 с русской локализацией**. [Открыть галерею на сайте](https://ncorror.github.io/NekoFlash-2.0/ru/#inside).
 
 ## Руководства
 
-- [Прошить Android без компьютера](https://nekoflash.ncorror.chatgpt.site/ru/guides/flash-android-without-pc/) — выбор между Fastboot-образом, Recovery ZIP и установкой Recovery.
-- [ADB с одного Android-телефона на другой](https://nekoflash.ncorror.chatgpt.site/ru/guides/adb-without-pc/) — подключение, авторизация, терминал, установка APK и передача файлов.
-- [Fastboot с телефона](https://nekoflash.ncorror.chatgpt.site/ru/guides/fastboot-from-android/) — определение устройства и проверка разделов перед операцией.
-- [Установить Recovery, TWRP или OrangeFox](https://nekoflash.ncorror.chatgpt.site/ru/guides/flash-recovery-twrp/) — выбор образа под точную модель и схему разделов.
-- [Отправить ZIP через ADB Sideload](https://nekoflash.ncorror.chatgpt.site/ru/guides/adb-sideload/) — подготовка Recovery и отдельный запуск передачи.
-- [Разблокировка загрузчика Xiaomi / Redmi / POCO](https://nekoflash.ncorror.chatgpt.site/ru/guides/xiaomi-unlock-without-pc/) — требования аккаунта и текущее состояние проверки.
+- [Прошить Android без компьютера](https://ncorror.github.io/NekoFlash-2.0/ru/guides/flash-android-without-pc/) — выбор между Fastboot-образом, Recovery ZIP и установкой Recovery.
+- [ADB с одного Android-телефона на другой](https://ncorror.github.io/NekoFlash-2.0/ru/guides/adb-without-pc/) — подключение, авторизация, терминал, установка APK и передача файлов.
+- [Fastboot с телефона](https://ncorror.github.io/NekoFlash-2.0/ru/guides/fastboot-from-android/) — определение устройства и проверка разделов перед операцией.
+- [Установить Recovery, TWRP или OrangeFox](https://ncorror.github.io/NekoFlash-2.0/ru/guides/flash-recovery-twrp/) — выбор образа под точную модель и схему разделов.
+- [Отправить ZIP через ADB Sideload](https://ncorror.github.io/NekoFlash-2.0/ru/guides/adb-sideload/) — подготовка Recovery и отдельный запуск передачи.
+- [Разблокировка загрузчика Xiaomi / Redmi / POCO](https://ncorror.github.io/NekoFlash-2.0/ru/guides/xiaomi-unlock-without-pc/) — требования аккаунта и текущее состояние проверки.
 
 ## Подлинность релиза
 

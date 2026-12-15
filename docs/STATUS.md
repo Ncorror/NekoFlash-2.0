@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 13 December 2026
+**Updated:** 15 December 2026
 
 ## Signed release
 
@@ -86,7 +86,13 @@ PR #103 integrated donor-phone ADB stdout redirection by @IQ-HARRY7, preserving 
 
 PRs #97–#99 (audit, Settings community links and vector brand icons) and PRs #100–#101 (Xiaomi Unlock diagnostics and completion on the final device response) are merged.
 
-- Public website: [English](https://nekoflash.ncorror.chatgpt.site/) · [Русский](https://nekoflash.ncorror.chatgpt.site/ru/).
+- Public website: [English](https://ncorror.github.io/NekoFlash-2.0/) · [Русский](https://ncorror.github.io/NekoFlash-2.0/ru/).
+- **15 December 2026** — [GitHub Pages deployment](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49630284940) published 18 localized pages from `9ae40ba`. Both home pages, language navigation and the Russian terminal gallery were checked in a browser. The public download is still the signed Alpha15.
+- [Website automation](../.github/workflows/pages.yml) renders the public subset of `docs/` from `main` and uses the latest normal release. It preserves the separate Pages branch. See [publishing instructions](README.md#public-site).
+- Google Search Console needs a separate URL-prefix property for the [new site](https://ncorror.github.io/NekoFlash-2.0/). The November results below only apply to the previous host.
+
+### Previous site history
+
 - **Published 19 November:** Site version 9 (source `54ecb0700fcd44b352dec7962fe0470aec421134`) updated the English and Russian download and help pages to alpha15. Static checks passed for all 18 canonical routes and the localized APK, SHA-256 and release links. Native publication returned `succeeded`.
 - **Published 18 November:** Site version 8 (source `c0f32bd24b944ed5de689b3347df661fba71a501`) points EN/RU download and help pages to the verified Alpha14 APK and SHA-256. Both Xiaomi guides describe completion on the final device response without a mandatory return to Fastboot. Static checks passed for all 18 sitemap URLs, canonical URLs, local links and Google verification; native publication returned `succeeded`.
 - **Published 15 November:** Site version 7 (source `56896c9291e1229543cddbb5ee8867351589230d`) points both localized download pages to the verified alpha13 APK and SHA-256.
