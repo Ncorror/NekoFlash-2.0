@@ -81,7 +81,8 @@ android {
         def buildRunId = (System.getenv("GITHUB_RUN_ID") ?: System.getenv("NEKOFLASH_BUILD_RUN_ID") ?: "local").trim()
         buildConfigField("String", "BUILD_COMMIT", "\"${buildCommit.replace('\\', '_').replace('\"', '_')}\"")
         buildConfigField("String", "BUILD_RUN_ID", "\"${buildRunId.replace('\\', '_').replace('\"', '_')}\"")
-        buildConfigField("String", "BUILD_ID", "BuildConfig.VERSION_NAME + \"+${buildCommit.take(12)}.${buildRunId}\"")
+        // androidTest also inherits this field, but its own BuildConfig has no VERSION_NAME.
+        buildConfigField("String", "BUILD_ID", "ru.forum.adbfastboottool.BuildConfig.VERSION_NAME + \"+${buildCommit.take(12)}.${buildRunId}\"")
         externalNativeBuild {
             cmake {
                 cppFlags("-std=c++17 -Wall -Wextra -Werror")
