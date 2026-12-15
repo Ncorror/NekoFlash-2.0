@@ -1,0 +1,18 @@
+{
+  "name": "NekoFlash 2.0",
+  "short_name": "NekoFlash",
+  "description": "Android USB OTG flashing tool for ADB, Fastboot, Recovery, ADB Sideload and Xiaomi Mi Unlock without a PC.",
+  "start_url": "/NekoFlash-2.0/",
+  "display": "standalone",
+  "background_color": "#080d13",
+  "theme_color": "#e9782b",
+  "icons": [
+    {
+      "src": "/NekoFlash-2.0/assets/mark.png",
+      "sizes": "432x432",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "scope": "/NekoFlash-2.0/"
+}
