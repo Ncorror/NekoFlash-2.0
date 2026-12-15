@@ -35,6 +35,10 @@
         <item name="android:textColorSecondary">@color/text_secondary</item>
     </style>
 
+    <style name="ThemeOverlay.NekoFlash.OperationCard" parent="">
+        <item name="elevationOverlayEnabled">false</item>
+    </style>
+
     <style name="ThemeOverlay.NekoFlash.BottomSheetDialog" parent="ThemeOverlay.MaterialComponents.BottomSheetDialog">
         <item name="bottomSheetStyle">@style/Widget.NekoFlash.BottomSheet</item>
     </style>

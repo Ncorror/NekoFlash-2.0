@@ -4640,6 +4640,12 @@ class MainActivity : AppCompatActivity() {
         parent.removeView(cardOperationCenter)
         operationCenterDialog = BottomSheetDialog(this).apply {
             setContentView(cardOperationCenter)
+            // The card owns the rounded surface. A second elevated Material sheet
+            // under it leaves square corners and a grey overlay in dark mode.
+            (cardOperationCenter.parent as? View)?.apply {
+                background = null
+                elevation = 0f
+            }
             behavior.skipCollapsed = true
             behavior.isDraggable = false
             behavior.state = BottomSheetBehavior.STATE_EXPANDED

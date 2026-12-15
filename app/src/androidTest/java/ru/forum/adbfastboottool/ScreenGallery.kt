@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.descendants
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.material.button.MaterialButton
@@ -143,7 +144,18 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         } finally {
             task.moveToFront()
         }
-        waitForUi("return from Recents") { it.hasWindowFocus() }
+        // On API 26 focus may return in STARTED while System UI still draws Recents.
+        // Closing ActivityScenario there also leaves a restart racing the next test.
+        val expectedPackage = instrumentation.targetContext.packageName
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (automation.rootInActiveWindow?.packageName?.toString() != expectedPackage) {
+            check(SystemClock.uptimeMillis() < deadline) { "Recents did not return to $expectedPackage" }
+            SystemClock.sleep(40)
+        }
+        waitForUi("resumed task after Recents") {
+            it.lifecycle.currentState == Lifecycle.State.RESUMED && it.hasWindowFocus() &&
+                it.taskId == taskId && it.findViewById<View>(R.id.pageHome).isShown
+        }
         scenario.onActivity {
             assertEquals(taskId, it.taskId)
             assertTrue(it.findViewById<View>(R.id.pageHome).isShown)
