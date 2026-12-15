@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 14 December 2026
+**Updated:** 15 December 2026
 
 ## Signed release
 
@@ -16,6 +16,14 @@
 Public assets are the signed APK, its SHA-256 file and the required filesystem corresponding-source archive. Alpha11 through alpha14 remain available as historical signed releases.
 
 ## Development snapshot
+
+### Beta 1 numbering and website — 15 December 2026
+
+[PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) prepares `6.0.0-beta1` (release code 239). The signed download remains Alpha 15. For CI, the DEV version appends the workflow run number and a retry marker from attempt 2, for example `6.0.0-beta1.601-r2-dev`. Its separate package uses version code 1,000,000 plus the run number. Retries keep that code. Local builds can set `NEKOFLASH_BUILD_NUMBER`. The tester APK filename comes from the built variant metadata. Check the version in Settings → About NekoFlash. The session summary retains the source SHA and run ID.
+
+The website mirror declares one WebSite identity for both languages, keeps SoftwareApplication tied to the signed release, and uses the app's orange launcher artwork across the site. Search providers control when and how the site name appears.
+
+The [previous UI build](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49532181596) at `5060f31` passed 558 JVM tests, clean Lint and 31 installed tests on each emulator. The Home captures matched before and after Recents on both APIs. Real-device checks are still pending.
 
 ### Theme and screen gallery — 14 December 2026
 

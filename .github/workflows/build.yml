@@ -170,28 +170,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          VERSION_NAME="$(
-            sed -nE \
-              's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' \
-              app/build.gradle | head -1
-          )"
-
-          DEBUG_APK="$(
-            find app/build/outputs/apk/debug \
-              -type f \
-              -name '*.apk' \
-              -print \
-              -quit
-          )"
-
-          test -n "$VERSION_NAME"
-          test -n "$DEBUG_APK"
-          test -f "$DEBUG_APK"
-
           mkdir -p artifacts/debug
-
-          cp "$DEBUG_APK" \
-            "artifacts/debug/NekoFlash-${VERSION_NAME}-debug.apk"
+          python3 scripts/stage_debug_apk.py app/build/outputs/apk/debug artifacts/debug
 
           cp build/filesystem-tools/filesystem-tools-source.tar.gz artifacts/debug/
           cp build/filesystem-tools/build-info.json artifacts/debug/filesystem-tools-build-info.json
