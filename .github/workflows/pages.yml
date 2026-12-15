@@ -64,7 +64,13 @@ jobs:
             '.assets[] | select(.name == $apk) | .digest == $digest' "$RUNNER_TEMP/release.json"
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           "$signer" verify --print-certs "$apk" > "$RUNNER_TEMP/verified.txt"
-          grep -Fxq 'Signer #1 certificate SHA-256 digest: 3d9d8ec98ff5a0aa5e72a257f02babe19c0ff91f0af431955aa9afe8901cf5b2' "$RUNNER_TEMP/verified.txt"
+          cert=$(sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+)[[:space:]]*$/\1/p' \
+            "$RUNNER_TEMP/verified.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]' | sort -u)
+          test "$cert" = '3d9d8ec98ff5a0aa5e72a257f02babe19c0ff91f0af431955aa9afe8901cf5b2' || {
+            echo "::error::Unexpected NekoFlash release certificate"
+            exit 1
+          }
+          echo "Release certificate verified for $apk"
 
       - name: Check out the existing Pages branch
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
