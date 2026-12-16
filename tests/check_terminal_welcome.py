@@ -29,10 +29,15 @@ a = '{http://schemas.android.com/apk/res/android}'
 line = ET.parse(res / 'layout/item_console_line.xml').getroot()
 assert line.get(a+'textIsSelectable') == 'true'
 assert not any(a+k in line.attrib for k in ('ellipsize', 'maxLines', 'singleLine'))
-toolbar = ET.parse(res / 'layout/activity_main.xml').find(f".//*[@{a}id='@+id/terminalToolbar']")
+screen = ET.parse(res / 'layout/activity_main.xml')
+header = screen.find(f".//*[@{a}id='@+id/consoleHeader']")
+assert screen.find(f".//*[@{a}id='@+id/terminalTools']").get(a+'visibility') == 'gone'
+assert header.find(f"*[@{a}id='@+id/terminalTarget']") is not None
+toolbar = screen.find(f".//*[@{a}id='@+id/terminalToolbar']")
 assert toolbar is not None
 for name in ('btnTerminalZoomIn', 'btnTerminalZoomOut', 'btnConsoleLogs', 'btnTerminalInfo', 'btnTerminalCopy'):
-    button = toolbar.find(f"*[@{a}id='@+id/{name}']")
+    container = toolbar if 'Zoom' in name else header
+    button = container.find(f"*[@{a}id='@+id/{name}']")
     assert button is not None and button.get(a+'contentDescription')
     assert all(button.get(a+'layout_'+d) == '48dp' for d in ('height','width'))
 assert 'NEKO_USE_DEVICE_BINARIES' not in welcome + adapter + local_shell + vm + activity

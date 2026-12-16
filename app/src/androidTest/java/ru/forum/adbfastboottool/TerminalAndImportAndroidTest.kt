@@ -203,6 +203,21 @@ class TerminalAndImportAndroidTest {
                     "A supported host command must not be rejected as ADB batch syntax",
                     vm().logSnapshot().contains(batchHint),
                 )
+                waitUntil("host command complete") { vm().localTerminalRunning.value != true }
+                scenario.onActivity { activity ->
+                    assertEquals(View.GONE, activity.findViewById<View>(R.id.terminalTools).visibility)
+                    activity.findViewById<View>(R.id.btnTerminalTools).performClick()
+                    assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.terminalTools).visibility)
+                    command(activity, "sh")
+                }
+                waitUntil("interactive local session") { vm().interactiveTarget() == "LOCAL · sh" }
+                assertTrue(vm().sendTerminalKeys("export NF_TEST=retained\n".toByteArray()))
+                assertTrue(vm().sendTerminalKeys("echo check-\$NF_TEST\n".toByteArray()))
+                waitUntil("local shell environment") { vm().terminalSnapshot().any { it.contains("check-retained") } }
+                assertTrue(vm().sendTerminalKeys("exit 7\n".toByteArray()))
+                waitUntil("interactive exit status") {
+                    vm().interactiveTarget() == null && vm().terminalSnapshot().contains("exit: 7")
+                }
             }
         } finally {
             prefs.edit().putString("last_window", previousWindow).commit()

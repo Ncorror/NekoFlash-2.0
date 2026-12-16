@@ -324,6 +324,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun appendTerminalLocked(message: String) {
         transcript.append(message)
+        scheduleTerminalPublish()
+    }
+    private fun updatePtyPreview(line: String) = synchronized(logLock) {
+        transcript.preview = line
+        scheduleTerminalPublish()
+    }
+    private fun scheduleTerminalPublish() {
         if (!terminalPublishScheduled) {
             terminalPublishScheduled = true
             mainHandler.postDelayed(publishTerminal, CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
@@ -1723,10 +1730,39 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private val _terminalSession = MutableLiveData<String?>(null)
+    internal val terminalSession: LiveData<String?> = _terminalSession
+    @Volatile private var localPty: LocalPty? = null
+    internal fun interactiveIdentity(): Any? = localPty ?: adbProtocol?.interactiveIdentity
+    internal fun interactiveTarget(): String? = localPty?.let {
+        if (it.shell == "su") "LOCAL · SU?" else "LOCAL · " + it.shell
+    } ?: if (isInteractiveAdbShellActive()) "ADB · shell" else null
+
+    internal fun sendTerminalKeys(bytes: ByteArray): Boolean {
+        val session = localPty
+        val accepted = if (session != null) session.offer(bytes) else sendInteractiveAdbShellBytes(bytes)
+        if (!accepted) appendLocalTerminalOutput(text(R.string.terminal_input_rejected))
+        return accepted
+    }
+
     internal fun submitLocalTerminalCommand(raw: String, command: String, workspace: File?): LocalTerminalAdmission =
         launchLocalTerminalCommand(localTerminalScope) { cancellation ->
             logLocalTerminal("${localShell.prompt()} $raw")
             try {
+                if (command in setOf("sh", "su", "bash")) {
+                    val session = LocalPty(command)
+                    localPty = session
+                    _terminalSession.postValue(interactiveTarget())
+                    try {
+                        val code = localShell.interactive(session, ::updatePtyPreview) { appendLocalTerminalOutput(it) }
+                        appendLocalTerminalOutput("exit: $code")
+                    } finally {
+                        localPty = null
+                        updatePtyPreview("")
+                        _terminalSession.postValue(null)
+                    }
+                    return@launchLocalTerminalCommand
+                }
                 val explicitLocal = raw.trimStart().let {
                     it == "local" || (it.startsWith("local") && it.getOrNull(5)?.isWhitespace() == true)
                 }
@@ -1744,6 +1780,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")
                     else -> output.lines.forEach { logLocalTerminal("[Local] $it") }
                 }
+                if (output != null && output.exitCode != 0) appendLocalTerminalOutput("exit: ${output.exitCode}")
             } catch (cancelled: CancellationException) {
                 appendLocalTerminalOutput("^C")
                 throw cancelled
@@ -2161,7 +2198,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         ) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
-            if (!proto.runShellCommand(command, redirect = redirect)) failOperation("ADB shell failed: $label")
+            if (interactive) {
+                proto.onPtyPreview = ::updatePtyPreview
+                proto.onInteractiveChanged = { open -> _terminalSession.postValue(if (open) "ADB · shell" else null) }
+            }
+            try {
+                if (!proto.runShellCommand(command, redirect = redirect)) failOperation("ADB shell failed: $label")
+            } finally {
+                if (interactive) {
+                    proto.onPtyPreview = null
+                    proto.onInteractiveChanged = null
+                    updatePtyPreview("")
+                    _terminalSession.postValue(null)
+                }
+            }
         }
     }
 

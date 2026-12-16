@@ -49,6 +49,10 @@ internal object TerminalWelcomeMessage {
                 R.string.terminal_welcome_mixed_fastboot,
             ).joinToString("\n") { label(it) })
             info(label(R.string.terminal_welcome_help), "$HELP_COMMAND  " + label(R.string.terminal_welcome_help_hint))
+            section(R.string.terminal_session_title)
+            text(label(R.string.terminal_pty_guide))
+            text(label(R.string.terminal_su_guide))
+            text(label(R.string.terminal_tools_guide))
             section(R.string.terminal_welcome_environment)
             text(listOf(
                 field(R.string.terminal_welcome_host_label, host(context)),

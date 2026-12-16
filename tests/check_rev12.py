@@ -37,9 +37,17 @@ adb_source_blob = raw_source_git_sha(data)
 adb_workflows_source = adb_source_blob in {
     'c1627733b4006670b72a00f6ce723fd1bf9c886d',  # Batch transfers, directory listing, and wireless transport.
     'bda5e1a9dfa5df9c1d76514e66c0a02211a8a847',  # Shared SEND source, bounded metadata read, and reboot disconnect.
+    'ef2e3985cd082b5359d8d2596b23713d8329227c',  # Fail closed on ambiguous OPEN, preserve interrupted redirects, check PTY and root replies.
     'a7ae097beca22487adbc3efca4ab4f89003ba954',  # Remove unused legacy shell output formatter; shell-v2 renderer remains active.
 }
-if adb_source_blob == 'a7ae097beca22487adbc3efca4ab4f89003ba954':
+if adb_source_blob == 'ef2e3985cd082b5359d8d2596b23713d8329227c':
+    v2 = adb.split('private fun runShellV2ForResult(')[1].split('private fun runLegacyShellForResult(')[0]
+    assert 'runShellCommandForResult(' not in v2
+    assert 'AdbShellRedirectPublisher.destination(redirect.target, end)' in adb
+    assert 'return result(!cancelled)' not in adb
+    assert adb.count('if (skipOtherShellStream(header, stream)) continue') == 3
+    assert 'AdbServiceCompletionPolicy.rootAccepted(' in adb
+if adb_source_blob in ('a7ae097beca22487adbc3efca4ab4f89003ba954', 'ef2e3985cd082b5359d8d2596b23713d8329227c'):
     assert 'logShellOutput(' not in adb and 'toShellText' not in adb, 'Obsolete legacy shell formatter returned'
 if raw_source_git_sha(data) == rev59_shell_redirect_adb_hash:
     rev59_reviewed_hunks = [

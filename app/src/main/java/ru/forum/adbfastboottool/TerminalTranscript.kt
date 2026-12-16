@@ -10,8 +10,12 @@ internal class TerminalTranscript {
         // This bounds only the live viewport. The full diagnostic files remain available.
         while (lines.size > CompactLogRenderPolicy.MAX_VISIBLE_LINES) lines.removeFirst()
     }
-    fun snapshot(): List<String> = lines.toList()
-    fun clear() = lines.clear()
+    var preview: String = ""
+    fun snapshot(): List<String> = if (preview.isEmpty()) lines.toList() else lines.toList() + preview
+    fun clear() {
+        lines.clear()
+        preview = ""
+    }
 
     companion object {
         private val ansiControlSequence = Regex("\u001B\\[[0-?]*[ -/]*[@-~]")

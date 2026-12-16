@@ -27,6 +27,7 @@ internal object AdbShellRedirectPolicy {
     private data class Operator(val start: Int, val end: Int, val append: Boolean)
 
     fun parse(line: String): Parsed {
+        if (!TerminalInput.balanced(line)) return Parsed.Invalid("Unclosed quote or trailing escape")
         val operators = findOperators(line)
         if (operators.isEmpty()) return Parsed.None
         if (operators.size > 1) return Parsed.Invalid("Only one output redirect (>) is supported per command")

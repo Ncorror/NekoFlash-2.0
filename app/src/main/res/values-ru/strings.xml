@@ -219,7 +219,25 @@
     <string name="local_terminal_running">Выполняется локальная команда…</string>
     <string name="local_terminal_interactive_adb_hint">ADB Shell · ввод отправляется на подключённое устройство</string>
     <string name="local_terminal_copy_progress">Скопировано %1$s из %2$s</string>
+    <string name="terminal_palette">Команды и история</string>
+    <string name="terminal_tools">История, шрифт и клавиши сессии</string>
+    <string name="terminal_search_hint">Команда или локальный путь</string>
+    <string name="terminal_insert">Выбери строку для редактирования перед отправкой.</string>
+    <string name="terminal_paste">Проверка вставки</string>
+    <string name="terminal_paste_raw">Ввод сразу попадёт в %1$s. Выбери одну строку. Enter не отправляется.</string>
+    <string name="terminal_input_rejected">Ввод не отправлен. Проверь сессию и длину текста.</string>
+    <string name="terminal_local_live">Оболочка этого телефона</string>
+    <string name="terminal_no_command">Совпадений нет</string>
+    <string name="terminal_pty_guide">sh открывает сессию на этом телефоне и сохраняет переменные до выхода. adb shell открывает сессию на втором телефоне. Ввод и клавиши идут прямо в сессию. Для смены телефона введи exit.</string>
+    <string name="terminal_su_guide">su запрашивает root на этом телефоне. В обычной строке проверь local su -c id или adb shell su -c id. SU? означает запрос. Только uid=0 подтверждает root.</string>
+    <string name="terminal_tools_guide">Лупа вставляет команду из истории, пример или локальный путь. Кнопка клавиатуры открывает стрелки, размер текста и клавиши сессии. Системная оболочка — sh. Для синтаксиса Bash нужен установленный Bash.</string>
+    <string name="terminal_keys_exit">Завершить ввод</string>
+    <string name="terminal_session_title">Интерактивный режим</string>
+    <string name="terminal_bare">После %1$s нужна команда. Нажми лупу, чтобы выбрать пример.</string>
     <string-array name="local_terminal_help">
+        <item>@string/terminal_pty_guide</item>
+        <item>@string/terminal_su_guide</item>
+        <item>@string/terminal_tools_guide</item>
         <item>Команды выполняются на Android-хосте через /system/bin/sh и системный PATH устройства.</item>
         <item>Используются системные бинарные файлы Android, доступные приложению; начальная папка — рабочая папка NekoFlash.</item>
         <item>Примеры: pwd, ls, cd, getprop, id, uname, df, ps, toybox.</item>

@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rvConsoleOutput: RecyclerView
     private lateinit var consoleLogAdapter: ConsoleLogAdapter
     private lateinit var etCommand: PtyInputEditText
+    private lateinit var terminalControls: TerminalControls
     private lateinit var consoleDockController: ConsoleDockController
     private lateinit var tvStatus: TextView
     private var tvOtgStatus: TextView? = null
@@ -312,8 +313,8 @@ class MainActivity : AppCompatActivity() {
         }
         etCommand = findViewById(R.id.etCommand)
         etCommand.configurePty(
-            rawMode = { ::viewModel.isInitialized && viewModel.isInteractiveAdbShellActive() },
-            sink = { bytes -> viewModel.sendInteractiveAdbShellBytes(bytes) }
+            rawMode = { ::viewModel.isInitialized && viewModel.interactiveIdentity() != null },
+            sink = { bytes -> viewModel.sendTerminalKeys(bytes) }
         )
         consoleDockController = ConsoleDockController(
             this,
@@ -372,6 +373,8 @@ class MainActivity : AppCompatActivity() {
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
         viewModel = DeviceSessionStore.attachUi(application)
         viewModelReady = true
+        terminalControls = TerminalControls(this, viewModel, etCommand, commandHistory)
+        viewModel.terminalSession.observe(this) { updateTerminalInputHint() }
         updateOtgStatus()
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
         selectedSideloadSource = restoreSideloadSelection(savedInstanceState)
@@ -733,27 +736,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnHistoryUp).setOnClickListener {
-            if (viewModel.isInteractiveAdbShellActive()) {
-                viewModel.sendInteractiveAdbShellBytes("\u001B[A".toByteArray())
+            if (viewModel.interactiveIdentity() != null) {
+                viewModel.sendTerminalKeys("\u001B[A".toByteArray())
             } else navigateHistory(-1)
         }
         findViewById<Button>(R.id.btnHistoryDown).setOnClickListener {
-            if (viewModel.isInteractiveAdbShellActive()) {
-                viewModel.sendInteractiveAdbShellBytes("\u001B[B".toByteArray())
+            if (viewModel.interactiveIdentity() != null) {
+                viewModel.sendTerminalKeys("\u001B[B".toByteArray())
             } else navigateHistory(1)
         }
 
         findViewById<Button>(R.id.btnSend).setOnClickListener {
-            if (viewModel.isInteractiveAdbShellActive()) {
-                viewModel.sendInteractiveAdbShellBytes(byteArrayOf('\n'.code.toByte()))
+            if (viewModel.interactiveIdentity() != null) {
+                viewModel.sendTerminalKeys(byteArrayOf('\n'.code.toByte()))
             } else {
                 handleCommandInput()
             }
         }
         etCommand.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
-                if (viewModel.isInteractiveAdbShellActive()) {
-                    viewModel.sendInteractiveAdbShellBytes(byteArrayOf('\n'.code.toByte()))
+                if (viewModel.interactiveIdentity() != null) {
+                    viewModel.sendTerminalKeys(byteArrayOf('\n'.code.toByte()))
                 } else {
                     handleCommandInput()
                 }
@@ -1117,6 +1120,14 @@ class MainActivity : AppCompatActivity() {
     private fun handleTerminalCommandInput() {
         val raw = etCommand.text.toString().trim()
         if (raw.isEmpty()) return
+        if ('\n' in raw || '\r' in raw) {
+            terminalControls.review(raw)
+            return
+        }
+        if (raw.equals("adb", true) || raw.equals("fastboot", true)) {
+            viewModel.appendLocalTerminalOutput(getString(R.string.terminal_bare, raw))
+            return
+        }
         followConsoleAfterCommand = true
         consoleFollowTail = true
         // Terminal commands never inherit a pending GUI Operation Center
@@ -1303,10 +1314,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTerminalInputHint() {
-        val hint = getString(
-            if (viewModel.isInteractiveAdbShellActive()) R.string.local_terminal_interactive_adb_hint
-            else R.string.layout_command_hint
-        )
+        if (::terminalControls.isInitialized) terminalControls.render()
+        val hint = getString(when {
+            viewModel.isInteractiveAdbShellActive() -> R.string.local_terminal_interactive_adb_hint
+            viewModel.interactiveIdentity() != null -> R.string.terminal_local_live
+            else -> R.string.layout_command_hint
+        })
         if (etCommand.hint != hint) etCommand.hint = hint
     }
 
@@ -1522,6 +1535,10 @@ class MainActivity : AppCompatActivity() {
         if (rawTokens.isEmpty()) return null
 
         val parsedOptions = parseFastbootTerminalOptions(rawTokens) ?: return null
+        if (parsedOptions.tokens.isEmpty() && !parsedOptions.wipe && parsedOptions.setActive == null) {
+            viewModel.log("❌ Missing Fastboot command or slot")
+            return null
+        }
         val action = try {
             if (parsedOptions.tokens.isEmpty() && (parsedOptions.wipe || parsedOptions.setActive != null)) TerminalAction.FastbootPlan(emptyList())
             else parseFastbootAction(parsedOptions) ?: return null
@@ -1752,10 +1769,18 @@ class MainActivity : AppCompatActivity() {
     private fun parseAdbCommand(cmd: String): TerminalAction? {
         val clean = cmd.trim()
         if (clean.isBlank()) return null
+        if (!TerminalInput.balanced(clean)) {
+            viewModel.log("❌ Unclosed quote or trailing escape")
+            return null
+        }
         val tokens = tokenizeCommandLine(clean)
         if (tokens.isEmpty()) return null
         val op = tokens[0].lowercase(Locale.US)
 
+        if (op.startsWith("-")) {
+            viewModel.log("❌ Unsupported ADB option $op. Select the device in the connection panel.")
+            return null
+        }
         if (warnIfBatchOrShellSyntax(op, clean, isAdbTab = true)) return null
 
         return when (op) {
@@ -2080,7 +2105,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addToHistory(command: String) {
-        if (commandHistory.lastOrNull() != command) {
+        if (command.length <= 2048 && commandHistory.lastOrNull() != command) {
             commandHistory.add(command)
             if (commandHistory.size > 50) commandHistory.removeAt(0)
         }

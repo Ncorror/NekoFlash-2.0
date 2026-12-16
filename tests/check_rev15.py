@@ -41,7 +41,8 @@ assert 'private fun emitDelete(' not in widget, 'Obsolete standalone delete emit
 assert 'private lateinit var etCommand: PtyInputEditText' in main
 assert 'etCommand.configurePty(' in main
 assert 'viewModel.isInteractiveAdbShellActive()' in main
-assert 'viewModel.sendInteractiveAdbShellBytes(bytes)' in main
+assert 'viewModel.sendTerminalKeys(bytes)' in main
+assert 'if (session != null) session.offer(bytes) else sendInteractiveAdbShellBytes(bytes)' in vm
 assert 'handleCommandInput()' in main
 assert 'fun sendInteractiveAdbShellBytes(payload: ByteArray): Boolean' in vm
 assert 'android:windowSoftInputMode="adjustResize"' in manifest

@@ -2,6 +2,7 @@ package ru.forum.adbfastboottool
 
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.EnumSet
 import java.nio.file.FileSystems
 import java.nio.file.FileVisitResult
@@ -14,7 +15,6 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -195,6 +195,12 @@ internal class LocalShell(
                 val tokens = tokenize(hostLine)
                 val name = tokens.firstOrNull()?.value
                 if (name != null && name in COMMANDS) {
+                    // Flags on read-only utilities need the actual Android tool.
+                    // Never route managed write/delete operations around their confirmations.
+                    if (name in setOf("ls", "cat", "grep", "pwd") &&
+                        tokens.getOrNull(1)?.value?.startsWith("-") == true) {
+                        return@withContext systemCommand(hostLine, activeHome, fastbootCommand, onShellOutput, checkCancelled)
+                    }
                     val result = executeCommand(
                         name = name,
                         args = tokens.drop(1),
@@ -219,21 +225,69 @@ internal class LocalShell(
                 }
             }
 
-            val command = runSystemShell(
-                shellName = "sh",
-                args = listOf("-c", hostLine),
-                directory = cwd?.takeIf(File::isDirectory) ?: activeHome,
-                fastbootCommand = fastbootCommand,
-                onOutput = onShellOutput,
-                checkCancelled = checkCancelled,
-                reportWorkingDirectory = true,
-            )
-            Output(
-                directory = cwd ?: activeHome,
-                lines = command.second,
-                exitCode = command.first,
-                streamedOutput = true,
-            )
+            systemCommand(hostLine, activeHome, fastbootCommand, onShellOutput, checkCancelled)
+        }
+    }
+
+    private suspend fun systemCommand(
+        hostLine: String,
+        activeHome: File,
+        fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)?,
+        onShellOutput: (String) -> Unit,
+        checkCancelled: () -> Unit,
+    ): Output {
+        val command = runSystemShell(
+            shellName = "sh",
+            args = listOf("-c", hostLine),
+            directory = cwd?.takeIf(File::isDirectory) ?: activeHome,
+            fastbootCommand = fastbootCommand,
+            onOutput = onShellOutput,
+            checkCancelled = checkCancelled,
+            reportWorkingDirectory = true,
+        )
+        return Output(
+            directory = cwd ?: activeHome,
+            lines = command.second,
+            exitCode = command.first,
+            streamedOutput = true,
+        )
+    }
+
+    suspend fun interactive(pty: LocalPty, preview: ((String) -> Unit)? = null, output: (String) -> Unit): Int = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val context = currentCoroutineContext()
+            val root = requireNotNull(home)
+            val dir = cwd?.takeIf(File::isDirectory) ?: root
+            val shell = shellExecutable.absolutePath
+            val builder = when (pty.shell) {
+                "su" -> ProcessBuilder(shell, "-c", "exec su")
+                "bash" -> ProcessBuilder(shell, "-c", "exec bash -i")
+                "sh" -> ProcessBuilder(shell, "-i")
+                else -> error("Unknown terminal session")
+            }.directory(dir)
+            builder.environment().apply {
+                put("HOME", root.absolutePath)
+                put("PWD", dir.absolutePath)
+                put("SHELL", shell)
+                put("TERM", "dumb")
+                put("PATH", SYSTEM_PATHS.joinToString(":"))
+                put("LANG", "C.UTF-8")
+            }
+            // PTY output is live. Do not retain typed input in the host command history.
+            val display = ShellOutputTextRenderer(false) { output(it.removePrefix("│ ")) }
+            display.preview = preview
+            try {
+                NativeTerminal.run(builder, { context.ensureActive() }, pty, display::flushVisibleFragment) { stream ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        display.accept(buffer.copyOf(count))
+                    }
+                }
+            } finally {
+                display.finish()
+            }
         }
     }
 
@@ -492,58 +546,81 @@ esac
             val paths = (SYSTEM_PATHS + binDirectory.absolutePath).distinct()
             env["PATH"] = paths.joinToString(":")
             env["LANG"] = "C.UTF-8"
-            val process = try { builder.start() } catch (error: IOException) {
-                throw IOException("Cannot start Android shell: ${error.message}", error)
-            }
             val lines = mutableListOf<String>()
-            try {
-                // Only this reader appends rows. The caller waits for it before taking a snapshot.
-                val reader = async(Dispatchers.IO) {
-                    var dataRows = 0
-                    var dataChars = 0
-                    var warned = false
-                    process.inputStream.bufferedReader().useLines { sequence ->
-                        sequence.forEach { rawLine ->
-                            checkCancelled()
-                            val limit = minOf(rawLine.length, MAX_TEXT_PREVIEW_CHARS)
-                            val end = if (limit < rawLine.length && rawLine[limit - 1].isHighSurrogate()) {
-                                limit - 1
-                            } else limit
-                            val fits = dataRows < MAX_OUTPUT_LINES && dataChars + end <= MAX_TEXT_OUTPUT_CHARS
-                            if (fits) {
-                                val rendered = rawLine.substring(0, end)
-                                dataRows++
-                                dataChars += end
-                                lines += rendered
-                                onOutput(rendered)
-                            }
-                            // The single notice has its own slot even when all 200 rows are full.
-                            if (!warned && (!fits || end < rawLine.length)) {
-                                warned = true
-                                val marker = truncationNotice()
-                                lines += marker
-                                onOutput(marker)
-                            }
-                        }
-                    }
+            val consume: (InputStream) -> Unit = { input ->
+                readPreview(input, checkCancelled) { line ->
+                    lines += line
+                    onOutput(line)
                 }
-                val waiter = async(Dispatchers.IO) { process.waitFor() }
-                val exitCode = waiter.await()
-                reader.await()
-                val nextDirectory = cwdStateFile?.takeIf(File::isFile)?.readText()
-                    ?.takeIf(String::isNotEmpty)?.let(::File)?.takeIf(File::isDirectory)?.let(::normalizeFile)
-                if (nextDirectory != null && nextDirectory != cwd) {
-                    previousCwd = cwd
-                    cwd = nextDirectory
-                }
-                exitCode to lines.toList()
-            } finally {
-                if (process.isAlive) process.destroyForcibly()
             }
+            val exitCode = if (System.getProperty("java.vm.name") == "Dalvik" ||
+                java.lang.Boolean.getBoolean("nekoflash.test.native")) {
+                NativeTerminal.run(builder, checkCancelled, consume = consume)
+            } else {
+                // Desktop JVM unit tests have no APK native library.
+                val process = builder.start()
+                try {
+                    process.outputStream.close()
+                    process.inputStream.use(consume)
+                    process.waitFor()
+                } finally {
+                    if (process.isAlive) process.destroyForcibly()
+                }
+            }
+            val nextDirectory = cwdStateFile?.takeIf(File::isFile)?.readText()
+                ?.takeIf(String::isNotEmpty)?.let(::File)?.takeIf(File::isDirectory)?.let(::normalizeFile)
+            if (nextDirectory != null && nextDirectory != cwd) {
+                previousCwd = cwd
+                cwd = nextDirectory
+            }
+            exitCode to lines.toList()
         } finally {
             cwdStateFile?.delete()
             bridge?.close()
         }
+    }
+
+    /** Bound the decoder before a newline arrives, including for binary or runaway output. */
+    private fun readPreview(input: InputStream, checkCancelled: () -> Unit, emit: (String) -> Unit) {
+        val line = StringBuilder()
+        var rows = 0
+        var chars = 0
+        var warned = false
+        var clipped = false
+        var wasCr = false
+        fun publish() {
+            if (clipped && line.lastOrNull()?.isHighSurrogate() == true) line.setLength(line.length - 1)
+            val fits = rows < MAX_OUTPUT_LINES && chars + line.length <= MAX_TEXT_OUTPUT_CHARS
+            if (fits) {
+                emit(line.toString())
+                rows++
+                chars += line.length
+            }
+            if (!warned && (!fits || clipped)) {
+                warned = true
+                emit(truncationNotice())
+            }
+            line.setLength(0)
+            clipped = false
+        }
+        val reader = input.reader(Charsets.UTF_8)
+        val buffer = CharArray(4096)
+        while (true) {
+            checkCancelled()
+            val n = reader.read(buffer)
+            if (n < 0) break
+            for (i in 0 until n) {
+                val ch = buffer[i]
+                when {
+                    ch == '\n' && wasCr -> Unit
+                    ch == '\n' || ch == '\r' -> publish()
+                    line.length < MAX_TEXT_PREVIEW_CHARS -> line.append(ch)
+                    else -> clipped = true
+                }
+                wasCr = ch == '\r'
+            }
+        }
+        if (line.isNotEmpty()) publish()
     }
 
     private fun listEntries(item: File, checkCancelled: () -> Unit): List<String> {
@@ -900,7 +977,6 @@ esac
         const val MAX_OUTPUT_LINES = 200
         const val MAX_TEXT_PREVIEW_CHARS = 8_192
         const val MAX_TEXT_OUTPUT_CHARS = 65_536
-        const val COMMAND_TIMEOUT_MS = 30_000L
         const val DEFAULT_FIND_MAX_DEPTH = 8
         const val MAX_FIND_DEPTH = 32
         const val MAX_FIND_VISITED = 10_000

@@ -219,7 +219,25 @@
     <string name="local_terminal_running">Running local command…</string>
     <string name="local_terminal_interactive_adb_hint">ADB Shell · input goes to the connected device</string>
     <string name="local_terminal_copy_progress">Copying %1$s of %2$s</string>
+    <string name="terminal_palette">Commands and history</string>
+    <string name="terminal_tools">History, font size and session keys</string>
+    <string name="terminal_search_hint">Command or local path</string>
+    <string name="terminal_insert">Select a line to edit before sending.</string>
+    <string name="terminal_paste">Review pasted lines</string>
+    <string name="terminal_paste_raw">Input goes directly to %1$s. Choose one line. Enter is not sent.</string>
+    <string name="terminal_input_rejected">Input not sent. Check the session and input length.</string>
+    <string name="terminal_local_live">Interactive shell on this phone</string>
+    <string name="terminal_no_command">No matches</string>
+    <string name="terminal_pty_guide">sh starts a local session and keeps variables until exit. adb shell opens a session on the other phone. Input and special keys go directly to that session. Exit before switching phones.</string>
+    <string name="terminal_su_guide">su requests root on this phone. Use local su -c id or adb shell su -c id from the normal command line. SU? means a request. Only uid=0 confirms root.</string>
+    <string name="terminal_tools_guide">Search inserts a command from history, an example or a local path. The keyboard button shows arrows, text size and session keys. The system shell is sh. Bash syntax requires a real Bash installation.</string>
+    <string name="terminal_keys_exit">End input</string>
+    <string name="terminal_session_title">Interactive mode</string>
+    <string name="terminal_bare">Enter a command after %1$s. Use search to choose an example.</string>
     <string-array name="local_terminal_help">
+        <item>@string/terminal_pty_guide</item>
+        <item>@string/terminal_su_guide</item>
+        <item>@string/terminal_tools_guide</item>
         <item>Commands run on the Android host through /system/bin/sh and the device PATH.</item>
         <item>Use the Android binaries available to the app; working directory starts in the NekoFlash workspace.</item>
         <item>Examples: pwd, ls, cd, getprop, id, uname, df, ps, toybox.</item>

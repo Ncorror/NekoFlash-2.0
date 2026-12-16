@@ -17,6 +17,14 @@ Public assets are the signed APK, its SHA-256 file and the required filesystem c
 
 ## Development snapshot
 
+### Terminal follow-up · 16 December 2026
+
+PR #123 remains open for phone testing. Baseline DEV 958 (1dcc90f). An ambiguous ADB OPEN no longer replays a shell command. Legacy timeout is an error. Interrupted redirection keeps the original file and stores nonempty fragments as separate .partial files. Explicit Stop still saves a streaming capture. Nonzero exit codes remain visible. A local command has closed stdin and a cancellable process group.
+
+Use the magnifier for recent commands, examples and local paths. The keyboard button reveals navigation, zoom and interactive keys. Enter `sh` for a persistent local session or `adb shell` for device input. Enter `exit` to leave the shell. Review multi-line pastes one line at a time. A local `su` session requires an existing accessible su provider. The SU? label indicates a request only. From normal input compare `local su -c id` and `adb shell su -c id` on separately authorized phones. Check for uid=0. No automatic root request or bundled root binary.
+
+Host simulations reproduced the prior replay, incomplete redirects and child surviving cancellation. After correction a Linux JNI probe retained a UTF-8 variable, interrupted sleep without ending the PTY, and preserved exit 7. Both redirect modes kept the previous file with zero and partial output. Still require real hardware checks for root approval/denial, keyboard, background/resume, USB and Wi-Fi interruption. Test with temporary files. No device write is required for these checks.
+
 ### Interface audit — 16 December 2026
 
 [PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) stays open until the phone test. The baseline [DEV build 950](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49621153173) passed Android CI. The review covered 71 screenshots per API on Android 8 and 14, including Recents, rotation, 130% text, both themes, all five tabs, secondary dialogs and simulated operation results.
