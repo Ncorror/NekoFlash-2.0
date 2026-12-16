@@ -120,6 +120,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val localShell = LocalShell(
         availableSpace = { StatFs(it.absolutePath).availableBytes },
         initialHome = localTerminalHome,
+        truncationNotice = { TerminalWelcomeMessage.truncated(application) },
     )
     private val _localTerminalRunning = MutableLiveData(false)
     val localTerminalRunning: LiveData<Boolean> = _localTerminalRunning

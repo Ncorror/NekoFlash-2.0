@@ -77,11 +77,17 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
     '28fdb36c55273d63bd1426e663e9d4f60dcd7098',
     # App-localized terminal clear notice on Android 8–12. Verify the one-line delta too.
-    '5ba21289cfd81415ef3a6e83231e37dc169913f5')
-if vm_blob == '5ba21289cfd81415ef3a6e83231e37dc169913f5':
-    before = raw_vm.replace(b'appendTerminalLocked(TerminalWelcomeMessage.cleared(getApplication<Application>()))',
+    '5ba21289cfd81415ef3a6e83231e37dc169913f5',
+    # Localized preview limit notice. No execution or transport change in the ViewModel.
+    '763ba93f4c06a4dc9a1b9270e9c3dda980ab103d')
+if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
+    before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
+                            b'', 1)
+    assert git_blob_sha(before) == '5ba21289cfd81415ef3a6e83231e37dc169913f5'
+    before = before.replace(b'appendTerminalLocked(TerminalWelcomeMessage.cleared(getApplication<Application>()))',
                             b'appendTerminalLocked(text(R.string.log_cleared))', 1)
     assert git_blob_sha(before) == '28fdb36c55273d63bd1426e663e9d4f60dcd7098'
+
 workflow_followups_vm_blobs = (workflow_followups_vm_blob, merged_workflows_terminal_vm_blob, localized_transport_error_vm_blob, reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, native_device_shell_vm_blob)
 mass_flash_slots_vm_blobs = (mass_flash_slots_vm_blob, integrated_workflows_vm_blob)
 terminal_exit_vm_blobs = tuple(blob for blob in (reviewed_terminal_exit_vm_blob, integrated_workflows_vm_blob, *workflow_followups_vm_blobs) if blob != native_device_shell_vm_blob)

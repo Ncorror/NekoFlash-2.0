@@ -26,6 +26,7 @@ internal class LocalShell(
     private val availableSpace: (File) -> Long,
     initialHome: File? = null,
     private val shellExecutable: File = File("/system/bin/sh"),
+    private val truncationNotice: () -> String = { "! Output truncated" },
 ) {
     data class Output(
         val directory: File?,
@@ -495,29 +496,34 @@ esac
                 throw IOException("Cannot start Android shell: ${error.message}", error)
             }
             val lines = mutableListOf<String>()
-            var totalOutputChars = 0
-            var truncationPublished = false
             try {
+                // Only this reader appends rows. The caller waits for it before taking a snapshot.
                 val reader = async(Dispatchers.IO) {
+                    var dataRows = 0
+                    var dataChars = 0
+                    var warned = false
                     process.inputStream.bufferedReader().useLines { sequence ->
                         sequence.forEach { rawLine ->
                             checkCancelled()
-                            val rendered = rawLine.take(MAX_TEXT_PREVIEW_CHARS)
-                            var publish: String? = null
-                            synchronized(lines) {
-                                if (lines.size < MAX_OUTPUT_LINES && totalOutputChars + rendered.length <= MAX_TEXT_OUTPUT_CHARS) {
-                                    lines += rendered
-                                    totalOutputChars += rendered.length
-                                    publish = rendered
-                                } else if (!truncationPublished && lines.size < MAX_OUTPUT_LINES) {
-                                    val marker = "Output truncated after $MAX_OUTPUT_LINES lines / $MAX_TEXT_OUTPUT_CHARS characters"
-                                    lines += marker
-                                    totalOutputChars += marker.length
-                                    truncationPublished = true
-                                    publish = marker
-                                }
+                            val limit = minOf(rawLine.length, MAX_TEXT_PREVIEW_CHARS)
+                            val end = if (limit < rawLine.length && rawLine[limit - 1].isHighSurrogate()) {
+                                limit - 1
+                            } else limit
+                            val fits = dataRows < MAX_OUTPUT_LINES && dataChars + end <= MAX_TEXT_OUTPUT_CHARS
+                            if (fits) {
+                                val rendered = rawLine.substring(0, end)
+                                dataRows++
+                                dataChars += end
+                                lines += rendered
+                                onOutput(rendered)
                             }
-                            publish?.let(onOutput)
+                            // The single notice has its own slot even when all 200 rows are full.
+                            if (!warned && (!fits || end < rawLine.length)) {
+                                warned = true
+                                val marker = truncationNotice()
+                                lines += marker
+                                onOutput(marker)
+                            }
                         }
                     }
                 }
@@ -530,7 +536,7 @@ esac
                     previousCwd = cwd
                     cwd = nextDirectory
                 }
-                exitCode to synchronized(lines) { lines.toList() }
+                exitCode to lines.toList()
             } finally {
                 if (process.isAlive) process.destroyForcibly()
             }

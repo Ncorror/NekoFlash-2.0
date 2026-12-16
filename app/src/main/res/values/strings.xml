@@ -109,6 +109,7 @@
     <string name="terminal_script_confirm_continue">CONTINUE</string>
     <string name="terminal_delete_title">Delete file?</string>
     <string name="terminal_delete_message">Delete %1$s? This action cannot be undone.</string>
+    <string name="terminal_truncated">! Only part of the output is shown. The local terminal reached its display limit.</string>
     <string name="log_cleared">[Log cleared]</string>
     <string name="connection_status_header">=== CONNECTION STATUS ===</string>
     <string name="state_label">State: %1$s</string>

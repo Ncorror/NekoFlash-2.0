@@ -109,6 +109,7 @@
     <string name="terminal_script_confirm_continue">ПРОДОЛЖИТЬ</string>
     <string name="terminal_delete_title">Удалить файл?</string>
     <string name="terminal_delete_message">Удалить %1$s? Это действие нельзя отменить.</string>
+    <string name="terminal_truncated">! Показана только часть вывода. Достигнут лимит локального терминала.</string>
     <string name="log_cleared">[Лог очищен]</string>
     <string name="connection_status_header">=== СТАТУС ПОДКЛЮЧЕНИЯ ===</string>
     <string name="state_label">Состояние: %1$s</string>

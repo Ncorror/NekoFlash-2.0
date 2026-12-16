@@ -27,6 +27,7 @@ internal object TerminalWelcomeMessage {
     }
 
     fun cleared(context: Context): String = localized(context).getString(R.string.log_cleared)
+    fun truncated(context: Context): String = localized(context).getString(R.string.terminal_truncated)
 
     fun build(context: Context): List<String> = with(localized(context)) {
         listOf(summary(host(this), abi, getString(R.string.terminal_welcome_transport),

@@ -11,7 +11,7 @@
 ### Interface
 
 - Choose Light, Dark or Auto in Settings. Device files, Wi-Fi, permissions, reports and the Operation Center share the same dialog controls. File access on the welcome screen can wrap at large font sizes.
-- The terminal starts with a short host and command summary. The info icon opens the full reference. Commands, local results and exit status have distinct styles. Long-press Copy to select text or turn off wrapping for tables.
+- The terminal starts with a short host and command summary. The info icon opens the full reference. Commands, local results and exit status have distinct styles. Long-press Copy to select text or turn off wrapping for tables. Local shell output shows a single warning when the preview is shortened, even if all 200 rows are full.
 - CI test APKs carry a build number and a separate DEV package. Public downloads continue to track signed releases.
 
 ### ADB
