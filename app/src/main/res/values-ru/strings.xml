@@ -86,12 +86,12 @@
     <string name="terminal_welcome_time_label">Время</string>
     <string name="terminal_welcome_date_label">Дата</string>
     <string name="terminal_welcome_command_source">Синтаксис команд</string>
-    <string name="terminal_welcome_host_route">Без префикса → Android /system/bin/sh</string>
+    <string name="terminal_welcome_host_route">Обычный ввод идёт на этот телефон. В интерактивном adb shell он идёт на подключённое устройство.</string>
     <string name="terminal_welcome_adb_route">adb shell &lt;команда&gt; → устройство</string>
     <string name="terminal_welcome_fastboot_route">fastboot &lt;команда&gt; → USB</string>
     <string name="terminal_welcome_local_alias">local &lt;команда&gt; → этот телефон</string>
     <string name="terminal_welcome_mixed_fastboot">Скрипты Fastboot работают через защищённый USB-мост.</string>
-    <string name="terminal_welcome_system_shell">Команды выполняются с UID приложения NekoFlash</string>
+    <string name="terminal_welcome_system_shell">Локальные команды выполняются с UID приложения NekoFlash</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
     <string name="terminal_welcome_shell_path">PATH = системные каталоги Android</string>
     <string name="terminal_welcome_access_label">Права</string>

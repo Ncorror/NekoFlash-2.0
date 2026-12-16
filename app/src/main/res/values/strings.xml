@@ -86,12 +86,12 @@
     <string name="terminal_welcome_time_label">Time</string>
     <string name="terminal_welcome_date_label">Date</string>
     <string name="terminal_welcome_command_source">Command syntax</string>
-    <string name="terminal_welcome_host_route">No prefix → Android /system/bin/sh</string>
+    <string name="terminal_welcome_host_route">Bare input runs on this phone by default. In an interactive adb shell it goes to the connected device.</string>
     <string name="terminal_welcome_adb_route">adb shell &lt;command&gt; → device</string>
     <string name="terminal_welcome_fastboot_route">fastboot &lt;command&gt; → USB</string>
     <string name="terminal_welcome_local_alias">local &lt;command&gt; → this phone</string>
     <string name="terminal_welcome_mixed_fastboot">Fastboot scripts use the authenticated USB bridge.</string>
-    <string name="terminal_welcome_system_shell">Commands run with the NekoFlash app UID</string>
+    <string name="terminal_welcome_system_shell">Local commands run with the NekoFlash app UID</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
     <string name="terminal_welcome_shell_path">PATH = Android system directories</string>
     <string name="terminal_welcome_access_label">Access</string>

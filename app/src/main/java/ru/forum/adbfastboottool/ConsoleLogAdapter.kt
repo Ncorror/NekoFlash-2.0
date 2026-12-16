@@ -193,7 +193,8 @@ internal class ConsoleLogAdapter(
                     setSpan(ForegroundColorSpan(context.getColor(R.color.text_primary)), 0, firstEnd,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     val help = item.text.lastIndexOf('\n') + 1
-                    setSpan(ForegroundColorSpan(context.getColor(R.color.log_command)), help, help + 4,
+                    setSpan(ForegroundColorSpan(context.getColor(R.color.log_command)), help,
+                        help + TerminalWelcomeMessage.HELP_COMMAND.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             } else renderAnsi(item.text, ink, lightMode)

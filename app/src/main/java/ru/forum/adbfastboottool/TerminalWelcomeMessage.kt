@@ -7,6 +7,7 @@ import java.util.Date
 
 /** The transcript starts with one selectable entry. The full reference is always on the toolbar. */
 internal object TerminalWelcomeMessage {
+    const val HELP_COMMAND = "local help"
     private fun host(context: Context) = context.getString(
         R.string.terminal_welcome_host_value, Build.VERSION.RELEASE, Build.VERSION.SDK_INT,
     )
@@ -18,7 +19,7 @@ internal object TerminalWelcomeMessage {
     )
 
     internal fun summary(host: String, abi: String, routes: String, hint: String): String =
-        "$host · $abi\n$routes\nhelp  $hint"
+        "$host · $abi\n$routes\n$HELP_COMMAND  $hint"
 
     fun showReference(context: Context, now: Date = Date()) {
         fun label(id: Int) = context.getString(id)
@@ -31,7 +32,7 @@ internal object TerminalWelcomeMessage {
                 R.string.terminal_welcome_adb_route, R.string.terminal_welcome_fastboot_route,
                 R.string.terminal_welcome_mixed_fastboot,
             ).joinToString("\n") { label(it) })
-            info(label(R.string.terminal_welcome_help), "help  " + label(R.string.terminal_welcome_help_hint))
+            info(label(R.string.terminal_welcome_help), "$HELP_COMMAND  " + label(R.string.terminal_welcome_help_hint))
             section(R.string.terminal_welcome_environment)
             text(listOf(
                 field(R.string.terminal_welcome_host_label, host(context)),

@@ -9,7 +9,7 @@ class TerminalWelcomeMessageTest {
         val route = "local → этот телефон · adb shell → подключённое устройство"
         val help = "Примеры команд для локального терминала и подключённого устройства"
         val summary = TerminalWelcomeMessage.summary("Android 16 · API 36", "arm64-v8a", route, help)
-        assertEquals(listOf("Android 16 · API 36 · arm64-v8a", route, "help  $help"), summary.lines())
+        assertEquals(listOf("Android 16 · API 36 · arm64-v8a", route, "local help  $help"), summary.lines())
         val terminal = TerminalTranscript().apply { append(summary); append("> local pwd") }
         assertEquals("$summary\n> local pwd", TerminalTranscript.plainText(terminal.snapshot()))
     }

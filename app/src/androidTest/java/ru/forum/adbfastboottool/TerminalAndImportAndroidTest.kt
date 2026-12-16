@@ -349,7 +349,11 @@ class TerminalAndImportAndroidTest {
             waitUntil { vm().terminalSnapshot().any { it == "> adb devices" } }
             AndroidUiCapture.save(scenario, "terminal-command.png")
             // Reproducible UI sample only. No shell, device or transfer is involved.
-            scenario.onActivity {
+            scenario.onActivity { activity ->
+                val input = activity.findViewById<EditText>(R.id.etCommand)
+                if (input.hasFocus() || ViewCompat.getRootWindowInsets(input)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+                    (field(activity, "consoleDockController") as ConsoleDockController).handleBack()
+                }
                 val model = vm()
                 model.clearTerminal()
                 listOf(
@@ -361,7 +365,12 @@ class TerminalAndImportAndroidTest {
             }
             waitUi(scenario, "render sample transcript") { activity ->
                 val output = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
-                output.adapter?.itemCount == 11 && output.childCount > 0
+                // clearTerminal() keeps its localized clearance notice in the live transcript.
+                val snapshot = vm().terminalSnapshot()
+                val position = snapshot.lastIndexOf("exit: 1")
+                val result = output.findViewHolderForAdapterPosition(position)?.itemView as? TextView
+                output.adapter?.itemCount == snapshot.size && result != null &&
+                    result.text.toString() == "exit: 1" && result.currentTextColor == activity.getColor(R.color.log_error)
             }
             AndroidUiCapture.save(scenario, "terminal-output.png")
             scenario.onActivity { it.findViewById<View>(R.id.btnConsoleClose).performClick() }
