@@ -332,7 +332,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal fun clearTerminal() {
         synchronized(logLock) {
             transcript.clear()
-            appendTerminalLocked(text(R.string.log_cleared))
+            appendTerminalLocked(TerminalWelcomeMessage.cleared(getApplication<Application>()))
         }
     }
 

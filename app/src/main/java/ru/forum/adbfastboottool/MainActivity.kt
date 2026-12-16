@@ -551,8 +551,11 @@ class MainActivity : AppCompatActivity() {
         restoreWindowState(savedInstanceState)
         updateDeviceOverview()
         checkPermissions()
-        logBatteryOptimizationState()
-        viewModel.log(getString(R.string.log_init_v20))
+        // The session keeps its transcript across configuration changes.
+        if (savedInstanceState == null) {
+            logBatteryOptimizationState()
+            viewModel.log(getString(R.string.log_init_v20, BuildConfig.VERSION_NAME))
+        }
         val scanAfterWelcome = intent.getBooleanExtra(
             WelcomeActivity.EXTRA_STARTUP_SCAN_AFTER_WELCOME,
             false

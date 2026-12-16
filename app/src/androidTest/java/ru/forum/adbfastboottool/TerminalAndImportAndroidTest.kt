@@ -356,6 +356,7 @@ class TerminalAndImportAndroidTest {
                 }
                 val model = vm()
                 model.clearTerminal()
+                assertEquals(activity.getString(R.string.log_cleared), model.terminalSnapshot().single())
                 listOf(
                     "> local pwd", "> [Local] /sdcard/Download/NekoFlash",
                     "> local ls", "> [Local] error.log", "> [Local] backup.zip",
@@ -576,6 +577,10 @@ class TerminalAndImportAndroidTest {
         val oldScale = shell("settings get system font_scale").toFloatOrNull() ?: 1f
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             try {
+                scenario.onActivity { activity ->
+                    val route = activity.getString(R.string.terminal_welcome_transport)
+                    assertTrue(vm().terminalSnapshot().first().contains(route))
+                }
                 setFontScaleForTest(1.3f)
                 waitUi(scenario) { it.resources.configuration.fontScale >= 1.29f }
                 scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
@@ -593,6 +598,11 @@ class TerminalAndImportAndroidTest {
                     assertTrue("IME must remain inline on rotation",
                         info.imeOptions and EditorInfo.IME_FLAG_NO_FULLSCREEN != 0)
                     editor.setText("adb shell echo draft")
+                }
+                scenario.onActivity { activity ->
+                    val warning = activity.getString(R.string.battery_long_operation_hint)
+                    assertTrue("Font changes must not repeat the battery warning",
+                        vm().terminalSnapshot().count { it == warning } <= 1)
                 }
                 AndroidUiCapture.save(scenario, "terminal-keyboard.png")
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)

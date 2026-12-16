@@ -150,7 +150,7 @@
     <string name="wake_lock_released">✅ WakeLock освобождён.</string>
     <string name="wake_lock_error">⚠️ Не удалось включить WakeLock: %1$s</string>
     <string name="wake_lock_release_error">⚠️ Ошибка освобождения WakeLock: %1$s</string>
-    <string name="log_init_v20">Интерфейс alpha10: ADB/Fastboot-терминал готов. SYSTEM_ALERT_WINDOW не запрашивается.</string>
+    <string name="log_init_v20">NekoFlash %1$s · Терминал ADB/Fastboot готов. SYSTEM_ALERT_WINDOW не запрашивается.</string>
 
     <!-- UX v3 full-window redesign -->
     <string name="flash_queue_empty_log">ОШИБКА: очередь прошивки пуста</string>
