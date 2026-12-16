@@ -125,6 +125,10 @@ for color_file in (root/'app/src/main/res/values/colors.xml', root/'app/src/main
         channels = [int(code[i:i+2],16)/255 for i in (1,3,5)]
         r,g,b = [x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4 for x in channels]
         return .2126*r + .7152*g + .0722*b
+    # The same inset color sits behind selected filenames and command panels.
+    assert 'chosen -> R.color.accent_soft' in (java / 'AdbDeviceFilesDialog.kt').read_text(encoding='utf-8')
+    low, high = sorted([luminance(colors['bg_elevated']), luminance(colors['accent_soft'])])
+    assert (high+.05)/(low+.05) >= 4.5, (color_file, 'selected filename')
     for name in ('command', 'success', 'error', 'warning', 'hint', 'system', 'info', 'local_output',
                  'transport', 'fastboot', 'file', 'data', 'operation', 'inventory'):
         bg = 'bg_elevated' if name == 'command' else 'bg_console'

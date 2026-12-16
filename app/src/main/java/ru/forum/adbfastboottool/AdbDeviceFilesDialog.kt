@@ -83,7 +83,7 @@ internal class AdbDeviceFilesDialog(
                 compoundDrawablePadding = dp(10)
                 isSelected = chosen
                 setTextColor(activity.getColor(when {
-                    chosen -> R.color.accent
+                    chosen -> R.color.accent_soft
                     entry == null -> R.color.text_secondary
                     else -> R.color.text_primary
                 }))
