@@ -89,7 +89,8 @@ PRs #97–#99 (audit, Settings community links and vector brand icons) and PRs #
 - Public website: [English](https://ncorror.github.io/NekoFlash-2.0/) · [Русский](https://ncorror.github.io/NekoFlash-2.0/ru/).
 - **15 December 2026** — [GitHub Pages deployment](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49630284940) published 18 localized pages from `9ae40ba`. Both home pages, language navigation and the Russian terminal gallery were checked in a browser. The public download is still the signed Alpha15.
 - [Website automation](../.github/workflows/pages.yml) renders the public subset of `docs/` from `main` and uses the latest normal release. It preserves the separate Pages branch. See [publishing instructions](README.md#public-site).
-- Google Search Console needs a separate URL-prefix property for the [new site](https://ncorror.github.io/NekoFlash-2.0/). The November results below only apply to the previous host.
+- **16 December 2026** — [Website CI](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49633018435) and [Android CI](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49633018527) passed for `13ce7a6`. The website job verified the Alpha15 APK checksum and signing certificate. [Pages deployed](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49686069695) the HTML ownership file in `04f0d40`. Version 11 of the previous site keeps existing links working and points all 18 canonical URLs to GitHub Pages.
+- Google Search Console verified the GitHub Pages URL prefix and queued the English and Russian home pages for priority crawling. The [sitemap](https://ncorror.github.io/NekoFlash-2.0/sitemap.xml) contains 18 URLs. The initial Sitemaps report showed “Couldn't fetch” and 0 pages. A live Google URL inspection then fetched the XML successfully. Check the Sitemaps report again after Google retries, then check indexing separately. The November results below only apply to the previous host.
 
 ### Previous site history
 
