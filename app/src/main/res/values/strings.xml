@@ -73,36 +73,35 @@
     <string name="battery_optimization_already_disabled">✅ Battery optimization is already disabled for the app</string>
     <string name="battery_optimization_message">For long flashing, it is better to disable battery restrictions for this app. This lowers the risk that Android stops the process during file transfer.</string>
     <string name="battery_optimization_open_error">ERROR: could not open battery settings: %1$s</string>
-    <string name="terminal_welcome_title">Welcome to NekoFlash-2.0</string>
-    <string name="terminal_welcome_subtitle">HOST + DEVICE TERMINAL</string>
-    <string name="terminal_welcome_environment">ENVIRONMENT</string>
-    <string name="terminal_welcome_host_label">HOST</string>
+    <string name="terminal_welcome_title">Terminal reference</string>
+    <string name="terminal_welcome_subtitle">Where commands run</string>
+    <string name="terminal_welcome_environment">Environment</string>
+    <string name="terminal_welcome_host_label">Phone</string>
     <string name="terminal_welcome_host_value">Android %1$s · API %2$d</string>
     <string name="terminal_welcome_abi_label">ABI</string>
-    <string name="terminal_welcome_workspace_label">WORKSPACE</string>
-    <string name="terminal_welcome_workspace_value">Private HOME · Download/NekoFlash link (All files access)</string>
-    <string name="terminal_welcome_binary_label">SYSTEM SHELL</string>
-    <string name="terminal_welcome_binary_enabled">ENABLED · DEFAULT</string>
-    <string name="terminal_welcome_time_label">TIME</string>
-    <string name="terminal_welcome_date_label">DATE</string>
-    <string name="terminal_welcome_command_source">COMMAND ROUTING</string>
-    <string name="terminal_welcome_host_route">HOST = Android /system/bin/sh</string>
-    <string name="terminal_welcome_adb_route">ADB = adb shell &lt;command&gt;</string>
-    <string name="terminal_welcome_fastboot_route">FASTBOOT = fastboot &lt;command&gt;</string>
-    <string name="terminal_welcome_local_alias">local &lt;command&gt; = force host routing</string>
-    <string name="terminal_welcome_mixed_fastboot">FASTBOOT chain = authenticated bridge</string>
+    <string name="terminal_welcome_workspace_label">Workspace</string>
+    <string name="terminal_welcome_workspace_value">Private HOME with a link to Download/NekoFlash when file access is granted</string>
+    <string name="terminal_welcome_binary_label">System shell</string>
+    <string name="terminal_welcome_binary_enabled">On by default</string>
+    <string name="terminal_welcome_time_label">Time</string>
+    <string name="terminal_welcome_date_label">Date</string>
+    <string name="terminal_welcome_command_source">Command syntax</string>
+    <string name="terminal_welcome_host_route">No prefix → Android /system/bin/sh</string>
+    <string name="terminal_welcome_adb_route">adb shell &lt;command&gt; → device</string>
+    <string name="terminal_welcome_fastboot_route">fastboot &lt;command&gt; → USB</string>
+    <string name="terminal_welcome_local_alias">local &lt;command&gt; → this phone</string>
+    <string name="terminal_welcome_mixed_fastboot">Fastboot scripts use the authenticated USB bridge.</string>
     <string name="terminal_welcome_system_shell">Commands run with the NekoFlash app UID</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
     <string name="terminal_welcome_shell_path">PATH = Android system directories</string>
-    <string name="terminal_welcome_access_label">ACCESS</string>
+    <string name="terminal_welcome_access_label">Access</string>
     <string name="terminal_welcome_access_value">App UID · not root</string>
-    <string name="terminal_welcome_help">QUICK HELP</string>
-    <string name="terminal_welcome_help_hint">For syntax and examples, execute:</string>
-    <string name="terminal_welcome_transport">ADB interactive = device-side; local = host</string>
+    <string name="terminal_welcome_help">More commands</string>
+    <string name="terminal_welcome_help_hint">Command examples</string>
+    <string name="terminal_welcome_transport">local → phone · adb shell → device</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
     <string name="terminal_text_size_value">%1$dsp</string>
-    <string name="terminal_text_label">TEXT</string>
     <string name="terminal_zoom_in">Increase terminal text size</string>
     <string name="terminal_zoom_out">Decrease terminal text size</string>
     <string name="terminal_copy_short">Copy</string>
@@ -557,8 +556,8 @@ This cannot be undone.</string>
     <string name="flash_rev7_no_file_error">Select an image first.</string>
     <string name="mi_unlock_advanced_options">Additional parameters</string>
     <string name="mi_unlock_status_unverified">Bootloader state is not verified; reconnect in Fastboot and refresh diagnostics</string>
-    <string name="onboarding_storage_grant">File access · Grant ›</string>
-    <string name="onboarding_storage_granted">File access · Granted ✓</string>
+    <string name="onboarding_storage_grant">Allow file access</string>
+    <string name="onboarding_storage_granted">File access granted</string>
     <string name="onboarding_storage_action">Manage file access</string>
     <string name="shell_usb_compact_idle">OTG · no device</string>
     <string name="shell_usb_compact_active">OTG · connected</string>
@@ -648,9 +647,9 @@ This cannot be undone.</string>
     <string name="rev26_terminal_close">Close terminal</string>
     <string name="rev26_terminal_completed">Completed.</string>
     <string name="rev26_terminal_copy">Copy terminal output</string>
-    <string name="terminal_copy_description">Copy all terminal output. Long-press to select the full transcript.</string>
+    <string name="terminal_copy_description">Copy the terminal buffer. Hold to select part of the output.</string>
     <string name="terminal_transcript_title">Terminal transcript</string>
-    <string name="terminal_transcript_select_hint">Hold to select text. Swipe sideways to read long lines.</string>
+    <string name="terminal_transcript_select_hint">Touch and hold the text to select a fragment.</string>
     <string name="rev26_terminal_copied">Terminal output copied</string>
     <string name="rev26_import_busy">Wait for the current workspace operation to finish before importing.</string>
     <string name="rev26_import_cancelled">Import cancelled. Temporary file removed.</string>
@@ -732,4 +731,7 @@ This cannot be undone.</string>
     <string name="panel_flash_image">Image file</string>
     <string name="panel_session_stats">Completed %1$d of %2$d · Errors %3$d\nCancelled %4$d · Awaiting review %5$d</string>
     <string name="panel_message_stats">Info %1$d · Success %2$d\nWarnings %3$d · Errors %4$d</string>
+    <string name="terminal_wrap">Wrap long lines</string>
+    <string name="terminal_clipboard_error">Could not copy the output. Hold the copy button and select a shorter fragment.</string>
+    <string name="adb_device_files_retry">Retry</string>
 </resources>

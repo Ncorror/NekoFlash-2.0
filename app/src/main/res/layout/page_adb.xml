@@ -28,24 +28,30 @@
             android:drawablePadding="10dp"
             android:textStyle="bold" />
 
-        <TextView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:fontFamily="monospace"
-            android:letterSpacing="0.1"
-            android:text="@string/layout_adb_sideload_title"
-            android:textColor="@color/accent"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_panel_inset"
+            android:orientation="vertical"
+            android:padding="12dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="@string/layout_sideload_recovery_hint"
-            android:textColor="@color/text_secondary"
-            android:textSize="14sp" android:lineSpacingExtra="2dp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/layout_adb_sideload_title"
+                android:textColor="@color/accent"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/layout_sideload_recovery_hint"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp" android:lineSpacingExtra="2dp" />
+        </LinearLayout>
 
         <!-- The ZIP is intentionally remembered across launches; give the owner an
              explicit non-destructive way to clear that persistent selection. -->

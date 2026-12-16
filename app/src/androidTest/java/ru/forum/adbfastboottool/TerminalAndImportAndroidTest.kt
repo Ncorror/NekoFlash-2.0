@@ -348,6 +348,22 @@ class TerminalAndImportAndroidTest {
             scenario.onActivity { vm().clearTerminal(); command(it, "adb devices") }
             waitUntil { vm().terminalSnapshot().any { it == "> adb devices" } }
             AndroidUiCapture.save(scenario, "terminal-command.png")
+            // Reproducible UI sample only. No shell, device or transfer is involved.
+            scenario.onActivity {
+                val model = vm()
+                model.clearTerminal()
+                listOf(
+                    "> local pwd", "> [Local] /sdcard/Download/NekoFlash",
+                    "> local ls", "> [Local] error.log", "> [Local] backup.zip",
+                    "> adb shell getprop ro.product.model", "Android SDK", "exit: 0",
+                    "> adb shell ls /sdcard/example.txt", "stderr: No such file or directory", "exit: 1",
+                ).forEach(model::appendLocalTerminalOutput)
+            }
+            waitUi(scenario, "render sample transcript") { activity ->
+                val output = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                output.adapter?.itemCount == 11 && output.childCount > 0
+            }
+            AndroidUiCapture.save(scenario, "terminal-output.png")
             scenario.onActivity { it.findViewById<View>(R.id.btnConsoleClose).performClick() }
             waitUi(scenario) { BottomSheetBehavior.from(it.findViewById<View>(R.id.consolePanel)).state == BottomSheetBehavior.STATE_COLLAPSED }
             assertFalse(vm().operationActive.value!!)
@@ -444,6 +460,8 @@ class TerminalAndImportAndroidTest {
             assertEquals(View.GONE, activity.findViewById<View>(R.id.tvConsolePeek).visibility)
             assertEquals(activity.getString(R.string.layout_icon_down),
                 activity.findViewById<TextView>(R.id.tvConsoleToggle).text.toString())
+            visible(activity.findViewById(R.id.btnTerminalInfo))
+            visible(activity.findViewById(R.id.btnTerminalCopy))
             visible(activity.findViewById(R.id.btnConsoleLogs))
             visible(activity.findViewById(R.id.btnConsoleClose))
             visible(activity.findViewById(R.id.etCommand))

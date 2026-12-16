@@ -282,7 +282,8 @@ class MainActivity : AppCompatActivity() {
         val terminalTextSizeSp = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getFloat(PREF_TERMINAL_TEXT_SIZE_SP, TERMINAL_TEXT_SIZE_DEFAULT)
             .coerceIn(TERMINAL_TEXT_SIZE_MIN, TERMINAL_TEXT_SIZE_MAX)
-        consoleLogAdapter = ConsoleLogAdapter(terminalTextSizeSp)
+        terminalWelcomePending = savedInstanceState == null
+        consoleLogAdapter = ConsoleLogAdapter(terminalTextSizeSp, TerminalWelcomeMessage.build(application).single())
         rvConsoleOutput.apply {
             layoutManager = LinearLayoutManager(this@MainActivity).apply {
                 stackFromEnd = false
@@ -317,11 +318,13 @@ class MainActivity : AppCompatActivity() {
         consoleDockController = ConsoleDockController(
             this,
             onExpanded = {
-                val showWelcome = terminalWelcomePending
+                val showWelcome = terminalWelcomePending && ::viewModel.isInitialized &&
+                    viewModel.terminalSnapshot().size <= 2
                 terminalWelcomePending = false
                 flushConsoleRender(pinToBottom = !showWelcome, pinToTop = showWelcome)
             },
         ).also { it.initialize() }
+        findViewById<View>(R.id.btnTerminalInfo).setOnClickListener { TerminalWelcomeMessage.showReference(this) }
         findViewById<View>(R.id.btnConsoleLogs).setOnClickListener { showLogsMenu() }
         findViewById<View>(R.id.btnTerminalZoomOut).setOnClickListener { changeTerminalTextSize(-1f) }
         findViewById<View>(R.id.btnTerminalZoomIn).setOnClickListener { changeTerminalTextSize(1f) }
@@ -2915,8 +2918,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTerminalTextSizeLabel() {
-        findViewById<TextView>(R.id.tvTerminalTextSize)?.text =
-            getString(R.string.terminal_text_size_value, consoleLogAdapter.textSizeSp.toInt())
+        val size = consoleLogAdapter.textSizeSp
+        findViewById<TextView>(R.id.tvTerminalTextSize).text = getString(R.string.terminal_text_size_value, size.toInt())
+        fun zoomButton(id: Int, available: Boolean) {
+            findViewById<View>(id).apply {
+                isEnabled = available
+                alpha = if (available) 1f else 0.4f
+            }
+        }
+        zoomButton(R.id.btnTerminalZoomOut, size > TERMINAL_TEXT_SIZE_MIN)
+        zoomButton(R.id.btnTerminalZoomIn, size < TERMINAL_TEXT_SIZE_MAX)
     }
 
     private fun copyTerminalOutput() {
@@ -2926,8 +2937,14 @@ class MainActivity : AppCompatActivity() {
     private fun copyTerminalOutput(output: String) {
         if (output.isBlank()) return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("NekoFlash terminal", output))
-        Toast.makeText(this, R.string.rev26_terminal_copied, Toast.LENGTH_SHORT).show()
+        val result = try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("NekoFlash terminal", output))
+            R.string.rev26_terminal_copied
+        } catch (_: RuntimeException) {
+            // Android can reject a large Binder transaction. Never silently truncate a command.
+            R.string.terminal_clipboard_error
+        }
+        Toast.makeText(this, result, Toast.LENGTH_LONG).show()
     }
 
     private fun showSelectableTerminalTranscript() {
@@ -2942,13 +2959,34 @@ class MainActivity : AppCompatActivity() {
             setTextIsSelectable(true)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        val content = android.widget.HorizontalScrollView(this).apply {
+        transcriptView.breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+        transcriptView.hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+        val content = android.widget.FrameLayout(this).apply {
             setBackgroundResource(R.drawable.bg_panel_inset)
-            isFillViewport = true
-            addView(transcriptView)
         }
+        fun wrap(enabled: Boolean) {
+            (transcriptView.parent as? ViewGroup)?.removeView(transcriptView)
+            content.removeAllViews()
+            if (enabled) {
+                content.addView(transcriptView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            } else {
+                content.addView(android.widget.HorizontalScrollView(this).apply {
+                    isFillViewport = true
+                    addView(transcriptView, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+        }
+        val wrapping = androidx.appcompat.widget.SwitchCompat(this).apply {
+            setText(R.string.terminal_wrap)
+            setTextColor(getColor(R.color.text_primary))
+            minHeight = dp(48)
+            isChecked = true
+            setOnCheckedChangeListener { _, checked -> wrap(checked) }
+        }
+        wrap(true)
         AppPanel(this, R.string.terminal_transcript_title, R.drawable.ic_panel_terminal).apply {
             text(getString(R.string.terminal_transcript_select_hint))
+            setView(wrapping)
             setView(content)
             primary(R.string.terminal_copy_short, R.drawable.ic_terminal_copy) { copyTerminalOutput(output) }
         }.show()

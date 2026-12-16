@@ -527,15 +527,13 @@
             <TextView
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
+                android:maxLines="2"
                 android:layout_height="wrap_content"
                 android:text="@string/layout_console_title"
                 android:textColor="@color/text_primary"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:textStyle="bold"
-                android:letterSpacing="0.04"
-                android:fontFamily="monospace" />
+                android:fontFamily="sans-serif" />
 
             <!-- Превью последней строки (видно когда свёрнуто) -->
             <TextView
@@ -549,19 +547,6 @@
                 android:textColor="@color/text_muted"
                 android:textSize="11sp"
                 android:fontFamily="monospace" />
-
-            <!-- Открывает сохранённые логи и диагностические сессии.
-                 Это действие, а не переключатель режима Console/Terminal. -->
-            <androidx.appcompat.widget.AppCompatImageButton
-                android:id="@+id/btnConsoleLogs"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/console_logs_button"
-                android:padding="13dp"
-                android:visibility="gone"
-                app:srcCompat="@drawable/ic_nf_reports"
-                app:tint="@color/accent" />
 
             <!-- Кнопки истории (видны когда развёрнуто) -->
             <com.google.android.material.button.MaterialButton
@@ -745,21 +730,12 @@
                 android:background="@color/bg_header"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="10dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/terminal_text_label"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp"
-                    android:fontFamily="monospace" />
+                android:paddingHorizontal="8dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTerminalZoomOut"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
-                    android:layout_marginStart="7dp"
                     android:contentDescription="@string/terminal_zoom_out"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
@@ -780,7 +756,7 @@
 
                 <TextView
                     android:id="@+id/tvTerminalTextSize"
-                    android:layout_width="42dp"
+                    android:layout_width="48dp"
                     android:layout_height="wrap_content"
                     android:gravity="center"
                     android:textColor="@color/text_secondary"
@@ -813,6 +789,29 @@
                     android:layout_width="0dp"
                     android:layout_height="1dp"
                     android:layout_weight="1" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/btnTerminalInfo"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/terminal_welcome_title"
+                    android:padding="13dp"
+                    android:tooltipText="@string/terminal_welcome_title"
+                    app:srcCompat="@drawable/ic_panel_info"
+                    app:tint="@color/text_secondary" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/btnConsoleLogs"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/console_logs_button"
+                    android:padding="13dp"
+                    android:visibility="gone"
+                    android:tooltipText="@string/console_logs_button"
+                    app:srcCompat="@drawable/ic_nf_reports"
+                    app:tint="@color/accent" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTerminalCopy"

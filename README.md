@@ -1,6 +1,6 @@
 # NekoFlash 2.0
 
-<p align="center"><a href="https://nekoflash.ncorror.chatgpt.site/"><img src="docs/assets/nekoflash-2.0-banner.webp" width="960" alt="NekoFlash 2.0 — Android flashing over USB OTG, without a PC"></a></p>
+<p align="center"><a href="https://ncorror.github.io/NekoFlash-2.0/"><img src="docs/assets/nekoflash-2.0-banner.webp" width="960" alt="NekoFlash 2.0 — Android flashing over USB OTG, without a PC"></a></p>
 
 <p align="center"><strong>ADB · Fastboot · Recovery · Sideload</strong><br>Use one Android phone to manage another over USB OTG.</p>
 
@@ -10,9 +10,9 @@
   <a href="https://github.com/Ncorror/NekoFlash-2.0/releases"><img src="docs/assets/readme/releases-en.svg" width="162" height="46" alt="All releases"></a>
 </p>
 <p align="center">
-  <a href="https://nekoflash.ncorror.chatgpt.site/"><img src="docs/assets/readme/website-en.svg" width="150" height="46" alt="Website"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/"><img src="docs/assets/readme/website-en.svg" width="150" height="46" alt="Website"></a>
   <a href="https://t.me/+NR_FiUmvXlViOTUy"><img src="docs/assets/readme/telegram-en.svg" width="154" height="46" alt="Telegram"></a>
-  <a href="https://nekoflash.ncorror.chatgpt.site/guides/"><img src="docs/assets/readme/guides-en.svg" width="142" height="46" alt="Guides"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/guides/"><img src="docs/assets/readme/guides-en.svg" width="142" height="46" alt="Guides"></a>
 </p>
 
 <p align="center">Android 8.0+ · USB Host / OTG · No root required on the host<br><strong>English</strong> · <a href="README_ru.md">Русский</a></p>
@@ -27,7 +27,7 @@ NekoFlash turns an Android phone or tablet into an ADB and Fastboot host. Flash 
 2. **Connect the target over USB OTG.** Use a data-capable cable or adapter and allow NekoFlash to access the USB device.
 3. **Choose the target mode.** For ADB, enable USB debugging and accept its RSA prompt. For Fastboot, boot the target into the bootloader. For Sideload, start ADB Sideload in the target's Recovery.
 
-[Connection help](https://nekoflash.ncorror.chatgpt.site/help/#start) · [Choose a flashing workflow](https://nekoflash.ncorror.chatgpt.site/guides/flash-android-without-pc/)
+[Connection help](https://ncorror.github.io/NekoFlash-2.0/help/#start) · [Choose a flashing workflow](https://ncorror.github.io/NekoFlash-2.0/guides/flash-android-without-pc/)
 
 ## What you can do
 
@@ -42,34 +42,35 @@ NekoFlash turns an Android phone or tablet into an ADB and Fastboot host. Flash 
 
 Host root is not required. Target operations depend on the device mode, bootloader state and partition layout. NekoFlash supports devices without A/B slots; it does not assume every device uses them.
 
-**Xiaomi unlock status:** On 22 November 2026, the signed Alpha15 build successfully unlocked a POCO F5 (`marble`) over USB OTG. Fastboot confirmed `unlocked=yes` on a subsequent connection. [Current unlock guide](https://nekoflash.ncorror.chatgpt.site/guides/xiaomi-unlock-without-pc/).
+**Xiaomi unlock status:** On 22 November 2026, the signed Alpha15 build successfully unlocked a POCO F5 (`marble`) over USB OTG. Fastboot confirmed `unlocked=yes` on a subsequent connection. [Current unlock guide](https://ncorror.github.io/NekoFlash-2.0/guides/xiaomi-unlock-without-pc/).
 
 ## In development
 
 - **ADB over Wi-Fi.** On the Android 11+ target, open **Developer options → Wireless debugging → Pair device with pairing code**. In NekoFlash, tap the **Wi-Fi icon beside Terminal**, enter the six digits and tap **Pair and connect**. For a paired device, tap **Connect**. Closing the dialog or putting the app in the background stops discovery. An active session can stay connected while the network is available.
 - **Manual connection.** If the target does not appear, choose **Enter address manually** and paste `IP:port` from the main Wireless debugging screen. To pair first, choose **Pair with code** and use the separate pairing port and code from the pairing dialog. [Android wireless debugging guide](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).
+- **Terminal.** Tap ⓘ for help. Use − and + to adjust text size. Tap Copy for the live buffer (up to 3,000 entries) or hold it to select a fragment. Turn off line wrapping in the selection window to read tables. Display wraps and ANSI styling stay out of the clipboard.
 - **ADB transfers.** Tap the top status bar and choose **Device files**. In Android system mode the browser starts in `/sdcard/Download` on the target. Use **Send to device** to upload files into the current folder. To bring a file back, select it in the list and choose **Save to this phone**. The copy goes to `Download/NekoFlash` on the host. A whole-folder download requires confirmation. Terminal `adb push` and `adb pull` accept multiple sources followed by an existing destination directory. Both interfaces work over USB and Wi-Fi.
-- **Mass Flash.** Choose **Android files · multiple images** and assign a partition to each image. Set the queue to **As listed**, **A**, **B** or **All slots**. The slot choice uses the target's per-partition layout, and explicit names such as `boot_b` are sent as listed. With Fastboot connected, **Plan** shows resolved targets and repeated writes in queue order. The **Operation Center** distinguishes written, failed and skipped targets. For longer queues, **All steps** opens the full list.
-- **Quick Flash.** NekoFlash reads the target's active slot at execution time for the current and other slot choices. Explicit target names such as `boot_a` are used as entered.
+- **Mass Flash.** Choose **Multiple images** and assign a partition to each image. Set the queue to **Current / exact**, **A**, **B** or **All slots**. The slot choice uses the target's per-partition layout, and explicit names such as `boot_b` are sent as listed. With Fastboot connected, **Plan** shows resolved targets and repeated writes in queue order. The **Operation Center** distinguishes written, failed and skipped targets. For longer queues, **All steps** opens the full list.
+- **Quick Flash.** For **Current / exact**, NekoFlash checks the active slot at execution time for slotted partitions. Explicit target names such as `boot_a` are used as entered.
 
 ## See the interface
 
 <p align="center">
-  <a href="https://nekoflash.ncorror.chatgpt.site/#inside"><img src="docs/assets/en-home.webp" width="176" alt="Home: connected device and diagnostics"></a>
-  <a href="https://nekoflash.ncorror.chatgpt.site/#inside"><img src="docs/assets/en-flash.webp" width="176" alt="Quick Flash: partition and image selection"></a>
-  <a href="https://nekoflash.ncorror.chatgpt.site/#inside"><img src="docs/assets/en-sideload.webp" width="176" alt="Recovery Sideload: ZIP and separate Start action"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/en-home.webp" width="176" alt="Home: connected device and diagnostics"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/en-flash.webp" width="176" alt="Quick Flash: partition and image selection"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/en-sideload.webp" width="176" alt="Recovery Sideload: ZIP and separate Start action"></a>
 </p>
 
-Real English-language **development-build (`.dev`)** screenshots; the signed release UI may differ. [Explore all six screens on the website](https://nekoflash.ncorror.chatgpt.site/#inside).
+Real English-language **development-build (`.dev`)** screenshots; the signed release UI may differ. [Explore all six screens on the website](https://ncorror.github.io/NekoFlash-2.0/#inside).
 
 ## Guides
 
-- [Flash Android without a PC](https://nekoflash.ncorror.chatgpt.site/guides/flash-android-without-pc/) — choose between a Fastboot image, a Recovery ZIP and custom recovery.
-- [ADB from another Android phone](https://nekoflash.ncorror.chatgpt.site/guides/adb-without-pc/) — connect, authorize, use the terminal, install APKs and transfer files.
-- [Fastboot from Android](https://nekoflash.ncorror.chatgpt.site/guides/fastboot-from-android/) — detect the target and inspect its partitions before an operation.
-- [Install Recovery, TWRP or OrangeFox](https://nekoflash.ncorror.chatgpt.site/guides/flash-recovery-twrp/) — select an image for the exact model and partition layout.
-- [Send a ZIP with ADB Sideload](https://nekoflash.ncorror.chatgpt.site/guides/adb-sideload/) — prepare Recovery and start the transfer explicitly.
-- [Xiaomi / Redmi / POCO bootloader unlock](https://nekoflash.ncorror.chatgpt.site/guides/xiaomi-unlock-without-pc/) — account requirements and the current verification status.
+- [Flash Android without a PC](https://ncorror.github.io/NekoFlash-2.0/guides/flash-android-without-pc/) — choose between a Fastboot image, a Recovery ZIP and custom recovery.
+- [ADB from another Android phone](https://ncorror.github.io/NekoFlash-2.0/guides/adb-without-pc/) — connect, authorize, use the terminal, install APKs and transfer files.
+- [Fastboot from Android](https://ncorror.github.io/NekoFlash-2.0/guides/fastboot-from-android/) — detect the target and inspect its partitions before an operation.
+- [Install Recovery, TWRP or OrangeFox](https://ncorror.github.io/NekoFlash-2.0/guides/flash-recovery-twrp/) — select an image for the exact model and partition layout.
+- [Send a ZIP with ADB Sideload](https://ncorror.github.io/NekoFlash-2.0/guides/adb-sideload/) — prepare Recovery and start the transfer explicitly.
+- [Xiaomi / Redmi / POCO bootloader unlock](https://ncorror.github.io/NekoFlash-2.0/guides/xiaomi-unlock-without-pc/) — account requirements and the current verification status.
 
 ## Release integrity
 

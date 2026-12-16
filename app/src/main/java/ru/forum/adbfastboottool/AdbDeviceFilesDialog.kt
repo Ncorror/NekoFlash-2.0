@@ -59,7 +59,11 @@ internal class AdbDeviceFilesDialog(
         selectedFile?.let { download(AdbDeviceDirectory.child(directory, it)) }
     }.apply { id = R.id.transferDownload }
     private val alternative = ui.action(R.string.adb_device_files_pull_directory) {
-        if (selectedFile == null) confirmFolderDownload() else select(null)
+        when {
+            entries == null -> open(directory)
+            selectedFile == null -> confirmFolderDownload()
+            else -> select(null)
+        }
     }.apply { id = R.id.transferAlternative }
 
     private val adapter = object : ArrayAdapter<String>(activity, android.R.layout.simple_list_item_1) {
@@ -189,14 +193,13 @@ internal class AdbDeviceFilesDialog(
     }
 
     private fun confirmFolderDownload() {
-        if (entries == null || confirmation?.isShowing == true) return
+        if (entries.isNullOrEmpty() || confirmation?.isShowing == true) return
         val path = directory.trimEnd('/') + "/"
         confirmation = ui.dialog()
-            .setTitle(R.string.adb_device_files_pull_directory)
             .setMessage(activity.getString(R.string.adb_device_files_confirm, path))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.adb_device_files_pull_directory) { _, _ -> download(path) }
-            .show()
+            .showPanel(activity.getString(R.string.adb_device_files_pull_directory), R.drawable.ic_device_folder)
     }
 
     private fun open(path: String) {
@@ -210,6 +213,8 @@ internal class AdbDeviceFilesDialog(
         location.contentDescription = activity.getString(R.string.adb_device_files_location, path)
         location.tooltipText = path
         up.isEnabled = false
+        destination.isVisible = false
+        alternative.isVisible = false
         alternative.isEnabled = false
         sendButton.isEnabled = false
         replaceRows(listOf(activity.getString(R.string.adb_device_files_loading)))
@@ -224,7 +229,11 @@ internal class AdbDeviceFilesDialog(
             })
             up.isEnabled = AdbDeviceDirectory.parent(path) != null
             up.alpha = if (up.isEnabled) 1f else 0.4f
-            alternative.isEnabled = listing != null
+            destination.isVisible = !listing.isNullOrEmpty()
+            if (listing == null) alternative.setText(R.string.adb_device_files_retry)
+            alternative.isVisible = listing == null || listing.isNotEmpty()
+            alternative.isEnabled = alternative.isVisible
+            sendButton.isVisible = listing != null
             sendButton.isEnabled = listing != null
         }
     }

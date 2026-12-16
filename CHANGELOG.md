@@ -8,23 +8,29 @@
 
 ## Unreleased
 
+### Interface
+
+- Choose Light, Dark or Auto in Settings. Device files, Wi-Fi, permissions, reports and the Operation Center share the same dialog controls. File access on the welcome screen can wrap at large font sizes.
+- The terminal starts with a short host and command summary. The info icon opens the full reference. Commands, local results and exit status have distinct styles. Long-press Copy to select text or turn off wrapping for tables.
+- CI test APKs carry a build number and a separate DEV package. Public downloads continue to track signed releases.
+
 ### ADB
 
 - Added ADB over Wi-Fi using Android 11+ Wireless debugging. Pair with the target's pairing port and six-digit code, then connect using its separate connection port. Paste `IP:port` in the address field or enter the two values separately. Shell and file transfers use the active ADB connection.
 - Added multi-source `adb push` and `adb pull`. The last argument for a batch is an existing destination directory.
-- Added **Device files** to browse the target from `/sdcard` and pull files or folders to the host workspace. **Send here** streams files from the Android document picker into the selected target directory.
+- Added **Device files** to browse the target and pull files or folders to the host workspace. The initial directory in Android system mode is `/sdcard/Download`. Unreadable folders offer **Retry**. **Send to device** streams files from the Android document picker into the selected target directory.
 
 ### Fastboot
 
-- Mass Flash accepts several images from one Android file picker and lets you assign each image to a partition. The saved queue retains its order and slot choice (**As listed**, **A**, **B** or **All slots**).
+- Mass Flash accepts several images from one Android file picker and lets you assign each image to a partition. The saved queue retains its order and slot choice (**Current / exact**, **A**, **B** or **All slots**).
 - The Mass Flash **Plan** shows concrete targets in execution order and marks repeats. Slot expansion uses `has-slot` for each partition. Explicit targets such as `boot_a` and entries without a positive `has-slot` reply use the listed name.
 - The Operation Center shows counts for written, failed and skipped Mass Flash targets, including results from a queue that stops partway through. For longer queues, **All steps** opens the full list.
-- Quick Flash resolves the current or other slot against the live Fastboot connection at execution time. Explicit targets such as `boot_b` are sent as listed.
+- Quick Flash resolves the current slot against the live Fastboot connection at execution time. Explicit targets such as `boot_b` are sent as listed.
 
 ### Terminal
 
 - Added a local terminal for `Download/NekoFlash`, based on the contribution by **@IQ-HARRY7** in [PR #106](https://github.com/Ncorror/NekoFlash-2.0/pull/106). Use `local help` for commands such as `cat`, `grep`, `mkdir`, `cp`, `mv` and `clear`.
-- Local copies show the bytes transferred. Copy progress, the working directory and pending overwrite prompts survive screen recreation. `local clear` clears the terminal display. The Logs menu can change the terminal text size.
+- Local copies show the bytes transferred. Copy progress, the working directory and pending overwrite prompts survive screen recreation. `local clear` clears the terminal display. The − and + controls in the terminal toolbar change text size.
 - The command field shows when input goes to an interactive ADB Shell. The local help and copy controls are available in English and Russian.
 - Added a terminal welcome panel, local pipelines (`|`), success-based chaining (`&&`), and optional read-only diagnostics on the host phone. The deletion prompt shows the workspace-relative file path and the terminal displays command exit status. [IQ-HARRY7's terminal update](https://github.com/Ncorror/NekoFlash-2.0/pull/108) and [review fixes](https://github.com/Ncorror/NekoFlash-2.0/pull/110).
 

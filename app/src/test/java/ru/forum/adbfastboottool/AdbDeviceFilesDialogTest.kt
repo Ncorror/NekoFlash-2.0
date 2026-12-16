@@ -81,6 +81,29 @@ class AdbDeviceFilesDialogTest {
         }
     }
 
+    @Test fun retryReadsTheSameFolderAndEmptyListingAllowsOnlyUpload() {
+        val controller = Robolectric.buildActivity(Screen::class.java).setup()
+        try {
+            val reads = mutableListOf<String>()
+            val dialog = AdbDeviceFilesDialog(
+                controller.get(), "/sdcard/Download",
+                list = { path -> reads.add(path); if (reads.size == 1) null else emptyList() },
+                pull = { error("Unexpected download") }, send = { error("Unexpected upload") }
+            ).show()
+            shadowOf(Looper.getMainLooper()).idle()
+            val retry = dialog.findViewById<View>(R.id.transferAlternative)!!
+            assertTrue(retry.isShown)
+            retry.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("/sdcard/Download", "/sdcard/Download"), reads)
+            assertFalse(retry.isShown)
+            assertTrue(dialog.findViewById<View>(R.id.transferAction)!!.isShown)
+            dialog.dismiss()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun uploadSelectionAndDirectoryConfirmationDoNotTriggerEachOther() {
         val controller = Robolectric.buildActivity(Screen::class.java).setup()
         try {

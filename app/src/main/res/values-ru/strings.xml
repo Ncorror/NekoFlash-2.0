@@ -73,36 +73,35 @@
     <string name="battery_optimization_already_disabled">✅ Оптимизация батареи уже отключена для приложения</string>
     <string name="battery_optimization_message">Для долгой прошивки лучше отключить ограничения батареи для этого приложения. Это снижает риск, что Android остановит процесс во время передачи файла.</string>
     <string name="battery_optimization_open_error">ОШИБКА: не удалось открыть настройки батареи: %1$s</string>
-    <string name="terminal_welcome_title">Welcome to NekoFlash-2.0</string>
-    <string name="terminal_welcome_subtitle">ХОСТ + УСТРОЙСТВО</string>
-    <string name="terminal_welcome_environment">СРЕДА</string>
-    <string name="terminal_welcome_host_label">ХОСТ</string>
+    <string name="terminal_welcome_title">Справка терминала</string>
+    <string name="terminal_welcome_subtitle">Где выполняется команда</string>
+    <string name="terminal_welcome_environment">Окружение</string>
+    <string name="terminal_welcome_host_label">Телефон</string>
     <string name="terminal_welcome_host_value">Android %1$s · API %2$d</string>
     <string name="terminal_welcome_abi_label">ABI</string>
-    <string name="terminal_welcome_workspace_label">ПАПКА</string>
-    <string name="terminal_welcome_workspace_value">Private HOME · Download/NekoFlash (доступ ко всем файлам)</string>
-    <string name="terminal_welcome_binary_label">СИСТЕМНАЯ ОБОЛОЧКА</string>
-    <string name="terminal_welcome_binary_enabled">ВКЛЮЧЕНО · ПО УМОЛЧАНИЮ</string>
-    <string name="terminal_welcome_time_label">ВРЕМЯ</string>
-    <string name="terminal_welcome_date_label">ДАТА</string>
-    <string name="terminal_welcome_command_source">МАРШРУТ КОМАНД</string>
-    <string name="terminal_welcome_host_route">ХОСТ = Android /system/bin/sh</string>
-    <string name="terminal_welcome_adb_route">ADB = adb shell &lt;команда&gt;</string>
-    <string name="terminal_welcome_fastboot_route">FASTBOOT = fastboot &lt;команда&gt;</string>
-    <string name="terminal_welcome_local_alias">local &lt;команда&gt; = выбрать хост</string>
-    <string name="terminal_welcome_mixed_fastboot">FASTBOOT chain = защищённый USB-мост</string>
+    <string name="terminal_welcome_workspace_label">Рабочая папка</string>
+    <string name="terminal_welcome_workspace_value">Личная HOME со ссылкой на Download/NekoFlash при наличии доступа к файлам</string>
+    <string name="terminal_welcome_binary_label">Системная оболочка</string>
+    <string name="terminal_welcome_binary_enabled">Включена по умолчанию</string>
+    <string name="terminal_welcome_time_label">Время</string>
+    <string name="terminal_welcome_date_label">Дата</string>
+    <string name="terminal_welcome_command_source">Синтаксис команд</string>
+    <string name="terminal_welcome_host_route">Без префикса → Android /system/bin/sh</string>
+    <string name="terminal_welcome_adb_route">adb shell &lt;команда&gt; → устройство</string>
+    <string name="terminal_welcome_fastboot_route">fastboot &lt;команда&gt; → USB</string>
+    <string name="terminal_welcome_local_alias">local &lt;команда&gt; → этот телефон</string>
+    <string name="terminal_welcome_mixed_fastboot">Скрипты Fastboot работают через защищённый USB-мост.</string>
     <string name="terminal_welcome_system_shell">Команды выполняются с UID приложения NekoFlash</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
     <string name="terminal_welcome_shell_path">PATH = системные каталоги Android</string>
-    <string name="terminal_welcome_access_label">ДОСТУП</string>
+    <string name="terminal_welcome_access_label">Права</string>
     <string name="terminal_welcome_access_value">UID приложения · без root</string>
-    <string name="terminal_welcome_help">КРАТКАЯ СПРАВКА</string>
-    <string name="terminal_welcome_help_hint">Синтаксис и примеры:</string>
-    <string name="terminal_welcome_transport">ADB shell = устройство; local = хост</string>
+    <string name="terminal_welcome_help">Другие команды</string>
+    <string name="terminal_welcome_help_hint">Примеры команд</string>
+    <string name="terminal_welcome_transport">local → телефон · adb shell → устройство</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
     <string name="terminal_text_size_value">%1$dsp</string>
-    <string name="terminal_text_label">ТЕКСТ</string>
     <string name="terminal_zoom_in">Увеличить размер текста терминала</string>
     <string name="terminal_zoom_out">Уменьшить размер текста терминала</string>
     <string name="terminal_copy_short">Копировать</string>
@@ -561,8 +560,8 @@
     <string name="flash_rev7_no_file_error">Сначала выберите образ.</string>
     <string name="mi_unlock_advanced_options">Дополнительные параметры</string>
     <string name="mi_unlock_status_unverified">Состояние загрузчика не подтверждено; подключите Fastboot и обновите сведения</string>
-    <string name="onboarding_storage_grant">Доступ к файлам · предоставить ›</string>
-    <string name="onboarding_storage_granted">Доступ к файлам · разрешён ✓</string>
+    <string name="onboarding_storage_grant">Разрешить доступ к файлам</string>
+    <string name="onboarding_storage_granted">Доступ к файлам открыт</string>
     <string name="onboarding_storage_action">Управление доступом к файлам</string>
     <string name="shell_usb_compact_idle">OTG · нет устройства</string>
     <string name="shell_usb_compact_active">OTG · подключено</string>
@@ -654,9 +653,9 @@
     <string name="rev26_terminal_close">Закрыть терминал</string>
     <string name="rev26_terminal_completed">Выполнено.</string>
     <string name="rev26_terminal_copy">Копировать вывод терминала</string>
-    <string name="terminal_copy_description">Скопировать весь вывод терминала. Удерживайте, чтобы выделить весь текст.</string>
+    <string name="terminal_copy_description">Копировать вывод терминала. Удерживай кнопку, чтобы выделить часть текста.</string>
     <string name="terminal_transcript_title">Вывод терминала</string>
-    <string name="terminal_transcript_select_hint">Удерживай текст для выделения. Длинные строки можно прокручивать вбок.</string>
+    <string name="terminal_transcript_select_hint">Удерживай текст, чтобы выделить фрагмент.</string>
     <string name="rev26_terminal_copied">Вывод терминала скопирован</string>
     <string name="rev26_import_busy">Дождитесь завершения текущей операции с рабочей папкой перед импортом.</string>
     <string name="rev26_import_cancelled">Импорт отменён. Временный файл удалён.</string>
@@ -738,4 +737,7 @@
     <string name="panel_flash_image">Файл образа</string>
     <string name="panel_session_stats">Успешно %1$d из %2$d · Ошибок %3$d\nОтменено %4$d · Ждут проверки %5$d</string>
     <string name="panel_message_stats">Информация %1$d · Успех %2$d\nПредупреждения %3$d · Ошибки %4$d</string>
+    <string name="terminal_wrap">Переносить строки</string>
+    <string name="terminal_clipboard_error">Не удалось скопировать вывод. Удерживай кнопку копирования и выдели фрагмент покороче.</string>
+    <string name="adb_device_files_retry">Повторить</string>
 </resources>

@@ -6,6 +6,7 @@
     android:fontFamily="monospace"
     android:includeFontPadding="false"
     android:textIsSelectable="true"
-    android:lineSpacingExtra="1dp"
+    android:breakStrategy="simple"
+    android:hyphenationFrequency="none"
     android:textColor="@color/log_info"
     android:textSize="12sp" />

@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 15 December 2026
+**Updated:** 16 December 2026
 
 ## Signed release
 
@@ -17,6 +17,15 @@ Public assets are the signed APK, its SHA-256 file and the required filesystem c
 
 ## Development snapshot
 
+### Interface audit — 16 December 2026
+
+[PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) stays open until the phone test. The baseline [DEV build 950](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49621153173) passed Android CI. The review covered 71 screenshots per API on Android 8 and 14, including Recents, rotation, 130% text, both themes, all five tabs, secondary dialogs and simulated operation results.
+
+- The old terminal banner cut off text before display. The buffer now starts with one wrapping summary. The toolbar opens a separate reference, keeps zoom and logs visible, and supports fragment selection with optional line wrapping. Terminal output in the gallery is a display fixture.
+- Manual Wi-Fi input keeps pairing and connection ports separate. An unavailable folder offers Retry, and an empty folder still permits uploads. The storage button grows with its label. Sideload groups the preparation instructions.
+- Before merging, verify both themes and large text on a phone, including terminal keyboard, selection, zoom, Back and Recents. Check pairing, host background and return with the network on. Send a harmless file, download it into the host workspace, compare both hashes and confirm the displayed paths. Keep intentional network loss separate from backgrounding.
+- Emulator evidence does not establish live USB, recovery, flashing or OEM power-management behavior. Use the existing field test ledger for hardware results. Keep signed release evidence separate from DEV checks.
+
 ### Beta 1 numbering and website — 15 December 2026
 
 [PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) prepares `6.0.0-beta1` (release code 239). The signed download remains Alpha 15. For CI, the DEV version appends the workflow run number and a retry marker from attempt 2, for example `6.0.0-beta1.601-r2-dev`. Its separate package uses version code 1,000,000 plus the run number. Retries keep that code. Local builds can set `NEKOFLASH_BUILD_NUMBER`. The tester APK filename comes from the built variant metadata. Check the version in Settings → About NekoFlash. The session summary retains the source SHA and run ID.
@@ -31,7 +40,7 @@ PR [#122](https://github.com/Ncorror/NekoFlash-2.0/pull/122) merged as `25c40ee`
 
 Settings now offers Light, Dark and Auto in one row. Auto keeps the existing system preference. The CI walkthrough exercises all three choices, recreation, the system Recents view and return to the same task. The two Android filesystem evidence archives contain the PNGs in `android-interface-ui/` and `android-source-ui/`. Files, queues and operation states in the gallery are emulator fixtures. Account sign-in, vendor permission prompts, live targets and device-specific launchers still need phone checks. Do not start a flash or unlock just to preview a screen.
 
-PR [#123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) remains open for phone testing. The [first gallery run](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49378885435) at `fc51c07` provides the comparison baseline. The next revision extends the Wi-Fi and file browser styling to settings, source selection, terminal output, reports, confirmation dialogs and the operation center. Permissions and session details can expand in place. The complete transcript and session summary remain available for copying. Check these flows in both themes and with large text before merging.
+PR [#123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) remains open for phone testing. The [first gallery run](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49378885435) at `fc51c07` provides the comparison baseline. The revision at `5060f31` extended the Wi-Fi and file browser styling to settings, source selection, terminal output, reports, confirmation dialogs and the operation center. Permissions and session details can expand in place. The complete transcript and session summary remain available for copying. Check these flows in both themes and with large text before merging.
 
 ### Home and connection panel — 13 December 2026
 
@@ -102,7 +111,14 @@ PR #103 integrated donor-phone ADB stdout redirection by @IQ-HARRY7, preserving 
 
 PRs #97–#99 (audit, Settings community links and vector brand icons) and PRs #100–#101 (Xiaomi Unlock diagnostics and completion on the final device response) are merged.
 
-- Public website: [English](https://nekoflash.ncorror.chatgpt.site/) · [Русский](https://nekoflash.ncorror.chatgpt.site/ru/).
+- Public website: [English](https://ncorror.github.io/NekoFlash-2.0/) · [Русский](https://ncorror.github.io/NekoFlash-2.0/ru/).
+- **15 December 2026** — [GitHub Pages deployment](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49630284940) published 18 localized pages from `9ae40ba`. Both home pages, language navigation and the Russian terminal gallery were checked in a browser. The public download is still the signed Alpha15.
+- [Website automation](../.github/workflows/pages.yml) renders the public subset of `docs/` from `main` and uses the latest normal release. It preserves the separate Pages branch. See [publishing instructions](README.md#public-site).
+- **16 December 2026** — [Website CI](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49633018435) and [Android CI](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49633018527) passed for `13ce7a6`. The website job verified the Alpha15 APK checksum and signing certificate. [Pages deployed](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49686069695) the HTML ownership file in `04f0d40`. Version 11 of the previous site keeps existing links working and points all 18 canonical URLs to GitHub Pages.
+- Google Search Console verified the GitHub Pages URL prefix and queued the English and Russian home pages for priority crawling. The [sitemap](https://ncorror.github.io/NekoFlash-2.0/sitemap.xml) contains 18 URLs. The initial Sitemaps report showed “Couldn't fetch” and 0 pages. A live Google URL inspection then fetched the XML successfully. On 16 December both home pages were indexed with matching canonical URLs. The Sitemaps report still showed zero discovered pages. Recheck that report after Google retries. The November results below only apply to the previous host.
+
+### Previous site history
+
 - **Published 19 November:** Site version 9 (source `54ecb0700fcd44b352dec7962fe0470aec421134`) updated the English and Russian download and help pages to alpha15. Static checks passed for all 18 canonical routes and the localized APK, SHA-256 and release links. Native publication returned `succeeded`.
 - **Published 18 November:** Site version 8 (source `c0f32bd24b944ed5de689b3347df661fba71a501`) points EN/RU download and help pages to the verified Alpha14 APK and SHA-256. Both Xiaomi guides describe completion on the final device response without a mandatory return to Fastboot. Static checks passed for all 18 sitemap URLs, canonical URLs, local links and Google verification; native publication returned `succeeded`.
 - **Published 15 November:** Site version 7 (source `56896c9291e1229543cddbb5ee8867351589230d`) points both localized download pages to the verified alpha13 APK and SHA-256.

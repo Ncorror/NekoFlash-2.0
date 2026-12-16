@@ -111,6 +111,7 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         panel("about") { setting(R.string.settings_about) }
         panel("reports") { setting(R.string.layout_reports_menu) }
         panel("logs") { click(R.id.btnConsoleLogs) }
+        panel("terminal-reference") { click(R.id.btnTerminalInfo) }
         panel("transcript") { scenario.onActivity { it.findViewById<View>(R.id.btnTerminalCopy).performLongClick() } }
         panel("log-summary") { scenario.onActivity { it.showCurrentSessionSummaryDialog() } }
         panel("export-warning") { scenario.onActivity { it.requestDiagnosticArchive() } }

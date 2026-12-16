@@ -23,10 +23,12 @@ Old REV/refactor/source-audit snapshots were removed from the active tree after 
 
 ## Public site
 
-The public English/Russian project website is https://nekoflash.ncorror.chatgpt.site/ (RU: https://nekoflash.ncorror.chatgpt.site/ru/). GitHub Pages is not enabled; this website is published through the existing public Site, project `appgprj_6af7a14cc7e08191abefd1f6dcca57a1`.
+[English](https://ncorror.github.io/NekoFlash-2.0/) · [Русский](https://ncorror.github.io/NekoFlash-2.0/ru/) · [Sitemap](https://ncorror.github.io/NekoFlash-2.0/sitemap.xml)
 
-Public static sources are mirrored in this directory. The Site source repository retains `site-data.json` and `scripts/render_site.py`, which regenerate the localized home/help pages and sitemap.xml. The compact home contains the download and a keyboard-accessible screen gallery; setup, compatibility and test details live at `/help/` and `/ru/help/`. Preserve that Site identity when updating it. Current release downloads and checksums must come from GitHub Releases.
+The [website workflow](../.github/workflows/pages.yml) runs after public site edits reach `main`, after a successful signed release workflow, or manually on `main`. Keep the Pages source set to the root of `gh-pages`. The branch is also a fallback if a build fails. Never upload all of `docs/`. It contains project notes, test evidence and the legacy host's verification file.
 
-[4PDA_POST_RU.bbcode](4PDA_POST_RU.bbcode) is the copyable forum draft, including the Xiaomi unlock tester request. It has not been submitted to 4PDA by the assistant.
+Edit the root-relative HTML templates, assets and sitemap here. The [builder](../scripts/build_pages.py) converts the original host and root paths to the project prefix. To check a local build, run `python3 scripts/build_pages.py` from the repository root. Add `--output /path/to/new-directory` to export. For a live-release build, pass `--release` followed by the JSON from `gh api repos/Ncorror/NekoFlash-2.0/releases/latest`. The workflow checks the APK digest, checksum file and signing certificate before pushing. Debug artifacts and historical test labels are independent of public downloads.
 
-Public guides describe shipped behavior. Documentation CI checks local links and known stale references. Search Console ownership uses `googlee972052e7ba1ecb2.html` at the public root. See the recorded sitemap submission and discovery counts in [STATUS.md](STATUS.md#public-website).
+For Google Search Console use the URL-prefix property `https://ncorror.github.io/NekoFlash-2.0/`. If Google requests an HTML file, use the exact one issued for that property at the root of `gh-pages`. Keep it after verification. Submit `sitemap.xml` in the same property. Ownership and indexing counts from the previous host do not transfer.
+
+[4PDA_POST_RU.bbcode](4PDA_POST_RU.bbcode) is the copyable forum draft. Updating this file does not publish a post.

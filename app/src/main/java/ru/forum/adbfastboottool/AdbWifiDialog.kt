@@ -160,7 +160,6 @@ internal class AdbWifiDialog(
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             filters = arrayOf(InputFilter.LengthFilter(6))
             gravity = Gravity.CENTER
-            letterSpacing = 0.18f
         }
         val status = ui.label(R.string.adb_wifi_discovery_searching).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -174,11 +173,32 @@ internal class AdbWifiDialog(
         root.addView(manualMode)
         root.addView(mode)
 
+        var manualPair = false
+
+        // Save a pasted port with the field it belongs to, even if Android recreates the dialog.
+        fun currentDraft(): Draft {
+            val value = host.text.toString()
+            val endpoint = AdbWifiAddress.parse(value)
+            val port = endpoint?.port?.toString()
+            return draft.copy(
+                address = if (endpoint?.port != null) endpoint.host else value,
+                connectionPort = if (!manualPair && port != null) port else connectPort.text.toString(),
+                pairingPort = if (manualPair && port != null) port else pairPort.text.toString()
+            )
+        }
+
+        // Wait for the complete address. Splitting on the first digit breaks manual typing.
+        fun separatePort() {
+            val endpoint = AdbWifiAddress.parse(host.text.toString()) ?: return
+            val port = endpoint.port ?: return
+            val field = if (manualPair) pairPort else connectPort
+            field.setText(port.toString())
+            field.error = null
+            host.setText(endpoint.host)
+        }
+        host.setOnFocusChangeListener { _, focused -> if (!focused) separatePort() }
         for (f in listOf(host, connectPort, pairPort)) {
-            f.doAfterTextChanged {
-                updateDraft(draft.copy(address = host.text.toString(),
-                    connectionPort = connectPort.text.toString(), pairingPort = pairPort.text.toString()))
-            }
+            f.doAfterTextChanged { updateDraft(currentDraft()) }
         }
 
         var pairingJob: Job? = null
@@ -189,7 +209,6 @@ internal class AdbWifiDialog(
         var pairing = false
         var endpointChooser: AlertDialog? = null
 
-        var manualPair = false
         var discoveryFailed = false
 
         fun showStatus(resource: Int) {
@@ -325,11 +344,12 @@ internal class AdbWifiDialog(
             })
             action.setOnClickListener {
                 if (manual) {
+                    separatePort()
                     val address = readAddress(host) ?: return@setOnClickListener
                     if (manualPair) {
                         pair(address.host, readPort(pairPort) ?: return@setOnClickListener)
                     } else {
-                        val port = address.port ?: readPort(connectPort) ?: return@setOnClickListener
+                        val port = readPort(connectPort) ?: return@setOnClickListener
                         connect(AdbWifiDiscovery.Endpoint("manual", address.host, port, AdbWifiDiscovery.Kind.CONNECT))
                     }
                 } else if (canPair) choose(pairingEndpoints) { pair(it.host, it.port) }
@@ -339,6 +359,7 @@ internal class AdbWifiDialog(
         }
 
         fun changeMode(manual: Boolean, pair: Boolean) {
+            if (advanced.isVisible) separatePort()
             code.text?.clear()
             code.error = null
             status.isVisible = false

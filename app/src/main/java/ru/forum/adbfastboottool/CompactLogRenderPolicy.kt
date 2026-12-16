@@ -85,21 +85,31 @@ object CompactLogRenderPolicy {
 
     fun format(line: String): FormattedLine {
         val classification = DiagnosticLogPolicy.classify(line)
-        val localTone = line.takeIf { it.startsWith(LOCAL_PREFIX) }?.let {
-            val body = it.removePrefix(LOCAL_PREFIX)
-            when {
-                body.startsWith("❌") || body.contains(Regex("(?i)\\b(error|failed|failure|fatal)\\b")) -> Tone.ERROR
-                body.startsWith("⚠️") || body.contains(Regex("(?i)\\b(warning|warn)\\b")) -> Tone.WARNING
-                body.startsWith("✅") || body.startsWith("✓") -> Tone.SUCCESS
-                body.startsWith("◇") -> Tone.SYSTEM
-                body.startsWith("│") -> Tone.LOCAL_OUTPUT
-                body.startsWith("!") -> Tone.WARNING
-                body.startsWith("✕") -> Tone.ERROR
-                else -> Tone.COMMAND
+        // A local result can contain ordinary filenames like error.log or warning.txt.
+        // Match only the leading marker, never guess severity from a substring.
+        val tone = when {
+            line.startsWith(LOCAL_PREFIX) -> {
+                val body = line.removePrefix(LOCAL_PREFIX)
+                when {
+                    body.startsWith("✕") -> Tone.ERROR
+                    body.startsWith("!") -> Tone.WARNING
+                    body.startsWith("✓") -> Tone.SUCCESS
+                    body.startsWith("◇") -> Tone.SYSTEM
+                    else -> when (DiagnosticLogPolicy.classify(body).level) {
+                        DiagnosticLogPolicy.Level.ERROR -> Tone.ERROR
+                        DiagnosticLogPolicy.Level.WARNING -> Tone.WARNING
+                        DiagnosticLogPolicy.Level.SUCCESS -> Tone.SUCCESS
+                        DiagnosticLogPolicy.Level.INFO -> Tone.LOCAL_OUTPUT
+                    }
+                }
             }
-        }
-        val tone = localTone ?: when {
+            line.startsWith("> ✕ ") -> Tone.ERROR
+            line.startsWith("> ✓ ") -> Tone.SUCCESS
+            line.startsWith("> ! ") || line.startsWith("> ⚠") -> Tone.WARNING
             line.startsWith("> ") -> Tone.COMMAND
+            line == "exit: 0" -> Tone.SUCCESS
+            line.startsWith("exit: ") && line.substring(6).toIntOrNull() != null -> Tone.ERROR
+            line.startsWith("stderr: ") -> Tone.WARNING
             line.startsWith("💡") -> Tone.HINT
             classification.level == DiagnosticLogPolicy.Level.ERROR -> Tone.ERROR
             classification.level == DiagnosticLogPolicy.Level.WARNING -> Tone.WARNING
