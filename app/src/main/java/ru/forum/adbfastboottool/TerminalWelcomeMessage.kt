@@ -1,10 +1,8 @@
 package ru.forum.adbfastboottool
 
 import android.content.Context
-import android.content.res.Configuration
 import android.os.Build
 import android.text.format.DateFormat
-import androidx.appcompat.app.AppCompatDelegate
 import java.util.Date
 
 /** The transcript starts with one selectable entry. The full reference is always on the toolbar. */
@@ -15,21 +13,10 @@ internal object TerminalWelcomeMessage {
     )
     private val abi get() = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
 
-    // On API 26–32 AppCompat localizes the Activity, but the retained transcript
-    // uses the Application. Never retain a screen or change global resources.
-    private fun localized(context: Context): Context {
-        if (Build.VERSION.SDK_INT >= 33) return context
-        val locales = AppCompatDelegate.getApplicationLocales()
-        if (locales.isEmpty) return context
-        val language = locales[0] ?: return context
-        if (language == context.resources.configuration.locales[0]) return context
-        return context.createConfigurationContext(Configuration().apply { setLocale(language) })
-    }
+    fun cleared(context: Context): String = context.withAppLanguage().getString(R.string.log_cleared)
+    fun truncated(context: Context): String = context.withAppLanguage().getString(R.string.terminal_truncated)
 
-    fun cleared(context: Context): String = localized(context).getString(R.string.log_cleared)
-    fun truncated(context: Context): String = localized(context).getString(R.string.terminal_truncated)
-
-    fun build(context: Context): List<String> = with(localized(context)) {
+    fun build(context: Context): List<String> = with(context.withAppLanguage()) {
         listOf(summary(host(this), abi, getString(R.string.terminal_welcome_transport),
             getString(R.string.terminal_welcome_help_hint)))
     }

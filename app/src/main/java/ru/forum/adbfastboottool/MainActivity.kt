@@ -822,7 +822,7 @@ class MainActivity : AppCompatActivity() {
 
             if (!intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
                 device?.let { takePendingUsbConnect(it) }
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: USB access denied by user")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_access_denied))
                 return
             }
             if (device == null) {
@@ -940,7 +940,7 @@ class MainActivity : AppCompatActivity() {
             ?: UsbDeviceInspector.selectPrimaryCandidate(device, allowGenericFastboot = true)
 
         if (candidate == null) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: Device was not recognized as ADB/Fastboot")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_unrecognized))
             viewModel.logFileOnly(UsbDeviceInspector.summarizeDevice(device))
             return
         }
@@ -971,7 +971,7 @@ class MainActivity : AppCompatActivity() {
             usbPermissionTimeouts.remove(device.deviceId)
             pendingUsbCandidates.remove(device.deviceId)
             if (!usbManager.hasPermission(device)) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: no response to the USB permission request within 30 seconds. Reconnect the OTG cable and tap Search again.")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_wait_permission))
             }
         }
         usbPermissionTimeouts[device.deviceId] = timeout
@@ -1053,7 +1053,7 @@ class MainActivity : AppCompatActivity() {
         val devices = try {
             usbManager.deviceList.values.toList()
         } catch (error: SecurityException) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "USB enumeration denied by Android: ${error.message}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_scan_denied, error.message ?: error.javaClass.simpleName))
             return
         }
         val candidates = UsbDeviceInspector.findAllCandidates(
@@ -1063,7 +1063,7 @@ class MainActivity : AppCompatActivity() {
         viewModel.log(UsbScanDiagnostics.explain(usbScanEvidence(devices, candidates)))
         when {
             candidates.isEmpty() -> {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: no compatible ADB/Fastboot USB devices found")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_no_compatible))
                 logUsbInventoryForTroubleshooting(devices)
             }
             candidates.size == 1 -> {
@@ -1103,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
                 )
             )
             .setPositiveButton(getString(R.string.continue_upper)) { _, _ ->
-                viewModel.log("⚠️ Generic Fastboot candidate was selected manually by the user")
+                viewModel.log(getString(R.string.notice_usb_generic_fastboot))
                 requestUsbAccess(candidate, automatic = false)
             }
             .setNegativeButton(getString(R.string.cancel_upper), null)
@@ -1112,7 +1112,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun logUsbInventoryForTroubleshooting(devices: Collection<UsbDevice>) {
         if (devices.isEmpty()) {
-            viewModel.log("USB inventory: Android does not see any USB devices. Check OTG and the data cable.")
+            viewModel.log(getString(R.string.notice_usb_none_visible))
             return
         }
         devices.forEach { device ->
@@ -1216,7 +1216,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (shellLine.isBlank()) {
-            viewModel.log("ℹ️ Interactive adb shell is already open. Enter a command or adb shell-stop to exit.")
+            viewModel.log(getString(R.string.notice_shell_already_open))
             return
         }
 
@@ -1353,7 +1353,7 @@ class MainActivity : AppCompatActivity() {
                 if (viewModel.adbProtocol?.isConnected != true) {
                     viewModel.log(
                         DiagnosticLogPolicy.Level.ERROR,
-                        "ERROR: ADB device is not connected. Command was not sent."
+                        getString(R.string.notice_adb_offline)
                     )
                 } else {
                     viewModel.runAdbService(action.service)
@@ -1363,7 +1363,7 @@ class MainActivity : AppCompatActivity() {
                 if (viewModel.adbProtocol?.isConnected != true) {
                     viewModel.log(
                         DiagnosticLogPolicy.Level.ERROR,
-                        "ERROR: ADB device is not connected. Command was not sent."
+                        getString(R.string.notice_adb_offline)
                     )
                 } else {
                     viewModel.runAdbShell(action.command, action.redirect)
@@ -1384,7 +1384,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun invalidTerminalFormat(format: String): TerminalAction? {
-        viewModel.log("❌ Format: $format")
+        viewModel.log(getString(R.string.notice_format, format))
         return null
     }
 
@@ -1406,13 +1406,13 @@ class MainActivity : AppCompatActivity() {
     private fun normalizeFastbootSlot(raw: String): String? {
         val slot = raw.trim().removePrefix("_").lowercase(Locale.US)
         if (slot.isBlank()) {
-            viewModel.log("❌ Empty --slot value")
+            viewModel.log(getString(R.string.notice_slot_empty))
             return null
         }
         if (slot == "all" || slot == "other" || (slot.length == 1 && slot[0] in 'a'..'z')) {
             return slot
         }
-        viewModel.log("❌ Invalid slot: $raw. Use a, b, all or other.")
+        viewModel.log(getString(R.string.notice_slot_invalid, raw))
         return null
     }
 
@@ -1433,7 +1433,7 @@ class MainActivity : AppCompatActivity() {
         fun nextOptionValue(option: String): String? {
             val value = tokens.getOrNull(i + 1)
             if (value == null) {
-                viewModel.log("❌ $option requires a value")
+                viewModel.log(getString(R.string.notice_option_value, option))
                 return null
             }
             i += 1
@@ -1481,14 +1481,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 lower == "--disable-verity" || lower == "--disable-verification" -> {
                     viewModel.log(
-                        "⚠️ $token — host-side vbmeta patching from desktop fastboot. " +
-                            "NekoFlash does not patch vbmeta on the fly; flash an already prepared image."
+                        getString(R.string.notice_desktop_option, token)
                     )
                     return null
                 }
                 lower == "--force" -> force = true
                 lower == "--skip-reboot" || lower == "--skip-secondary" || lower == "--verbose" || lower == "-v" -> {
-                    viewModel.log("ℹ️ Option $token is not used by the terminal handler for a single USB command.")
+                    viewModel.log(getString(R.string.notice_option_ignored, token))
                 }
                 token == "-S" || lower == "--sparse-limit" ||
                     token.startsWith("-S") && token.length > 2 || lower.startsWith("--sparse-limit=") -> {
@@ -1544,7 +1543,7 @@ class MainActivity : AppCompatActivity() {
 
         val parsedOptions = parseFastbootTerminalOptions(rawTokens) ?: return null
         if (parsedOptions.tokens.isEmpty() && !parsedOptions.wipe && parsedOptions.setActive == null) {
-            viewModel.log("❌ Missing Fastboot command or slot")
+            viewModel.log(getString(R.string.notice_fastboot_incomplete))
             return null
         }
         val action = try {
@@ -1556,7 +1555,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (action is TerminalAction.LocalStatus || action is TerminalAction.OpenReportsFolder) {
             if (parsedOptions.wipe || parsedOptions.force || parsedOptions.setActiveRequested || parsedOptions.sparseLimit != null) {
-                viewModel.log("❌ Local status/reports cannot be combined with -w, --force, --set-active or -S")
+                viewModel.log(getString(R.string.notice_local_flags))
                 return null
             }
             return FastbootTerminalRequest(action, parsedOptions.serial)
@@ -1566,7 +1565,7 @@ class MainActivity : AppCompatActivity() {
             is TerminalAction.RawFastboot -> {
                 val op = action.command.substringBefore(' ').substringBefore(':')
                 if (!op.matches(Regex("^-{0,2}[A-Za-z0-9][A-Za-z0-9._-]*$"))) {
-                    viewModel.log("❌ Invalid Fastboot command: $op"); return null
+                    viewModel.log(getString(R.string.notice_fastboot_invalid, op)); return null
                 }
                 listOf(FastbootExecutionStep.Raw(action.command))
             }
@@ -1592,7 +1591,7 @@ class MainActivity : AppCompatActivity() {
                 it is FastbootExecutionStep.Flash || it is FastbootExecutionStep.Format ||
                     it is FastbootExecutionStep.Wipe || it is FastbootExecutionStep.WipeSuper
             }) {
-            viewModel.log("❌ -S applies to flash/format/wipe images, not boot/download/raw commands")
+            viewModel.log(getString(R.string.notice_sparse_option))
             return null
         }
         return FastbootTerminalRequest(TerminalAction.FastbootPlan(plan, parsedOptions.sparseLimit ?: 0), parsedOptions.serial)
@@ -1718,7 +1717,7 @@ class MainActivity : AppCompatActivity() {
             "fetch" -> {
                 if (tokens.size < 2) return invalidTerminalFormat("fastboot [--slot=<a|b|other>] fetch <partition> [out.img]")
                 if (parsedOptions.slot == "all") {
-                    viewModel.log("⚠️ fastboot fetch --slot=all is not used: one output file must not mix both slots. Specify --slot=a or --slot=b.")
+                    viewModel.log(getString(R.string.notice_fetch_single))
                     return null
                 }
                 val partition = tokens[1]
@@ -1752,8 +1751,7 @@ class MainActivity : AppCompatActivity() {
 
             "flash:raw", "stage", "get_staged", "help" -> {
                 viewModel.log(
-                    "⚠️ fastboot $op is a desktop host workflow and is not emulated by NekoFlash terminal. " +
-                        "Use supported flash/boot/fetch commands or explicit raw only for a real wire command."
+                    getString(R.string.notice_desktop_action, op)
                 )
                 null
             }
@@ -1766,7 +1764,7 @@ class MainActivity : AppCompatActivity() {
             "oem" -> TerminalAction.RawFastboot(clean)
 
             "update", "flashall" -> {
-                viewModel.log("⚠️ fastboot $op requires desktop-fastboot batch logic and is not emulated here. Use separate flash commands or ADB Sideload.")
+                viewModel.log(getString(R.string.notice_desktop_batch, op))
                 null
             }
 
@@ -1778,7 +1776,7 @@ class MainActivity : AppCompatActivity() {
         val clean = cmd.trim()
         if (clean.isBlank()) return null
         if (!TerminalInput.balanced(clean)) {
-            viewModel.log("❌ Unclosed quote or trailing escape")
+            viewModel.log(getString(R.string.notice_quoting))
             return null
         }
         val tokens = tokenizeCommandLine(clean)
@@ -1786,7 +1784,7 @@ class MainActivity : AppCompatActivity() {
         val op = tokens[0].lowercase(Locale.US)
 
         if (op.startsWith("-")) {
-            viewModel.log("❌ Unsupported ADB option $op. Select the device in the connection panel.")
+            viewModel.log(getString(R.string.notice_adb_option, op))
             return null
         }
         if (warnIfBatchOrShellSyntax(op, clean, isAdbTab = true)) return null
@@ -1874,7 +1872,7 @@ class MainActivity : AppCompatActivity() {
                     val packageFile = resolveTerminalFile(packageToken) ?: return null
                     val lowerName = packageFile.name.lowercase(Locale.US)
                     if (!(lowerName.endsWith(".apk") || lowerName.endsWith(".apks") || lowerName.endsWith(".xapk"))) {
-                        viewModel.log("⚠️ File does not look like APK/APKS/XAPK: ${packageFile.name}")
+                        viewModel.log(getString(R.string.notice_package_type, packageFile.name))
                     }
                     val options = tokens.drop(1).dropLast(1)
                     TerminalAction.AdbInstall(packageFile, options)
@@ -1884,12 +1882,12 @@ class MainActivity : AppCompatActivity() {
             "install-multiple" -> parseAdbInstallMultiple(tokens)
 
             "sync" -> {
-                viewModel.log("ℹ️ adb sync is not implemented. Use adb push or adb pull to transfer files and folders.")
+                viewModel.log(getString(R.string.notice_sync_hint))
                 null
             }
 
             "sideload" -> {
-                viewModel.log("ℹ️ For sideload, use the ADB Sideload button: it sends the ZIP via sideload-host with progress.")
+                viewModel.log(getString(R.string.notice_sideload_hint))
                 null
             }
 
@@ -1932,14 +1930,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (files.size < 2) {
-            viewModel.log("❌ install-multiple requires at least 2 APKs: base.apk and one or more split/config APKs")
-            viewModel.log("💡 Example: adb install-multiple -r base.apk split_config.arm64_v8a.apk split_config.xxhdpi.apk")
+            viewModel.log(getString(R.string.notice_splits_missing))
+            viewModel.log(getString(R.string.notice_splits_example))
             return null
         }
 
         val hasBaseLikeFile = files.any { it.name.equals("base.apk", ignoreCase = true) || it.name.startsWith("base-", ignoreCase = true) }
         if (!hasBaseLikeFile) {
-            viewModel.log("⚠️ base.apk was not found among the files. If the base APK is missing, split APK installation usually fails.")
+            viewModel.log(getString(R.string.notice_base_missing))
         }
 
         return TerminalAction.AdbInstallMultiple(files, options)
@@ -1990,7 +1988,7 @@ class MainActivity : AppCompatActivity() {
     private fun parseFastbootSizeArgument(raw: String): Long? {
         val token = raw.trim().lowercase(Locale.US)
         if (token.isBlank()) {
-            viewModel.log("❌ Size is not specified")
+            viewModel.log(getString(R.string.notice_size_empty))
             return null
         }
         val multiplier = when {
@@ -2003,17 +2001,17 @@ class MainActivity : AppCompatActivity() {
         val value = try {
             if (numberPart.startsWith("0x")) numberPart.removePrefix("0x").toLong(16) else numberPart.toLong()
         } catch (_: NumberFormatException) {
-            viewModel.log("❌ Invalid size: $raw. Use bytes, 512M, 2G or 0x...")
+            viewModel.log(getString(R.string.notice_size_invalid, raw))
             return null
         }
         val bytes = try {
             Math.multiplyExact(value, multiplier)
         } catch (_: ArithmeticException) {
-            viewModel.log("❌ Size is too large: $raw")
+            viewModel.log(getString(R.string.notice_size_overflow, raw))
             return null
         }
         if (bytes <= 0L) {
-            viewModel.log("❌ Size must be greater than zero")
+            viewModel.log(getString(R.string.notice_size_zero))
             return null
         }
         return bytes
@@ -2022,7 +2020,7 @@ class MainActivity : AppCompatActivity() {
     private fun resolveTerminalLocalPath(pathText: String, requireReadable: Boolean = true): File? {
         val rawPath = pathText.trim().trim('"', '\'')
         if (rawPath.isBlank()) {
-            viewModel.log("❌ Local path is not specified")
+            viewModel.log(getString(R.string.notice_path_empty))
             return null
         }
 
@@ -2038,8 +2036,8 @@ class MainActivity : AppCompatActivity() {
         return if (!requireReadable || (file.exists() && file.canRead())) {
             file
         } else {
-            viewModel.log("❌ Local path was not found or is unavailable: ${file.absolutePath}")
-            viewModel.log("💡 For a relative path, put the file/folder in /sdcard/Download/$folderName or import a file with the Import button.")
+            viewModel.log(getString(R.string.notice_path_missing, file.absolutePath))
+            viewModel.log(getString(R.string.notice_relative_path, folderName))
             null
         }
     }
@@ -2049,7 +2047,7 @@ class MainActivity : AppCompatActivity() {
         return if (file.isFile) {
             file
         } else {
-            viewModel.log("❌ Expected a file, but a directory was specified: ${file.absolutePath}")
+            viewModel.log(getString(R.string.notice_file_expected, file.absolutePath))
             null
         }
     }
@@ -2071,7 +2069,7 @@ class MainActivity : AppCompatActivity() {
 
         val parent = candidate.parentFile
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            viewModel.log("❌ Could not create folder for the file: ${parent.absolutePath}")
+            viewModel.log(getString(R.string.notice_folder_failed, parent.absolutePath))
             return null
         }
         return candidate
@@ -2393,12 +2391,12 @@ class MainActivity : AppCompatActivity() {
     private fun registerImportLauncher() {
         importFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != Activity.RESULT_OK) {
-                viewModel.log("File import cancelled")
+                viewModel.log(getString(R.string.notice_import_cancelled))
                 return@registerForActivityResult
             }
             val uri = result.data?.data
             if (uri == null) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: system file picker did not return a URI")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_no_uri))
                 return@registerForActivityResult
             }
             runCatching {
@@ -2423,10 +2421,10 @@ class MainActivity : AppCompatActivity() {
                 val reason = activityResult.data?.getStringExtra(MiLoginActivity.EXTRA_LOGIN_ERROR)?.trim().orEmpty()
                 if (reason.isBlank()) {
                     miAuthExchangeState = MiAuthExchangeState.IDLE
-                    viewModel.log("Mi Account sign-in cancelled by user")
+                    viewModel.log(getString(R.string.notice_mi_cancelled))
                 } else {
                     miAuthExchangeState = MiAuthExchangeState.ERROR
-                    viewModel.log("❌ Mi Account sign-in did not complete: $reason")
+                    viewModel.log(getString(R.string.notice_mi_failed, reason))
                 }
                 buildUnlockPage()
                 return@registerForActivityResult
@@ -2436,11 +2434,11 @@ class MainActivity : AppCompatActivity() {
             val userId = activityResult.data?.getStringExtra(MiLoginActivity.EXTRA_USER_ID)
             if (passToken.isNullOrEmpty() || deviceId.isNullOrEmpty() || userId.isNullOrEmpty()) {
                 miAuthExchangeState = MiAuthExchangeState.ERROR
-                viewModel.log("❌ Mi Account sign-in: authorization data was not received")
+                viewModel.log(getString(R.string.notice_mi_missing))
                 buildUnlockPage()
                 return@registerForActivityResult
             }
-            viewModel.log("🔑 Signed in. Getting unlockApi session...")
+            viewModel.log(getString(R.string.notice_mi_auth))
             miAuthExchangeJob?.cancel()
             miAuthExchangeState = MiAuthExchangeState.LOADING
             // Network unlockApi exchange is asynchronous; show its state immediately.
@@ -2459,8 +2457,8 @@ class MainActivity : AppCompatActivity() {
                 }.onFailure { error ->
                     if (isFinishing || isDestroyed) return@onFailure
                     miAuthExchangeState = MiAuthExchangeState.ERROR
-                    viewModel.log("❌ Token retrieval error: ${error.message ?: error.javaClass.simpleName}")
-                    viewModel.log("💡 If you use a VPN, disable it and try again.")
+                    viewModel.log(getString(R.string.notice_mi_token, error.message ?: error.javaClass.simpleName))
+                    viewModel.log(getString(R.string.notice_mi_vpn))
                     buildUnlockPage()
                 }
             }
@@ -2468,7 +2466,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMiLogin() {
-        viewModel.log("🔑 Opened the official Xiaomi sign-in page for unlockApi")
+        viewModel.log(getString(R.string.notice_mi_start))
         miLoginLauncher.launch(Intent(this, MiLoginActivity::class.java))
     }
 
@@ -2684,14 +2682,14 @@ class MainActivity : AppCompatActivity() {
                 if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                     initWorkspace()
                 } else {
-                    viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: No storage read permission")
+                    viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_no_storage))
                 }
             }
             101 -> {
                 if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                     viewModel.log("Notification permission granted")
                 } else {
-                    viewModel.log("⚠️ Notifications are disabled. ForegroundService will still start, but Android may hide the notification.")
+                    viewModel.log(getString(R.string.notice_notifications_off))
                 }
             }
         }
@@ -2798,7 +2796,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showRebootMenu() {
         if (viewModel.fastbootProtocol?.isConnected != true) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: No Fastboot connection for reboot")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_no_reboot))
             return
         }
         val items = listOf(
@@ -2893,7 +2891,7 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 } else {
                     val detail = exported.warnings.joinToString("; ")
-                    viewModel.log(DiagnosticLogPolicy.Level.WARNING, "⚠️ Diagnostic ZIP has unverified evidence: $detail")
+                    viewModel.log(DiagnosticLogPolicy.Level.WARNING, getString(R.string.notice_zip_warn, detail))
                     Toast.makeText(
                         this@MainActivity,
                         getString(R.string.logs_export_incomplete, exported.fileCount, exported.warnings.size),
@@ -2901,7 +2899,7 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 }
             } catch (error: Exception) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: diagnostic ZIP export failed: ${error.message}")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_zip_failed, error.message ?: error.javaClass.simpleName))
                 Toast.makeText(this@MainActivity, getString(R.string.logs_export_failed, error.message ?: error.javaClass.simpleName), Toast.LENGTH_LONG).show()
             }
         }
@@ -3207,7 +3205,7 @@ class MainActivity : AppCompatActivity() {
         if (!ensureWorkspaceReady()) return
         val logsDir = File(workspacePath, "logs")
         if (!logsDir.exists() && !logsDir.mkdirs()) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not create folder logs: ${logsDir.absolutePath}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_log_create, logsDir.absolutePath))
             return
         }
         val documentId = "primary:Download/$folderName/logs"
@@ -3225,7 +3223,7 @@ class MainActivity : AppCompatActivity() {
             viewModel.log(getString(R.string.logs_folder_opened, "/sdcard/Download/$folderName/logs"))
             startActivity(intent)
         } catch (e: Exception) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not open DocumentsUI for logs: ${e.message ?: e.javaClass.simpleName}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_log_open, e.message ?: e.javaClass.simpleName))
             copyTextToClipboard(getString(R.string.logs_clipboard_folder_label), logsDir.absolutePath, getString(R.string.logs_path_copied))
         }
     }
@@ -3270,7 +3268,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(entry.file.name)
             .setPositiveButton(getString(R.string.delete_upper)) { _, _ ->
                 val deleted = runCatching { entry.file.delete() }.getOrDefault(false)
-                viewModel.log(if (deleted) "Old log deleted: ${entry.file.name}" else "⚠️ Could not delete log: ${entry.file.name}")
+                viewModel.log(if (deleted) "Old log deleted: ${entry.file.name}" else getString(R.string.notice_log_delete, entry.file.name))
             }
             .setNegativeButton(getString(R.string.cancel_upper), null)
             .showPanel(getString(R.string.logs_delete_file), R.drawable.ic_panel_trash)
@@ -3449,7 +3447,7 @@ class MainActivity : AppCompatActivity() {
                             .setSingleChoiceItems(zoneItems, checked) { dialog, which ->
                                 val updated = MiAccountClient.withDataCenterZone(auth, zoneItems[which]).copy(zoneSource = "manual")
                                 miAuth = updated
-                                viewModel.log("🌍 dataCenterZone changed manually: ${updated.dataCenterZone}")
+                                viewModel.log(getString(R.string.notice_mi_zone, updated.dataCenterZone))
                                 dialog.dismiss()
                                 buildUnlockPage()
                             }
@@ -3729,7 +3727,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     } catch (error: Exception) {
                         android.util.Log.w("NekoFlash", "Unable to enumerate or delete workspace files", error)
-                        viewModel.log("⚠️ Workspace folder was partially cleared: ${error.javaClass.simpleName}")
+                        viewModel.log(getString(R.string.notice_part_cleaned, error.javaClass.simpleName))
                     }
                 }
                 if (cleared) {
@@ -4252,7 +4250,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(getString(R.string.continue_upper)) { _, _ ->
                 val partition = input.text?.toString()?.trim().orEmpty()
                 if (!PARTITION_NAME_PATTERN.matches(partition)) {
-                    viewModel.log("❌ Invalid Fastboot partition name: $partition")
+                    viewModel.log(getString(R.string.notice_partition_invalid, partition))
                     return@setPositiveButton
                 }
                 startDirectFlash(partition)
@@ -4310,7 +4308,7 @@ class MainActivity : AppCompatActivity() {
         if (!ensureWorkspaceReady()) return
         val reportsDir = File(workspacePath, "reports")
         if (!reportsDir.exists() && !reportsDir.mkdirs()) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not create folder reports: ${reportsDir.absolutePath}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_report_create, reportsDir.absolutePath))
             return
         }
 
@@ -4332,7 +4330,7 @@ class MainActivity : AppCompatActivity() {
             )
             startActivity(intent)
         } catch (e: Exception) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not open DocumentsUI for reports: ${e.message ?: e.javaClass.simpleName}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_report_open, e.message ?: e.javaClass.simpleName))
             copyTextToClipboard(
                 getString(R.string.reports_clipboard_label),
                 reportsDir.absolutePath,
@@ -4355,7 +4353,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(intent, getString(R.string.share_file_chooser)))
             true
         } catch (e: Exception) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not send file: ${e.message ?: e.javaClass.simpleName}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_file_send, e.message ?: e.javaClass.simpleName))
             false
         }
     }
@@ -4376,7 +4374,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             } catch (e: Exception) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not prepare a sanitized log copy: ${e.message ?: e.javaClass.simpleName}")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_log_sanitize, e.message ?: e.javaClass.simpleName))
                 return@launch
             }
 

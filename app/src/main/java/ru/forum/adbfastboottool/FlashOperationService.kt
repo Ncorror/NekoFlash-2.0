@@ -31,7 +31,7 @@ class FlashOperationService : Service() {
             SystemClock.elapsedRealtime() - lastNotificationAtMs >= 500L) {
             lastNotificationAtMs = SystemClock.elapsedRealtime()
             notifySafely(buildNotification(task.title,
-                progress.detail.ifBlank { getString(R.string.service_default_text) }, progress.percent, ongoing = true))
+                progress.detail.ifBlank { withAppLanguage().getString(R.string.service_default_text) }, progress.percent, ongoing = true))
         }
     }
 
@@ -51,12 +51,12 @@ class FlashOperationService : Service() {
             // contract. Its token is never allowed to start another operation.
             val shown = task ?: activeOperation
             ServiceCompat.startForeground(this, NOTIFICATION_ID,
-                buildNotification(shown?.title ?: getString(R.string.app_name),
-                    shown?.description ?: getString(R.string.rev20_service_preparing), -1, ongoing = true),
+                buildNotification(shown?.title ?: withAppLanguage().getString(R.string.app_name),
+                    shown?.description ?: withAppLanguage().getString(R.string.rev20_service_preparing), -1, ongoing = true),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
             foregroundStarted = true
         } catch (error: Exception) {
-            task?.rejectStartup(getString(R.string.rev20_foreground_failed, error.message ?: error.javaClass.simpleName))
+            task?.rejectStartup(withAppLanguage().getString(R.string.rev20_foreground_failed, error.message ?: error.javaClass.simpleName))
             activeOperation?.cancel("Foreground service promotion failed", serviceDestroyed = true)
             stopSelfResult(startId)
             return START_NOT_STICKY
@@ -94,7 +94,7 @@ class FlashOperationService : Service() {
                 PersistedOperationPhase.INTERRUPTED -> R.string.rev20_operation_interrupted
                 else -> R.string.layout_operation_center_failed
             }
-            notifySafely(buildNotification("${state.title} · ${getString(status)}", state.detail, state.percent, ongoing = false))
+            notifySafely(buildNotification("${state.title} · ${withAppLanguage().getString(status)}", state.detail, state.percent, ongoing = false))
         }
         activeOperation = null
         stopSelfResult(latestStartId)
@@ -126,7 +126,7 @@ class FlashOperationService : Service() {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
-            .addAction(R.drawable.ic_notification, getString(R.string.rev20_notification_open), open)
+            .addAction(R.drawable.ic_notification, withAppLanguage().getString(R.string.rev20_notification_open), open)
             .setOngoing(ongoing)
             .setAutoCancel(!ongoing)
             .setOnlyAlertOnce(true)
@@ -143,8 +143,8 @@ class FlashOperationService : Service() {
     }
 
     private fun createChannelIfNeeded() {
-        val channel = NotificationChannel(CHANNEL_ID, getString(R.string.service_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
-            description = getString(R.string.service_channel_description)
+        val channel = NotificationChannel(CHANNEL_ID, withAppLanguage().getString(R.string.service_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
+            description = withAppLanguage().getString(R.string.service_channel_description)
             setSound(null, null)
             enableVibration(false)
         }
@@ -163,17 +163,17 @@ class FlashOperationService : Service() {
 
         internal fun submit(context: Context, task: ServiceOwnedOperation) {
             if (!registry.register(task)) {
-                task.rejectStartup(context.getString(R.string.rev20_service_busy))
+                task.rejectStartup(context.withAppLanguage().getString(R.string.rev20_service_busy))
                 return
             }
-            val timeout = Runnable { task.rejectStartup(context.getString(R.string.rev20_service_start_timeout)) }
+            val timeout = Runnable { task.rejectStartup(context.withAppLanguage().getString(R.string.rev20_service_start_timeout)) }
             task.job.invokeOnCompletion { mainHandler.removeCallbacks(timeout) }
             mainHandler.postDelayed(timeout, START_ACK_TIMEOUT_MS)
             try {
                 ContextCompat.startForegroundService(context, Intent(context, FlashOperationService::class.java)
                     .putExtra(EXTRA_OPERATION_ID, task.id))
             } catch (error: Exception) {
-                task.rejectStartup(context.getString(R.string.rev20_foreground_failed, error.message ?: error.javaClass.simpleName))
+                task.rejectStartup(context.withAppLanguage().getString(R.string.rev20_foreground_failed, error.message ?: error.javaClass.simpleName))
             }
         }
 

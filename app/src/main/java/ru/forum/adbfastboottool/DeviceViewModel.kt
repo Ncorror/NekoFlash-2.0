@@ -278,7 +278,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     @Volatile private var sideloadGuiAttemptId: String? = null
 
     private fun text(resId: Int, vararg args: Any): String =
-        getApplication<Application>().getString(resId, *args)
+        getApplication<Application>().withAppLanguage().getString(resId, *args)
 
     private fun String?.trimToNull(): String? = this?.trim()?.takeIf { it.isNotBlank() }
 
@@ -645,7 +645,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 File(dir, "usb-session-$sessionId.txt").writeText(snapshot.toText(), Charsets.UTF_8)
                 File(dir, "usb-session-$sessionId.json").writeText(snapshot.toJson(), Charsets.UTF_8)
             }.onFailure { error ->
-                log("⚠️ USB session snapshot was not saved: ${error.message ?: error.javaClass.simpleName}")
+                log(text(R.string.notice_usb_snapshot, error.message ?: error.javaClass.simpleName))
             }
         }
     }
@@ -656,7 +656,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         automatic: Boolean = false
     ) {
         if (transportRestartRequired.get()) {
-            log("⛔ USB transport is locked after unconfirmed cleanup. Fully restart NekoFlash before a new connection.")
+            log(text(R.string.notice_usb_locked))
             _connectionState.postValue(ConnectionState.ERROR)
             return
         }
@@ -840,7 +840,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val qualifiedProduct = proto.qualifyConnection()
                 if (qualifiedProduct == null) {
                     if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
-                    log(DiagnosticLogPolicy.Level.ERROR, "ERROR: Fastboot handshake was not confirmed. Reconnection is allowed.")
+                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
                     return
                 }
                 if (viewModelCleared.get() || generation != connectionGeneration.get()) return
@@ -849,7 +849,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 if (viewModelCleared.get() || generation != connectionGeneration.get()) return
                 if (proto.isSessionBroken) {
                     _connectionState.postValue(ConnectionState.ERROR)
-                    log(DiagnosticLogPolicy.Level.ERROR, "ERROR: USB interface opened, but a valid Fastboot exchange was not confirmed")
+                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_unconfirmed))
                     return
                 }
 
@@ -908,7 +908,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     if (proto.isWireless) {
                         log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_lost))
                     } else {
-                        log("⛔ ADB transport stopped [${code.name}]: $message. Auto-retry is forbidden until manual reconnection.")
+                        log(text(R.string.notice_adb_stopped, code.name, message))
                     }
                 }
             }
@@ -1014,7 +1014,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
             if (!clean) {
                 transportRestartRequired.set(true)
-                log("⛔ Safe USB shutdown was not confirmed within ${TRANSPORT_SHUTDOWN_TIMEOUT_MS} ms. UsbDeviceConnection will not be closed; new connections are blocked until NekoFlash is fully restarted.")
+                log(text(R.string.notice_usb_shutdown, TRANSPORT_SHUTDOWN_TIMEOUT_MS))
                 _connectionState.postValue(ConnectionState.ERROR)
                 return false
             }
@@ -1027,7 +1027,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             )
         ) {
             transportRestartRequired.set(true)
-            log("⛔ Native USBFS still reports an active transfer after waiting. USB close is blocked until the app is restarted.")
+            log(text(R.string.notice_usb_active))
             _connectionState.postValue(ConnectionState.ERROR)
             return false
         }
@@ -1035,7 +1035,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val fastbootClosed = fastbootProtocol?.disconnect() ?: true
         if (!fastbootClosed) {
             transportRestartRequired.set(true)
-            log("⛔ FastbootProtocol refused to close USB before confirmed drain. New connections are blocked until NekoFlash is restarted.")
+            log(text(R.string.notice_fastboot_shutdown))
             _connectionState.postValue(ConnectionState.ERROR)
             return false
         }
@@ -1229,7 +1229,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
                 if (proto.isSessionBroken) {
                     _connectionState.postValue(ConnectionState.ERROR)
-                    failOperation("Fastboot session lost synchronization while refreshing data. Reconnect the device.")
+                    failOperation(text(R.string.notice_fastboot_lost))
                 }
             } else {
                 val message = text(R.string.error_no_fastboot)
@@ -1255,15 +1255,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             _miUnlockRejection.postValue(null)
             val proto = fastbootProtocol
             if (proto?.isConnected != true) {
-                val message = "Device is not in Fastboot mode. Put it into Fastboot and connect it over OTG."
+                val message = text(R.string.notice_mi_connect)
                 log("❌ $message")
                 failOperation(message)
             }
 
-            log("🔍 Reading device data...")
+            log(text(R.string.notice_mi_read))
             val product = proto.getVar("product")?.replace(Regex("\\s"), "")
             if (product.isNullOrEmpty()) {
-                val message = "Could not read device product"
+                val message = text(R.string.notice_mi_product)
                 log("❌ $message")
                 failOperation(message)
             }
@@ -1273,7 +1273,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val serial = proto.currentDiagnostics()?.serialno?.trim()?.takeIf { it.isNotBlank() }
             val deviceToken = proto.readXiaomiUnlockToken()
             if (deviceToken.isNullOrEmpty()) {
-                val message = "Could not read device token"
+                val message = text(R.string.notice_mi_token_missing)
                 log("❌ $message")
                 failOperation(message)
             }
@@ -1302,7 +1302,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
                 log("🌐 Requesting a new nonce for the Xiaomi unlock request...")
                 val encryptDataHex = client.requestUnlock(product, deviceToken)
-                log("✅ Server returned unlock data")
+                log(text(R.string.notice_mi_received))
 
                 val bytes = hexToBytes(encryptDataHex)
                 val file = File(getApplication<Application>().filesDir, "encryptData")
@@ -1344,7 +1344,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 if (e.code == 20045) {
                     log("💡 Code 20045: check dataCenterZone. Current zone: ${auth.dataCenterZone}; choose another zone manually and retry only after checking the account region.")
                 } else {
-                    log("💡 See the exact reason above. Check the official Mi Unlock device status.")
+                    log(text(R.string.notice_mi_detail))
                 }
                 failOperation(message)
             } catch (e: Exception) {
@@ -1354,9 +1354,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     msg.contains("Xiaomi:") ||
                     msg.contains("code ")
                 if (!hasSpecificReason) {
-                    log("💡 Server did not provide a specific reason. Check the network, disable VPN/Private DNS, and repeat the safe step.")
+                    log(text(R.string.notice_mi_unspecified))
                 } else {
-                    log("💡 See the exact reason above. Check the official Mi Unlock device status.")
+                    log(text(R.string.notice_mi_detail))
                 }
                 failOperation(msg)
             }
@@ -2076,7 +2076,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     if (!proto.downloadAndRun(file, command)) fail(text(R.string.rev11_fastboot_download_failed, command))
                 }
                 override fun fetch(partition: String, file: File) {
-                    if (!proto.fetchPartition(partition, file)) fail("Fastboot fetch failed: $partition")
+                    if (!proto.fetchPartition(partition, file)) fail(text(R.string.notice_fetch_failed, partition))
                 }
                 override fun inspect(partition: String) {
                     if (proto.inspectLogicalPartition(partition) == null) fail(text(R.string.rev11_fastboot_logical_info_failed, partition))
@@ -2145,10 +2145,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, "fetch $partition"), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             val targets = proto.resolveSlotPartitionTargets(partition, slot)
-                ?: failOperation("Could not apply Fastboot slot for $partition")
-            if (targets.size > 1) failOperation("Fastboot fetch for multiple slots requires separate output files")
-            val target = targets.firstOrNull() ?: failOperation("Fastboot fetch: no suitable partition for $partition")
-            if (!proto.fetchPartition(target, outputFile)) failOperation("Fastboot fetch failed: $target")
+                ?: failOperation(text(R.string.notice_apply_slot, partition))
+            if (targets.size > 1) failOperation(text(R.string.notice_fetch_separate))
+            val target = targets.firstOrNull() ?: failOperation(text(R.string.notice_fetch_partition, partition))
+            if (!proto.fetchPartition(target, outputFile)) failOperation(text(R.string.notice_fetch_failed, target))
         }
     }
 
@@ -2158,10 +2158,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val targets = proto.resolveSlotPartitionTargets(partition, slot)
-                ?: failOperation("Could not apply Fastboot slot for $partition")
+                ?: failOperation(text(R.string.notice_apply_slot, partition))
             targets.forEach { target ->
                 val wire = "$wirePrefix:$target"
-                if (!proto.sendCommand(wire)) failOperation("Fastboot $wirePrefix failed: $target")
+                if (!proto.sendCommand(wire)) failOperation(text(R.string.notice_fastboot_command, wirePrefix, target))
             }
         }
     }
@@ -2169,7 +2169,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun runAdbService(service: String) {
         startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, service), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
-            if (!proto.runService(service)) failOperation("ADB service failed: $service")
+            if (!proto.runService(service)) failOperation(text(R.string.notice_adb_service, service))
             if (AdbServiceCompletionPolicy.expectsOneWayDisconnect(service)) {
                 confirmSuccess("Reboot command sent. The device will temporarily disconnect and appear in the new mode.")
             }
@@ -2203,7 +2203,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 proto.onInteractiveChanged = { open -> _terminalSession.postValue(if (open) "ADB · shell" else null) }
             }
             try {
-                if (!proto.runShellCommand(command, redirect = redirect)) failOperation("ADB shell failed: $label")
+                if (!proto.runShellCommand(command, redirect = redirect)) failOperation(text(R.string.notice_adb_shell, label))
             } finally {
                 if (interactive) {
                     proto.onPtyPreview = null
@@ -2271,7 +2271,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!proto.pushPaths(localFiles, remotePath) { context.ensureActive() }) failOperation("ADB push failed")
+            if (!proto.pushPaths(localFiles, remotePath) { context.ensureActive() }) failOperation(text(R.string.notice_adb_push))
         }
     }
 
@@ -2329,7 +2329,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             if (!protocol.pushDocuments(sources, location.directory, context::ensureActive)) {
-                failOperation("ADB push failed")
+                failOperation(text(R.string.notice_adb_push))
             }
             val saved = sources.singleOrNull()?.let { AdbDeviceDirectory.child(location.directory, it.name) }
             confirmSuccess(text(R.string.adb_device_files_sent, saved ?: location.directory))
@@ -2351,9 +2351,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         return startOperation(text(title), detail, requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
-            if (expectedProtocol != null && proto !== expectedProtocol) failOperation("ADB connection changed before starting the transfer")
+            if (expectedProtocol != null && proto !== expectedProtocol) failOperation(text(R.string.notice_adb_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!proto.pullFiles(remotePaths, localFile) { context.ensureActive() }) failOperation("ADB pull failed")
+            if (!proto.pullFiles(remotePaths, localFile) { context.ensureActive() }) failOperation(text(R.string.notice_adb_pull))
             if (expectedProtocol != null) confirmSuccess(text(R.string.adb_device_files_received, localFile.name))
         } != null
     }
@@ -2403,7 +2403,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!proto.installPackage(packageFile, options) { context.ensureActive() }) failOperation("APK installation failed")
+            if (!proto.installPackage(packageFile, options) { context.ensureActive() }) failOperation(text(R.string.notice_install_apk))
         }
     }
 
@@ -2412,7 +2412,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, "install-multiple $names"), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
-            if (!proto.installMultipleApks(apkFiles, options)) failOperation("install-multiple failed")
+            if (!proto.installMultipleApks(apkFiles, options)) failOperation(text(R.string.notice_install_many))
         }
     }
 
@@ -2617,7 +2617,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         invalidatePendingQueueSource(partition.trim())
         val item = runCatching { FlashOperationDraftPolicy.createItem(partition, file) }
             .getOrElse { error ->
-                log("❌ Could not add file to the queue: ${error.message ?: error.javaClass.simpleName}")
+                log(text(R.string.notice_add_queue, error.message ?: error.javaClass.simpleName))
                 return
             }
         addFlashQueueItems(listOf(item))
@@ -2627,7 +2627,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         if (items.isEmpty()) return
         val next = runCatching { items.fold(currentFlashOperationDraft(), FlashOperationDraftPolicy::upsert) }
             .getOrElse { error ->
-                log("❌ Could not update queue: ${error.message ?: error.javaClass.simpleName}")
+                log(text(R.string.notice_update_queue, error.message ?: error.javaClass.simpleName))
                 return
             }
         publishFlashOperationDraft(next, persist = true)
@@ -2906,7 +2906,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             .putInt(SIDELOAD_VERIFY_RECOVERY_PID, sourceRecovery?.productId ?: -1)
             .putBoolean(SIDELOAD_VERIFY_RECOVERY_CHANGED, false)
             .commit()
-        if (!saved) log("⚠️ Could not save ADB Sideload attempt marker.")
+        if (!saved) log(text(R.string.notice_save_sideload))
         return attempt
     }
 
@@ -2915,7 +2915,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         if (prefs.getString(SIDELOAD_VERIFY_ATTEMPT_ID, null) != attemptId) return
         @Suppress("UseKtx")
         val saved = prefs.edit().putBoolean(SIDELOAD_VERIFY_TRANSFER_FINISHED, true).commit()
-        if (!saved) log("⚠️ Could not persist Sideload transfer completion.")
+        if (!saved) log(text(R.string.notice_finish_sideload))
     }
 
     private fun readPendingSideloadVerification(): PendingSideloadVerification? {
@@ -3044,7 +3044,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val ageMs = System.currentTimeMillis() - pending.createdAtMs
         if (pending.createdAtMs <= 0L || ageMs < 0L || ageMs > SIDELOAD_VERIFY_TIMEOUT_MS) {
             clearPendingSideloadVerification(pending.attemptId)
-            log("⚠️ ADB Sideload result wait timed out; check the install result on the Recovery screen.")
+            log(text(R.string.notice_timeout_sideload))
             return
         }
 
@@ -3063,7 +3063,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         when (verification.verdict) {
             RecoveryInstallVerifier.Verdict.SUCCESS -> {
                 clearPendingSideloadVerification(pending.attemptId)
-                log("✅ Recovery reports successful installation: ${verification.message}")
+                log(text(R.string.notice_recovery_ok, verification.message))
                 publishSideloadRecoveryVerdict(
                     pending.attemptId,
                     "Recovery confirmed installation: ${verification.message}",
@@ -3076,7 +3076,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     append(verification.message)
                     verification.evidence?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
                 }
-                log("❌ Recovery reports an install error: $detail")
+                log(text(R.string.notice_recovery_error, detail))
                 publishSideloadRecoveryVerdict(
                     pending.attemptId,
                     "Recovery installation failed: $detail",
@@ -3095,7 +3095,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val ageMs = System.currentTimeMillis() - pending.createdAtMs
         if (pending.createdAtMs <= 0L || ageMs < 0L || ageMs > MI_UNLOCK_VERIFY_TIMEOUT_MS) {
             clearPendingUnlockVerification()
-            log("⚠️ Verification wait ${pending.operationLabel} timed out. Start the operation again.")
+            log(text(R.string.notice_verify_timeout, pending.operationLabel))
             return
         }
 
@@ -3239,15 +3239,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     ): ServiceOwnedOperation? {
         synchronized(operationLaunchLock) {
             if (viewModelCleared.get()) {
-                log("⚠️ New operation rejected: USB session is finishing safe shutdown.")
+                log(text(R.string.notice_usb_finishing))
                 return null
             }
             if (transportRestartRequired.get()) {
-                log("⛔ New operation is blocked: USB transport requires a full NekoFlash restart after unconfirmed cleanup.")
+                log(text(R.string.notice_usb_blocked))
                 return null
             }
             if (connectionJob?.isCompleted == false) {
-                log("⚠️ USB connect or disconnect is still in progress. Wait for a stable device status.")
+                log(text(R.string.notice_usb_changing))
                 return null
             }
             if (localTerminalOperation != null) {
@@ -3257,7 +3257,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             // A completed Job can still be delivering its completion callbacks.
             // The reference is cleared only after state/resources have been finalized.
             if (hasUnfinishedUsbOperation()) {
-                log("⚠️ Another USB operation is still active. Wait for it to finish first or perform a safe cancel.")
+                log(text(R.string.notice_usb_busy))
                 return null
             }
             if (!UsbOperationAdmission.allowed(
@@ -3273,9 +3273,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     UsbOperationAdmission.RequiredTransport.FASTBOOT -> text(R.string.error_no_fastboot)
                     UsbOperationAdmission.RequiredTransport.ADB -> text(R.string.error_no_adb)
                     UsbOperationAdmission.RequiredTransport.ANY_USB ->
-                        "No connected ADB/Fastboot device. Connect the target over OTG."
+                        text(R.string.notice_no_transport)
                 }
-                log(DiagnosticLogPolicy.Level.ERROR, "$reason Command was not sent.")
+                log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected, reason.trimEnd('.')))
                 return null
             }
             val gen = operationGeneration.incrementAndGet()
@@ -3311,7 +3311,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     acquireOperationWakeLock()
                     val fastboot = fastbootProtocol
                     if (prepareFastbootSession && fastboot?.isConnected == true && !fastboot.beginOperation()) {
-                        context.failOperation("Fastboot session is not ready for a new operation. Reconnect the device.")
+                        context.failOperation(text(R.string.notice_fastboot_unready))
                     }
                     if (expectedFastbootSerial != null) {
                         if (fastboot?.isConnected != true) context.failOperation(text(R.string.error_no_fastboot))

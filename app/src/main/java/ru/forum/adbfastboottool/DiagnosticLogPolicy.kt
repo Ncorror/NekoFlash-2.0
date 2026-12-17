@@ -59,7 +59,8 @@ object DiagnosticLogPolicy {
 
         // Text markers are checked before icons, so "[INFO] ❌ ..." remains INFO.
         return when {
-            upper.startsWith("[ERROR]") || upper.startsWith("ERROR:") -> Level.ERROR
+            upper.startsWith("[ERROR]") || upper.startsWith("ERROR:") ||
+                upper.startsWith("ОШИБКА:") -> Level.ERROR
             upper.startsWith("[WARNING]") || upper.startsWith("[WARN]") ||
                 upper.startsWith("WARNING:") || upper.startsWith("WARN:") -> Level.WARNING
             upper.startsWith("[SUCCESS]") || upper.startsWith("SUCCESS:") -> Level.SUCCESS

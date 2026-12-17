@@ -29,13 +29,15 @@ DEV signing stays unchanged. Test runs are deferred. The last tested baseline is
 - Wi-Fi keeps the form and service hint through rotation, never the PIN. A manual selection cancels pending automatic pairing. A stale service lookup cannot restore a lost endpoint.
 - Device files shares an in-flight LIST across rotation and restores the selected filename and scroll anchor only in the same folder and session. A new list must still contain the file. No download or upload resumes automatically.
 
+- Moved 106 interface and operation messages to matching RU/EN resources. On API 26–32 session messages and service notifications follow the selected app language. The disconnected ADB case from DEV 961 now uses a localized notice. Preserve terminal payloads verbatim.
+
 ## Development snapshot
 
 ### Terminal follow-up · 17 December 2026
 
 The terminal now defaults to 10 sp when no zoom preference is stored. The output and transcript share the selected size. Existing manual choices and the 9–20 sp range are unchanged. This change follows [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0` and awaits testing.
 
-On Android 16 (API 36, arm64), a phone screenshot confirms that `local su -c id` returned `uid=0(root)` in a KernelSU context. The ADB command was rejected with no device connected. Remote root and interactive sessions remain unverified on hardware. The disconnected ADB notice still appears in English in the Russian UI.
+On Android 16 (API 36, arm64), a phone screenshot confirms that `local su -c id` returned `uid=0(root)` in a KernelSU context. The ADB command was rejected with no device connected. Remote root and interactive sessions remain unverified on hardware. That build still showed the disconnected ADB notice in English in the Russian UI.
 
 The existing Stop button becomes Exit during a live session. It interrupts the session without appending text to a partial line. Clear screen keeps command history and log files. Expand the ZIP preview before saving to see the current file count, total size and up to 20 entry names. The archive is created later and includes all eligible records, including the latest diagnostic flush.
 

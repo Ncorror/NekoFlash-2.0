@@ -28,7 +28,7 @@ class DeviceConnectionService : Service() {
         session = DeviceSessionStore.get(application)
         val notifications = getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(NotificationChannel(
-            CHANNEL_ID, getString(R.string.connection_session_title), NotificationManager.IMPORTANCE_LOW
+            CHANNEL_ID, withAppLanguage().getString(R.string.connection_session_title), NotificationManager.IMPORTANCE_LOW
         ))
         val open = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -36,8 +36,8 @@ class DeviceConnectionService : Service() {
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.connection_session_title))
-            .setContentText(getString(R.string.connection_session_notification))
+            .setContentTitle(withAppLanguage().getString(R.string.connection_session_title))
+            .setContentText(withAppLanguage().getString(R.string.connection_session_notification))
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)
@@ -47,7 +47,7 @@ class DeviceConnectionService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
         } catch (_: RuntimeException) {
-            session.log(getString(R.string.connection_session_failed))
+            session.log(withAppLanguage().getString(R.string.connection_session_failed))
             stopSelfResult(id)
             return START_NOT_STICKY
         }
@@ -80,7 +80,7 @@ class DeviceConnectionService : Service() {
             try {
                 ContextCompat.startForegroundService(context, Intent(context, DeviceConnectionService::class.java))
             } catch (_: RuntimeException) {
-                session.log(context.getString(R.string.connection_session_failed))
+                session.log(context.withAppLanguage().getString(R.string.connection_session_failed))
             }
         }
     }

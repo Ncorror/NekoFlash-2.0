@@ -348,14 +348,19 @@ class TerminalAndImportAndroidTest {
                 active.value = false
                 command(it, "adb shell id")
             }
-            waitUntil { vm().terminalSnapshot().any { it.startsWith("ERROR:") } }
+            val strings = context.withAppLanguage()
+            val offline = strings.getString(R.string.notice_adb_offline)
+            waitUntil { offline in vm().terminalSnapshot() }
+            assertEquals(CompactLogRenderPolicy.Tone.ERROR, CompactLogRenderPolicy.format(offline).tone)
+            val rejected = strings.getString(R.string.notice_command_rejected,
+                strings.getString(R.string.error_no_adb).trimEnd('.'))
             // REV52 rejects an ADB shell with no USB *before* creating a
             // service operation, PREPARING checkpoint, or completion card.
             // The old fixture waited for a service completion which cannot
             // happen by design. Keep the UI regression and verify rejection.
             scenario.onActivity { vm().withTerminalCommand { vm().runAdbShell("id") } }
             waitUntil("REV52 no-USB Shell admission") {
-                vm().terminalSnapshot().any { it.contains("Command was not sent.") }
+                rejected in vm().terminalSnapshot()
             }
             scenario.onActivity {
                 assertTrue("Rejected command collapsed terminal", expanded(it))
@@ -364,7 +369,7 @@ class TerminalAndImportAndroidTest {
                 assertFalse("No-USB rejection created an operation result", vm().operationProgress.value?.finished == true)
                 assertFalse("No-USB rejection persisted PREPARING", File(context.filesDir, "execution-state/last-operation.properties").exists())
                 assertTrue(vm().terminalSnapshot().any { line -> line == "> adb shell id" })
-                assertTrue(vm().terminalSnapshot().any { line -> line.contains("Command was not sent.") })
+                assertTrue(rejected in vm().terminalSnapshot())
                 vm().log("Routine connection inventory fixture")
                 DeviceViewModel::class.java.getDeclaredMethod("notifyLogStorageFailure", Exception::class.java)
                     .apply { isAccessible = true }.invoke(vm(), java.io.IOException("fixture full disk"))
