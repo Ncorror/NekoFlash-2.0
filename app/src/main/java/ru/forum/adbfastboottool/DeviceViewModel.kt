@@ -1562,9 +1562,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             (verb == "oem" && subcommand !in setOf("device-info", "getvar"))
         if (lockOrWipe) {
             val summary = when {
-                wipe -> "The ROM script requested -w. This performs a factory reset and deletes user data."
-                verb == "erase" -> "The ROM script requested erase ${command.getOrNull(1) ?: "<missing partition>"}."
-                else -> "The ROM script requested ${command.joinToString(" ")}. This changes the bootloader lock state and may permanently prevent booting an unsigned/custom ROM."
+                wipe -> text(R.string.rom_script_wipe)
+                verb == "erase" -> text(
+                    R.string.rom_script_erase, command.getOrNull(1) ?: text(R.string.rom_script_no_partition)
+                )
+                else -> text(R.string.rom_script_bootloader, command.joinToString(" "))
             }
             val approved = runCatching {
                 runBlocking {
@@ -1802,20 +1804,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             localScriptServiceOwned = true
             val started = startOperation(
-                title = "Local ROM script",
-                text = "Executing $raw through the app-owned Fastboot transport",
+                title = text(R.string.rom_script_title),
+                text = text(R.string.rom_script_running, raw),
                 heavy = true,
                 prepareFastbootSession = false,
                 requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT,
             ) {
-                val proto = fastbootProtocol ?: failOperation("Fastboot session disconnected")
+                val proto = fastbootProtocol ?: failOperation(text(R.string.rom_script_disconnected))
                 val scriptContext = kotlinx.coroutines.currentCoroutineContext()
                 val scriptGeneration = connectionGeneration.get()
                 val firstFastbootFailure = AtomicReference<String?>(null)
                 val checkScriptSession = {
                     scriptContext.ensureActive()
                     check(proto === fastbootProtocol && scriptGeneration == connectionGeneration.get() && proto.isConnected) {
-                        "Fastboot session changed during ROM script"
+                        text(R.string.rom_script_session_changed)
                     }
                 }
                 localScriptExecutionActive = true
@@ -1867,14 +1869,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     if (output.exitCode != 0) {
                         logLocalTerminal("✕ ${text(R.string.local_terminal_failed, elapsed(), text(R.string.local_terminal_exit_code, output.exitCode))}")
-                        failOperation("Local ROM script exited with status ${output.exitCode}")
+                        failOperation(text(R.string.rom_script_failed, output.exitCode))
                     }
                     scriptContext.ensureActive()
                     firstFastbootFailure.get()?.let {
-                        logLocalTerminal("⚠️ A Fastboot command returned an error earlier: $it. Script exit 0 is authoritative; a script may handle expected failures.")
+                        logLocalTerminal(text(R.string.rom_script_earlier_error, it))
                     }
                     logLocalTerminal("✓ ${text(R.string.local_terminal_finished, elapsed())}")
-                    confirmSuccess("Local ROM script completed (exit 0)")
+                    confirmSuccess(text(R.string.rom_script_completed))
                 } catch (cancelled: CancellationException) {
                     logLocalTerminal("! ${text(R.string.local_terminal_cancelled, elapsed())}")
                     throw cancelled
@@ -1886,7 +1888,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 } finally {
                     localScriptExecutionActive = false
                     localScriptFastbootActive = false
-                    localScriptServiceOwned = false
                     _localTerminalCopyProgress.postValue(null)
                 }
             } != null
@@ -2004,17 +2005,18 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     internal fun cancelLocalTerminalCommand() {
-        val serviceOwned = localScriptServiceOwned
         val operation = synchronized(operationLaunchLock) {
+            // Resolve ownership and request cancellation under the same lock.
+            // A later USB operation must never receive a stale terminal stop.
+            if (localScriptServiceOwned) {
+                cancelActiveOperation()
+                return
+            }
             localScriptConfirmationState?.answer?.complete(false)
-            localTerminalOperation
+            val current = localTerminalOperation ?: return
+            if (localScriptFastbootActive) fastbootProtocol?.cancel()
+            current
         }
-        if (serviceOwned) {
-            cancelActiveOperation()
-            return
-        }
-        if (operation == null) return
-        if (localScriptFastbootActive) fastbootProtocol?.cancel()
         if (operation.cancellation.cancel()) operation.job.cancel()
     }
 
@@ -3430,6 +3432,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             persistSessionSummary()
             _operationActive.postValue(false)
             FlashOperationService.complete(task.id)
+            // The execution block may never run if service startup failed.
+            localScriptServiceOwned = false
             activeServiceOperation = null
             operationJob = null
         }
@@ -3464,10 +3468,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         synchronized(operationLaunchLock) {
             localScriptConfirmationState?.answer?.complete(false)
             val task = activeServiceOperation
-            if (task == null || task.job.isCompleted) {
-                log(text(R.string.operation_cancelled))
-                return
-            }
+            if (task == null || task.job.isCompleted) return
             task.cancel("Operation cancellation requested")
             if (!task.job.isCompleted) {
                 postOperationProgress(operationProgressSnapshot?.copy(

@@ -61,7 +61,7 @@
             android:layout_marginTop="21dp"
             android:background="@drawable/bg_sideload_file"
             android:gravity="center_vertical"
-            android:minHeight="47dp"
+            android:minHeight="48dp"
             android:orientation="horizontal"
             android:paddingStart="12dp"
             android:paddingTop="8dp"
@@ -81,21 +81,15 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnClearSideloadSelection"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                style="@style/Widget.NekoFlash.QueueArrow"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="8dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minHeight="48dp"
-                android:text="@string/layout_sideload_clear_selection"
-                android:textAllCaps="false"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
+                android:contentDescription="@string/layout_sideload_clear_selection"
+                android:tooltipText="@string/layout_sideload_clear_selection"
                 android:visibility="gone"
-                app:backgroundTint="@android:color/transparent"
-                app:strokeColor="@color/stroke"
-                app:strokeWidth="1dp"
-                app:cornerRadius="9dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" />
+                app:icon="@drawable/ic_close"
+                app:iconTint="@color/text_secondary" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
@@ -123,6 +117,16 @@
             app:iconPadding="8dp"
             app:icon="@drawable/ic_device_folder"
             app:iconTint="@color/accent" />
+
+        <TextView
+            android:id="@+id/tvSideloadReadiness"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:accessibilityLiveRegion="polite"
+            android:textColor="@color/text_secondary"
+            android:textSize="14sp"
+            android:visibility="gone" />
 
         <!-- File selection is non-destructive; only this separate button can initiate ADB Sideload. -->
         <com.google.android.material.button.MaterialButton

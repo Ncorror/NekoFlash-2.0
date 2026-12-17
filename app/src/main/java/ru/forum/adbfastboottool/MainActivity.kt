@@ -502,6 +502,7 @@ class MainActivity : AppCompatActivity() {
             }
             updateDeviceOverview()
             updateSideloadSelectionUi()
+            if (selectedWindow == "unlock") buildUnlockPage()
             renderOperationProgressUi(rawProgress)
         }
 
@@ -544,6 +545,7 @@ class MainActivity : AppCompatActivity() {
         registerMassBatchImageLauncher()
         registerAdbPushDocumentLauncher()
         homeDetailsExpanded = savedInstanceState?.getBoolean(STATE_HOME_DETAILS_EXPANDED) == true
+        unlockOptionsExpanded = savedInstanceState?.getBoolean(STATE_UNLOCK_OPTIONS) == true
         setupButtons()
         setupFastbootWorkflowUi()
         initializeOperationCenterDialog()
@@ -642,6 +644,7 @@ class MainActivity : AppCompatActivity() {
             source.sizeHint?.let { outState.putLong(STATE_SIDELOAD_SIZE, it) }
         }
         outState.putBoolean(STATE_HOME_DETAILS_EXPANDED, homeDetailsExpanded)
+        outState.putBoolean(STATE_UNLOCK_OPTIONS, unlockOptionsExpanded)
         outState.putString(STATE_SELECTED_WINDOW, selectedWindow)
         outState.putString(STATE_OPERATION_SESSION_ID, operationSessionId)
         outState.putBoolean(STATE_HIDE_STORED_OPERATION_PROGRESS, operationStoredProgressHidden)
@@ -1946,23 +1949,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun String.toColorInt(): Int = when (uppercase(Locale.ROOT)) {
-        "#F3F6FA", "#D7DEE8" -> getColor(R.color.text_primary)
-        "#E9782B" -> getColor(R.color.accent)
-        "#AEB8C5", "#AAB6C5" -> getColor(R.color.text_secondary)
-        "#F2B766" -> getColor(R.color.log_warning)
-        "#121A24" -> getColor(R.color.bg_card)
-        "#69C779" -> getColor(R.color.log_success)
-        "#324052" -> getColor(R.color.stroke)
-        "#080D13" -> getColor(R.color.on_accent)
-        "#E06C75" -> getColor(R.color.log_error)
-        "#182330" -> getColor(R.color.bg_elevated)
-        "#758397" -> getColor(R.color.log_system)
-        "#E98B49" -> getColor(R.color.accent_soft)
-        "#6FB7D8" -> getColor(R.color.log_transport)
-        else -> android.graphics.Color.parseColor(this)
-    }
-
     /**
      * Распознаёт строки, скопированные целиком из .bat/.sh flash-скрипта, а не
      * реальные fastboot/adb-команды. Такие строки нельзя слать на устройство
@@ -2232,6 +2218,15 @@ class MainActivity : AppCompatActivity() {
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB &&
             viewModel.adbPeerMode.value == AdbProtocol.PeerMode.SIDELOAD
         findViewById<Button>(R.id.btnStartAdbSideload).isEnabled = canStart
+        findViewById<TextView>(R.id.tvSideloadReadiness).apply {
+            isVisible = source != null
+            setTextColor(getColor(if (canStart) R.color.log_success else R.color.text_secondary))
+            if (source != null) setText(when {
+                canStart -> R.string.sideload_ready
+                viewModel.operationActive.value == true -> R.string.operation_wait_until_finished
+                else -> R.string.sideload_waiting_for_recovery
+            })
+        }
     }
 
     private fun startSelectedSideloadWithConfirmation() {
@@ -2657,10 +2652,8 @@ class MainActivity : AppCompatActivity() {
         }
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
 
-    private fun formatFileSize(bytes: Long): String {
-        val mb = bytes.toDouble() / 1024.0 / 1024.0
-        return "%.2f MB".format(Locale.US, mb)
-    }
+    private fun formatFileSize(bytes: Long): String =
+        android.text.format.Formatter.formatShortFileSize(this, bytes)
 
     private fun checkPermissions() {
         // Welcome/first launch must not force the system settings screen.
@@ -3174,7 +3167,7 @@ class MainActivity : AppCompatActivity() {
                     body,
                     getString(R.string.logs_preview_tail_note)
                 )
-                setTextColor("#D7DEE8".toColorInt())
+                setTextColor(getColor(R.color.text_primary))
                 textSize = 11f
                 typeface = android.graphics.Typeface.MONOSPACE
                 setTextIsSelectable(true)
@@ -3335,33 +3328,35 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private var unlockOptionsExpanded = false
+
     private fun buildUnlockPage() {
         val container = findViewById<android.widget.LinearLayout>(R.id.unlockContainer)
         container.removeAllViews()
 
-        fun title(text: String, color: String = "#E9782B") = android.widget.TextView(this).apply {
-            this.text = text
-            setTextColor(color.toColorInt())
-            textSize = 15f
+        val ui = ConnectionUi(this)
+        fun title(label: Int, icon: Int, color: Int = R.color.accent) = TextView(this).apply {
+            setText(label)
+            setTextColor(getColor(if (label == R.string.mi_unlock_page_title) R.color.text_primary else color))
+            textSize = if (label == R.string.mi_unlock_page_title) 20f else 15f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(dp(6), dp(16), dp(6), dp(8))
-            letterSpacing = 0f
+            setPaddingRelative(dp(4), dp(14), dp(4), dp(8))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            compoundDrawableTintList = ColorStateList.valueOf(getColor(color))
+            compoundDrawablePadding = dp(8)
+            androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
         }
-        fun card(): android.widget.LinearLayout = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor("#121A24".toColorInt())
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), "#324052".toColorInt())
-            }
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+        fun card() = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_connection_dialog)
+            setPaddingRelative(dp(14), dp(12), dp(14), dp(12))
         }
-        fun body(text: String, color: String = "#AEB8C5") = android.widget.TextView(this).apply {
-            this.text = text
-            setTextColor(color.toColorInt())
+        fun body(value: String, color: Int = R.color.text_secondary) = TextView(this).apply {
+            text = value
+            setTextColor(getColor(color))
             textSize = 14f
             setLineSpacing(dp(2).toFloat(), 1f)
-            setPadding(dp(2), dp(2), dp(2), dp(6))
+            setPaddingRelative(dp(2), dp(2), dp(2), dp(6))
         }
 
         val fastbootReady = isFastbootConnected()
@@ -3370,16 +3365,23 @@ class MainActivity : AppCompatActivity() {
         val lockStateVerified = fastbootReady && (lockState == "yes" || lockState == "no")
         val operationActive = viewModel.operationActive.value == true
 
-        container.addView(title(getString(R.string.mi_unlock_page_title), "#E9782B"))
+        container.addView(title(R.string.mi_unlock_page_title, R.drawable.ic_nav_unlock, R.color.accent))
 
+        val auth = miAuth
         container.addView(card().apply {
-            addView(body(getString(R.string.mi_unlock_page_subtitle), "#F3F6FA"))
-            addView(body(getString(R.string.mi_unlock_data_warning), "#F2B766"))
+            if (auth == null) addView(body(getString(R.string.mi_unlock_page_subtitle), R.color.text_primary))
+            addView(body(getString(R.string.mi_unlock_data_warning), R.color.log_warning).apply {
+                setBackgroundResource(R.drawable.bg_panel_inset)
+                setPaddingRelative(dp(12), dp(10), dp(12), dp(10))
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_panel_warning, 0, 0, 0)
+                compoundDrawableTintList = textColors
+                compoundDrawablePadding = dp(10)
+            })
         })
 
-        container.addView(title(getString(R.string.mi_unlock_account_section)))
-        val auth = miAuth
+        container.addView(title(R.string.mi_unlock_account_section, R.drawable.ic_panel_shield))
         if (auth == null) {
+            unlockOptionsExpanded = false
             container.addView(card().apply {
                 val exchanging = miAuthExchangeState == MiAuthExchangeState.LOADING
                 val statusMessage = when (miAuthExchangeState) {
@@ -3387,112 +3389,69 @@ class MainActivity : AppCompatActivity() {
                     MiAuthExchangeState.ERROR -> R.string.mi_unlock_exchange_failed
                     MiAuthExchangeState.IDLE, MiAuthExchangeState.SUCCESS -> R.string.mi_unlock_sign_in_hint
                 }
-                addView(body(getString(statusMessage), if (exchanging) "#F2B766" else "#F3F6FA"))
+                addView(body(getString(statusMessage), if (exchanging) R.color.log_warning else R.color.text_primary))
                 if (exchanging) {
                     addView(ProgressBar(this@MainActivity).apply {
                         isIndeterminate = true
                         contentDescription = getString(R.string.mi_unlock_exchange_loading)
                     })
                 } else {
-                    addView(MaterialButton(this@MainActivity).apply {
-                        minHeight = dp(48)
-                        cornerRadius = dp(12)
-                        setPadding(dp(16), dp(8), dp(16), dp(8))
-                        text = getString(R.string.mi_unlock_sign_in_button)
-                        setIconResource(R.drawable.ic_nav_unlock)
-                        iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
-                        iconTint = ColorStateList.valueOf(getColor(R.color.on_accent))
-                        isAllCaps = false
-                        letterSpacing = 0f
-                        stateListAnimator = null
-                        elevation = 0f
-                        setTextColor(getColorStateList(R.color.nf_primary_action_text))
-                        backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_primary_action_background)
-                        setOnClickListener { startMiLogin() }
+                    addView(ui.action(R.string.mi_unlock_sign_in_button, true, R.drawable.ic_nav_unlock) {
+                        startMiLogin()
                     })
                 }
             })
-            container.addView(title(getString(R.string.mi_unlock_bootloader_section)))
+            container.addView(title(R.string.mi_unlock_bootloader_section, R.drawable.ic_panel_layers))
             container.addView(card().apply {
                 addView(body(
                     if (fastbootReady) unlockStatusSummary()
-                    else getString(R.string.mi_unlock_status_unverified),
-                    "#AEB8C5"
+                    else getString(R.string.mi_unlock_fastboot_requirement),
+                    R.color.text_secondary
                 ))
-                addView(body(getString(R.string.mi_unlock_data_warning_short), "#F2B766"))
             })
         } else {
             container.addView(card().apply {
-                addView(body(getString(R.string.mi_unlock_signed_in, auth.userId), "#69C779"))
+                addView(body(getString(R.string.mi_unlock_signed_in, auth.userId), R.color.log_success))
                 val advanced = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     visibility = View.GONE
                 }
-                advanced.addView(body(getString(R.string.mi_unlock_region_zone, auth.region, auth.dataCenterZone, auth.zoneSource), "#AEB8C5"))
-                advanced.addView(MaterialButton(this@MainActivity).apply {
-                    minHeight = dp(48)
-                    cornerRadius = dp(12)
-                    setPadding(dp(16), dp(8), dp(16), dp(8))
-                    text = getString(R.string.mi_unlock_change_zone_button)
-                    isAllCaps = false
-                    letterSpacing = 0f
-                    stateListAnimator = null
-                    elevation = 0f
-                    setTextColor("#F3F6FA".toColorInt())
-                    backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_action_tile_background)
-                    setOnClickListener {
-                        val zoneItems = MiAccountClient.dataCenterZones().toTypedArray()
-                        val checked = zoneItems.indexOf(auth.dataCenterZone).coerceAtLeast(0)
-                        ConnectionUi(this@MainActivity).dialog()
-                            .setSingleChoiceItems(zoneItems, checked) { dialog, which ->
-                                val updated = MiAccountClient.withDataCenterZone(auth, zoneItems[which]).copy(zoneSource = "manual")
-                                miAuth = updated
-                                viewModel.log(getString(R.string.notice_mi_zone, updated.dataCenterZone))
-                                dialog.dismiss()
-                                buildUnlockPage()
-                            }
-                            .showPanel(getString(R.string.mi_unlock_zone_title), R.drawable.ic_panel_language)
-                    }
+                advanced.addView(body(getString(R.string.mi_unlock_region_zone, auth.region, auth.dataCenterZone, auth.zoneSource), R.color.text_secondary))
+                advanced.addView(ui.action(R.string.mi_unlock_change_zone_button, icon = R.drawable.ic_panel_language) {
+                    val zoneItems = MiAccountClient.dataCenterZones().toTypedArray()
+                    val checked = zoneItems.indexOf(auth.dataCenterZone).coerceAtLeast(0)
+                    ConnectionUi(this@MainActivity).dialog()
+                        .setSingleChoiceItems(zoneItems, checked) { dialog, which ->
+                            val updated = MiAccountClient.withDataCenterZone(auth, zoneItems[which]).copy(zoneSource = "manual")
+                            miAuth = updated
+                            viewModel.log(getString(R.string.notice_mi_zone, updated.dataCenterZone))
+                            dialog.dismiss()
+                            buildUnlockPage()
+                        }
+                        .showPanel(getString(R.string.mi_unlock_zone_title), R.drawable.ic_panel_language)
                 })
-                addView(MaterialButton(this@MainActivity).apply {
-                    minHeight = dp(48)
-                    cornerRadius = dp(12)
-                    setPadding(dp(16), dp(8), dp(16), dp(8))
-                    text = getString(R.string.mi_unlock_advanced_options)
-                    isAllCaps = false
-                    letterSpacing = 0f
-                    stateListAnimator = null
-                    elevation = 0f
-                    setTextColor("#F3F6FA".toColorInt())
-                    backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_action_tile_background)
-                    setOnClickListener {
-                        advanced.isVisible = !advanced.isVisible
-                    }
-                })
+                val toggle = ui.action(R.string.mi_unlock_advanced_options, icon = R.drawable.ic_expand_more) {}
+                fun showAdvanced(expanded: Boolean) {
+                    unlockOptionsExpanded = expanded
+                    advanced.isVisible = expanded
+                    toggle.setIconResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more)
+                    toggle.setText(if (expanded) R.string.mi_unlock_hide_options else R.string.mi_unlock_advanced_options)
+                }
+                toggle.setOnClickListener { showAdvanced(!advanced.isVisible) }
+                showAdvanced(unlockOptionsExpanded)
+                addView(toggle)
                 addView(advanced)
-                addView(MaterialButton(this@MainActivity).apply {
-                    minHeight = dp(48)
-                    cornerRadius = dp(12)
-                    setPadding(dp(16), dp(8), dp(16), dp(8))
-                    text = getString(R.string.mi_unlock_sign_out_switch)
-                    isAllCaps = false
-                    letterSpacing = 0f
-                    stateListAnimator = null
-                    elevation = 0f
-                    setTextColor("#F3F6FA".toColorInt())
-                    backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_action_tile_background)
-                    setOnClickListener {
-                        ConnectionUi(this@MainActivity).dialog()
-                            .setMessage(getString(R.string.mi_unlock_sign_out_message, auth.userId, auth.region))
-                            .setNegativeButton(getString(R.string.cancel_upper), null)
-                            .setPositiveButton(getString(R.string.mi_unlock_sign_out)) { _, _ ->
-                                miAuth = null
-                                miAuthExchangeState = MiAuthExchangeState.IDLE
-                                android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                                buildUnlockPage()
-                            }
-                            .showPanel(getString(R.string.mi_unlock_sign_out_title), R.drawable.ic_nav_unlock)
-                    }
+                addView(ui.action(R.string.mi_unlock_sign_out_switch) {
+                    ConnectionUi(this@MainActivity).dialog()
+                        .setMessage(getString(R.string.mi_unlock_sign_out_message, auth.userId, auth.region))
+                        .setNegativeButton(getString(R.string.cancel_upper), null)
+                        .setPositiveButton(getString(R.string.mi_unlock_sign_out)) { _, _ ->
+                            miAuth = null
+                            miAuthExchangeState = MiAuthExchangeState.IDLE
+                            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                            buildUnlockPage()
+                        }
+                        .showPanel(getString(R.string.mi_unlock_sign_out_title), R.drawable.ic_nav_unlock)
                 })
             })
 
@@ -3501,49 +3460,44 @@ class MainActivity : AppCompatActivity() {
                 rejection.transportSessionId == viewModel.transportSessionId.value &&
                 rejection.accountId == auth.userId && rejection.zone == auth.dataCenterZone
             ) {
-                container.addView(title(getString(R.string.mi_unlock_server_response), "#F2B766"))
+                container.addView(title(R.string.mi_unlock_server_response, R.drawable.ic_panel_warning, R.color.log_warning))
                 container.addView(card().apply {
-                    addView(body(getString(R.string.mi_unlock_server_result, rejection.product, rejection.code), "#F2B766"))
+                    addView(body(getString(R.string.mi_unlock_server_result, rejection.product, rejection.code), R.color.log_warning))
                     rejection.waitHours?.let {
-                        addView(body(getString(R.string.mi_unlock_server_wait_hours, it), "#F3F6FA"))
+                        addView(body(getString(R.string.mi_unlock_server_wait_hours, it), R.color.text_primary))
                     }
                     rejection.serverText?.let { addView(body(it)) }
-                    addView(body(getString(miUnlockRejectionHint(rejection.code)), "#F3F6FA"))
+                    addView(body(getString(miUnlockRejectionHint(rejection.code)), R.color.text_primary))
                 })
             }
 
-            container.addView(title(getString(R.string.mi_unlock_bootloader_section), if (unlocked) "#69C779" else "#E9782B"))
+            container.addView(title(R.string.mi_unlock_bootloader_section, R.drawable.ic_panel_layers, if (unlocked) R.color.log_success else R.color.accent))
             container.addView(card().apply {
                 if (unlocked) {
-                    addView(body(getString(R.string.mi_unlock_bootloader_unlocked), "#69C779"))
-                    addView(body(unlockStatusSummary(), "#AEB8C5"))
-                    addView(body(getString(R.string.mi_unlock_repeat_not_needed), "#F3F6FA"))
+                    addView(body(getString(R.string.mi_unlock_bootloader_unlocked), R.color.log_success))
+                    addView(body(unlockStatusSummary(), R.color.text_secondary))
+                    addView(body(getString(R.string.mi_unlock_repeat_not_needed), R.color.text_primary))
                 } else {
-                    addView(body(getString(R.string.mi_unlock_fastboot_requirement), "#F3F6FA"))
-                    addView(body(unlockStatusSummary(), if (fastbootReady) "#AEB8C5" else "#F2B766"))
-                    addView(body(getString(R.string.mi_unlock_data_warning_short), "#F2B766"))
-                    addView(MaterialButton(this@MainActivity).apply {
-                        minHeight = dp(48)
-                        cornerRadius = dp(12)
-                        setPadding(dp(16), dp(8), dp(16), dp(8))
-                        val canRunUnlock = fastbootReady && lockStateVerified && !operationActive
-                        text = when {
-                            operationActive -> getString(R.string.mi_unlock_operation_running)
-                            !fastbootReady -> getString(R.string.mi_unlock_connect_fastboot)
-                            !lockStateVerified -> getString(R.string.mi_unlock_status_unverified)
-                            else -> getString(R.string.mi_unlock_action)
-                        }
-                        isAllCaps = false
-                        letterSpacing = 0f
-                        stateListAnimator = null
-                        elevation = 0f
+                    if (fastbootReady) {
+                        addView(body(unlockStatusSummary()))
+                    } else {
+                        addView(body(getString(R.string.mi_unlock_fastboot_requirement), R.color.text_primary))
+                    }
+                    addView(body(getString(R.string.mi_unlock_data_warning_short), R.color.log_warning))
+                    val canRunUnlock = fastbootReady && lockStateVerified && !operationActive
+                    val label = when {
+                        operationActive -> R.string.operation_wait_until_finished
+                        !fastbootReady -> R.string.mi_unlock_connect_fastboot
+                        !lockStateVerified -> R.string.mi_unlock_status_unverified
+                        else -> R.string.mi_unlock_action
+                    }
+                    addView(ui.action(label, true, R.drawable.ic_nav_unlock) {
+                        if (canRunUnlock) runMiUnlockFromUi(auth)
+                    }.apply {
                         isEnabled = canRunUnlock
-                        alpha = 1.0f
-                        backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_primary_action_background)
-                        setTextColor(androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_primary_action_text))
-                        setOnClickListener {
-                            if (canRunUnlock) runMiUnlockFromUi(auth)
-                        }
+                        backgroundTintList = getColorStateList(R.color.nf_primary_action_background)
+                        setTextColor(getColorStateList(R.color.nf_primary_action_text))
+                        iconTint = textColors
                     })
                 }
             })
@@ -3840,12 +3794,16 @@ class MainActivity : AppCompatActivity() {
             val partition = if (selected == namedPartitions.size) {
                 findViewById<EditText>(R.id.edQuickManualPartition).text.toString().trim()
             } else namedPartitions.getOrNull(selected).orEmpty()
-            if (!PARTITION_NAME_PATTERN.matches(partition)) {
+            val valid = PARTITION_NAME_PATTERN.matches(partition)
+            val explicit = valid && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
+            slotSpinner.isVisible = !explicit
+            findViewById<TextView>(R.id.tvQuickSlotLabel).isVisible = !explicit
+            if (!valid) {
                 targetLabel.setText(R.string.flash_rev7_target_unselected)
                 return
             }
-            if (FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) {
-                targetLabel.text = partition
+            if (explicit) {
+                targetLabel.text = getString(R.string.quick_exact_target, partition)
             } else {
                 val slot = slotNames[slotSpinner.selectedItemPosition.coerceIn(slotNames.indices)]
                 targetLabel.text = getString(R.string.flash_rev7_target_display, partition, slot)
@@ -3863,10 +3821,18 @@ class MainActivity : AppCompatActivity() {
             chooseQuickImageSource()
         }
         viewModel.quickFlashSource.observe(this) { state ->
-            findViewById<TextView>(R.id.tvQuickSelectedImage).text = when {
+            val selectedImage = findViewById<TextView>(R.id.tvQuickSelectedImage)
+            selectedImage.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            selectedImage.setTextColor(getColor(
+                if (!state.checking && state.error != null) R.color.log_error else R.color.text_secondary
+            ))
+            selectedImage.text = when {
                 state.checking -> getString(R.string.rev24_source_checking, state.selection?.displayName.orEmpty())
                 state.error != null -> state.error
-                state.selection != null -> getString(R.string.flash_rev7_file_chosen, state.selection.displayName)
+                state.selection != null -> getString(
+                    R.string.flash_rev7_file_chosen,
+                    state.selection.displayName + " · " + formatFileSize(state.selection.expectedSizeBytes)
+                )
                 else -> getString(R.string.flash_rev7_no_image)
             }
             findViewById<View>(R.id.btnQuickExecute).isEnabled = state.ready
@@ -3900,7 +3866,10 @@ class MainActivity : AppCompatActivity() {
                     else -> getString(slotLabel)
                 }
                 val summary = ProfessionalOperationReviewPolicy.displayTarget(partition, displayedSlot) +
-                    "\n" + selection.displayName + " (" + selection.expectedSizeBytes + " bytes)"
+                    "\n" + selection.displayName + "\n" + resources.getQuantityString(
+                        R.plurals.rev11_import_expected_size,
+                        (selection.expectedSizeBytes % 100L).toInt(), selection.expectedSizeBytes
+                    )
                 reviewProfessionalOperation(
                     ProfessionalOperationReviewPolicy.Action.QUICK_FLASH, summary, startQuickFlash
                 )
@@ -4187,7 +4156,7 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(TextView(this).apply {
             text = getString(R.string.quick_flash_slot_dialog_message)
-            setTextColor("#AEB8C5".toColorInt())
+            setTextColor(getColor(R.color.text_secondary))
             textSize = 16f
             setPadding(0, dp(4), 0, dp(16))
         })
@@ -5029,7 +4998,6 @@ class MainActivity : AppCompatActivity() {
             autoShowGuiOperation = false
             openOperationCenter()
         }
-        if (rawProgress != null && selectedWindow == "unlock") buildUnlockPage()
     }
 
     private fun renderOperationSteps(steps: List<DeviceViewModel.OperationStep>) {
@@ -5689,6 +5657,7 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_SIDELOAD_NAME = "sideload_source_name"
         private const val STATE_SIDELOAD_SIZE = "sideload_source_size"
         private const val STATE_HOME_DETAILS_EXPANDED = "home_details_expanded"
+        private const val STATE_UNLOCK_OPTIONS = "unlock_options_expanded"
         private const val STATE_ADB_WIFI_DRAFT = "adb_wifi_draft"
         private const val STATE_ADB_FILES_OPEN = "adb_files_open"
         private const val STATE_ADB_FILES_POSITION = "adb_files_position"

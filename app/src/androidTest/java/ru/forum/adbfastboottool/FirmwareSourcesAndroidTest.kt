@@ -135,6 +135,28 @@ class FirmwareSourcesAndroidTest {
                 AndroidUiCapture.save(scenario, "quick-partition-menu.png", "source-test-output")
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 instrumentation.waitForIdleSync()
+                scenario.onActivity { activity ->
+                    val partition = activity.findViewById<Spinner>(R.id.spinQuickPartition)
+                    partition.setSelection(partition.count - 1) // Manual name
+                }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity { activity ->
+                    val manual = activity.findViewById<android.widget.EditText>(R.id.edQuickManualPartition)
+                    val slot = activity.findViewById<Spinner>(R.id.spinQuickSlot)
+                    val label = activity.findViewById<View>(R.id.tvQuickSlotLabel)
+                    val target = activity.findViewById<TextView>(R.id.tvQuickTarget)
+                    for (literal in listOf("boot_a", "vendor_boot_b", "xbl_ab")) {
+                        manual.setText(literal)
+                        assertEquals(View.GONE, slot.visibility)
+                        assertEquals(View.GONE, label.visibility)
+                        assertEquals(activity.getString(R.string.quick_exact_target, literal), target.text.toString())
+                    }
+                    manual.setText("boot")
+                    assertEquals(View.VISIBLE, slot.visibility)
+                    assertEquals(View.VISIBLE, label.visibility)
+                    assertEquals(3, slot.selectedItemPosition)
+                    assertFalse(vm[0]!!.operationActive.value!!)
+                }
                 assertTrue(image.delete())
                 scenario.onActivity { vm[0]!!.refreshQuickFlashSource() }
                 instrumentation.waitForIdleSync(); waitForCheck()

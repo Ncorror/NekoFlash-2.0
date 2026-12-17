@@ -24,10 +24,9 @@
             android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="8dp" />
         <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
         <com.google.android.material.button.MaterialButton android:id="@+id/btnQueueRemove"
-            style="@style/Widget.NekoFlash.SecondaryAction"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:minHeight="48dp" android:text="@string/flash_rev7_row_remove"
-            android:textColor="@color/log_error" android:textSize="13sp" />
+            style="@style/Widget.NekoFlash.QueueArrow" app:icon="@drawable/ic_panel_trash"
+            app:iconTint="@color/log_error" android:contentDescription="@string/flash_rev7_row_remove"
+            android:layout_width="48dp" android:layout_height="48dp" />
     </LinearLayout>
     <View android:layout_width="match_parent" android:layout_height="1dp"
         android:layout_marginTop="12dp" android:background="@color/stroke" />

@@ -17,8 +17,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class ServiceOwnedOperationTest {
     private fun task(id: String = "one", calls: AtomicInteger = AtomicInteger(),
-        finished: AtomicInteger = AtomicInteger(), execute: () -> Unit = {}): ServiceOwnedOperation =
-        ServiceOwnedOperation(id, "flash", "boot.img", true, {}, { _, _ -> finished.incrementAndGet() }) {
+        finished: AtomicInteger = AtomicInteger(), cancelTransport: () -> Unit = {},
+        execute: () -> Unit = {}): ServiceOwnedOperation =
+        ServiceOwnedOperation(id, "flash", "boot.img", true, cancelTransport, { _, _ -> finished.incrementAndGet() }) {
             calls.incrementAndGet()
             execute()
         }
@@ -81,11 +82,19 @@ class ServiceOwnedOperationTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val finished = AtomicInteger()
-        val operation = task(finished = finished) { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+        val cancellations = AtomicInteger()
+        val operation = task(finished = finished, cancelTransport = { cancellations.incrementAndGet() }) {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
         try {
             operation.acknowledgeForeground()
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             operation.cancel("safe cancel")
+            operation.cancel("repeated tap")
+            operation.cancel("service destroyed", serviceDestroyed = true)
+            assertEquals(1, cancellations.get())
+            assertTrue(operation.serviceLost)
             assertTrue(operation.job.isCancelled)
             assertFalse(operation.job.isCompleted)
             assertFalse(operation.finished.isCompleted)

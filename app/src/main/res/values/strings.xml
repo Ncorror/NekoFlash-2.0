@@ -405,10 +405,10 @@ This cannot be undone.</string>
 
     <!-- Mi Unlock page -->
     <string name="mi_unlock_page_title">Bootloader unlock</string>
-    <string name="mi_unlock_page_subtitle">Xiaomi account authorization and bootloader unlock</string>
-    <string name="mi_unlock_data_warning">⚠ Unlocking erases user data. Back up important files before you continue.</string>
+    <string name="mi_unlock_page_subtitle">Unlock a Xiaomi device using your Mi Account.</string>
+    <string name="mi_unlock_data_warning">Unlocking erases the data on the connected device. Back up important files first.</string>
     <string name="mi_unlock_account_section">Mi Account</string>
-    <string name="mi_unlock_sign_in_hint">Sign in to continue with Xiaomi authorization.</string>
+    <string name="mi_unlock_sign_in_hint">Use the account linked to the connected device.</string>
     <string name="mi_unlock_exchange_loading">Checking Xiaomi authorization…</string>
     <string name="mi_unlock_exchange_failed">Could not complete Xiaomi authorization. Please sign in again.</string>
     <string name="mi_unlock_signed_in">✅ Signed in to Mi Account · ID %1$s</string>
@@ -423,7 +423,7 @@ This cannot be undone.</string>
     <string name="mi_unlock_hint_other">Open the operation log for more details from Xiaomi.</string>
     <string name="mi_unlock_region_zone">Region: %1$s · dataCenterZone: %2$s (%3$s)</string>
     <string name="mi_unlock_zone_title">Xiaomi data center</string>
-    <string name="mi_unlock_sign_out_switch">Sign out of Mi Account?</string>
+    <string name="mi_unlock_sign_out_switch">Sign out of Mi Account</string>
     <string name="mi_unlock_sign_out_title">Sign out</string>
     <string name="mi_unlock_sign_out_message">The saved Xiaomi authorization for ID %1$s (region %2$s) will be removed from NekoFlash.</string>
     <string name="mi_unlock_sign_out">SIGN OUT</string>
@@ -432,11 +432,11 @@ This cannot be undone.</string>
     <string name="mi_unlock_repeat_not_needed">No unlock operation is needed.</string>
     <string name="mi_unlock_fastboot_requirement">Connect the target device in Fastboot mode before starting unlock.</string>
     <string name="mi_unlock_data_warning_short">Unlock will erase user data on the target device.</string>
-    <string name="mi_unlock_operation_running">Unlock operation is already running.</string>
+    <string name="operation_wait_until_finished">Wait for the current operation to finish</string>
     <string name="mi_unlock_connect_fastboot">Connect a device in Fastboot mode first.</string>
-    <string name="mi_unlock_action">UNLOCK BOOTLOADER</string>
+    <string name="mi_unlock_action">Unlock bootloader</string>
     <string name="mi_unlock_session_expired">Mi Account session expired. Sign in again.</string>
-    <string name="mi_unlock_status_summary">product: %1$s • slot: %2$s • unlocked: %3$s • secure: %4$s</string>
+    <string name="mi_unlock_status_summary">Product · %1$s\nSlot · %2$s\nUnlocked · %3$s\nSecure · %4$s</string>
 
     <!-- Logs and reports -->
     <string name="reports_copy_short_summary">Copy short summary</string>
@@ -486,7 +486,7 @@ This cannot be undone.</string>
     <!-- NekoFlash 2.0 / approved Sideload REV3 -->
     <string name="layout_sideload_page_title">Sideload</string>
     <string name="layout_sideload_no_file">ZIP file not selected</string>
-    <string name="layout_sideload_clear_selection">Clear</string>
+    <string name="layout_sideload_clear_selection">Clear ZIP selection</string>
     <string name="layout_sideload_selection_cleared">Sideload ZIP selection cleared; the file was not changed.</string>
     <string name="layout_sideload_selected_file">File: %1$s</string>
     <string name="layout_sideload_selected_details">Selected ZIP: %1$s\nSize: %2$s</string>
@@ -580,7 +580,7 @@ This cannot be undone.</string>
     <string name="flash_rev7_invalid_target">Invalid partition name. Use the exact partition identifier.</string>
     <string name="flash_rev7_no_file_error">Select an image first.</string>
     <string name="mi_unlock_advanced_options">Additional parameters</string>
-    <string name="mi_unlock_status_unverified">Bootloader state is not verified; reconnect in Fastboot and refresh diagnostics</string>
+    <string name="mi_unlock_status_unverified">Check the bootloader status in Fastboot</string>
     <string name="onboarding_storage_grant">Allow file access</string>
     <string name="onboarding_storage_granted">File access granted</string>
     <string name="onboarding_storage_action">Manage file access</string>
@@ -865,4 +865,19 @@ This cannot be undone.</string>
     <string name="notice_desktop_option">⚠️ %1$s needs desktop Fastboot. NekoFlash requires a prepared vbmeta image.</string>
     <string name="notice_desktop_action">⚠️ fastboot %1$s runs on a PC. Use flash, boot or fetch here. Use raw only for an actual wire command.</string>
     <string name="notice_command_rejected">%1$s. Command was not sent.</string>
+    <string name="mi_unlock_hide_options">Hide advanced options</string>
+    <string name="quick_exact_target">Write target · %1$s\nExact partition name. No slot selection needed.</string>
+    <string name="sideload_ready">Recovery is ready to receive the ZIP.</string>
+    <string name="sideload_waiting_for_recovery">Waiting for the other phone to connect in ADB Sideload mode.</string>
+    <string name="rom_script_title">Local ROM script</string>
+    <string name="rom_script_running">Running %1$s via Fastboot in NekoFlash</string>
+    <string name="rom_script_wipe">The script requested -w. This resets the device to factory settings and deletes user data.</string>
+    <string name="rom_script_erase">The script requested erase %1$s. This deletes the contents of the partition.</string>
+    <string name="rom_script_no_partition">&lt;missing partition&gt;</string>
+    <string name="rom_script_bootloader">The script requested %1$s. This can change the bootloader lock state and permanently prevent an unsigned or custom ROM from booting.</string>
+    <string name="rom_script_disconnected">Fastboot session disconnected</string>
+    <string name="rom_script_session_changed">The Fastboot session changed while the script was running.</string>
+    <string name="rom_script_failed">The ROM script exited with code %1$d.</string>
+    <string name="rom_script_earlier_error">⚠️ Fastboot previously reported an error (%1$s). The script returned code 0 and may have handled the error. Check the log.</string>
+    <string name="rom_script_completed">ROM script completed (exit 0)</string>
 </resources>

@@ -26,10 +26,14 @@ DEV signing stays unchanged. Test runs are deferred. The last tested baseline is
 
 ### Stage 1 changes awaiting validation
 
-- Wi-Fi keeps the form and service hint through rotation, never the PIN. A manual selection cancels pending automatic pairing. A stale service lookup cannot restore a lost endpoint.
-- Device files shares an in-flight LIST across rotation and restores the selected filename and scroll anchor only in the same folder and session. A new list must still contain the file. No download or upload resumes automatically.
+- Wi-Fi keeps the form and service hint through rotation, never the PIN. Manual entry supersedes pending automatic pairing. An obsolete discovery callback cannot restore a lost endpoint.
+- The file browser shares an in-flight LIST across rotation. It restores the selection and scroll anchor by name in the same folder and session. Uploads and downloads never restart automatically. Both connection changes are in `c1e40e2`.
+- `d69286c` moved 106 interface and operation messages to RU/EN resources, including the offline ADB notice from DEV 961. On API 26–32 session messages and service notifications follow the app language. Device output stays verbatim.
+- Quick Flash shows the image size and hides the slot picker for exact targets such as `boot_a` and `xbl_ab`. The previous choice returns for ordinary partition names. Queue controls have accessible labels with the target partition.
+- Sideload shows readiness after ZIP selection. Starting still requires explicit confirmation. Unlock uses themed controls and keeps advanced options expanded through progress updates and rotation. Existing account and device checks still apply.
+- Script confirmations explain data loss and bootloader changes in both languages. A repeated service cancellation wakes the transport once. Service loss during cleanup is still recorded. Failed service startup releases terminal script ownership.
 
-- Moved 106 interface and operation messages to matching RU/EN resources. On API 26–32 session messages and service notifications follow the selected app language. The disconnected ADB case from DEV 961 now uses a localized notice. Preserve terminal payloads verbatim.
+**Validation pending.** Static review covers Kotlin syntax, XML and matching translation arguments. Regression cases cover repeated cancellation, exact targets and the Sideload controls. No test run or new APK yet. Next, inspect recovery after process recreation, remaining app-generated terminal diagnostics and long labels on narrow screens.
 
 ## Development snapshot
 

@@ -409,38 +409,38 @@
 
     <!-- Mi Unlock page -->
     <string name="mi_unlock_page_title">Разблокировка загрузчика</string>
-    <string name="mi_unlock_page_subtitle">Авторизация Xiaomi и разблокировка загрузчика</string>
-    <string name="mi_unlock_data_warning">⚠ Разблокировка удалит пользовательские данные. Сохраните важные файлы перед продолжением.</string>
+    <string name="mi_unlock_page_subtitle">Для разблокировки Xiaomi понадобится Mi-аккаунт.</string>
+    <string name="mi_unlock_data_warning">Разблокировка удалит данные на подключённом устройстве. Заранее сохрани важные файлы.</string>
     <string name="mi_unlock_account_section">Mi-аккаунт</string>
-    <string name="mi_unlock_sign_in_hint">Войдите в аккаунт для авторизации Xiaomi.</string>
+    <string name="mi_unlock_sign_in_hint">Войди в аккаунт, привязанный к подключённому устройству.</string>
     <string name="mi_unlock_exchange_loading">Проверяем авторизацию Xiaomi…</string>
     <string name="mi_unlock_exchange_failed">Не удалось завершить авторизацию Xiaomi. Войди ещё раз.</string>
     <string name="mi_unlock_signed_in">✅ Вход в Mi-аккаунт выполнен · ID %1$s</string>
     <string name="mi_unlock_server_response">ПОСЛЕДНИЙ ОТВЕТ XIAOMI</string>
     <string name="mi_unlock_server_result">%1$s · код Xiaomi %2$d</string>
     <string name="mi_unlock_server_wait_hours">Часов ожидания на момент ответа Xiaomi: %1$d</string>
-    <string name="mi_unlock_hint_not_bound">На целевом телефоне откройте «Для разработчиков → Статус Mi Unlock» и проверьте, что устройство привязано к тому же Mi-аккаунту.</string>
-    <string name="mi_unlock_hint_not_authorized">Xiaomi отклонила запрос для этого аккаунта. Проверьте сообщение сервера и доступность разблокировки для аккаунта.</string>
-    <string name="mi_unlock_hint_wait">Дождитесь окончания срока, заданного Xiaomi, и повторите попытку. Повторная привязка аккаунта может начать отсчёт заново.</string>
-    <string name="mi_unlock_hint_region">Проверьте регион аккаунта и устройства, затем проверьте выбранный центр обработки данных Xiaomi в дополнительных настройках.</string>
-    <string name="mi_unlock_hint_community">На HyperOS проверьте разрешение в Xiaomi Community. На целевом телефоне проверьте привязку аккаунта в разделе «Статус Mi Unlock».</string>
+    <string name="mi_unlock_hint_not_bound">На целевом телефоне открой «Для разработчиков → Статус Mi Unlock» и проверь, что устройство привязано к тому же Mi-аккаунту.</string>
+    <string name="mi_unlock_hint_not_authorized">Xiaomi отклонила запрос для этого аккаунта. Проверь сообщение сервера и доступность разблокировки для аккаунта.</string>
+    <string name="mi_unlock_hint_wait">Дождись окончания срока, заданного Xiaomi, и повтори попытку. Повторная привязка аккаунта может начать отсчёт заново.</string>
+    <string name="mi_unlock_hint_region">Проверь регион аккаунта и устройства, затем проверь выбранный центр обработки данных Xiaomi в дополнительных настройках.</string>
+    <string name="mi_unlock_hint_community">На HyperOS проверь разрешение в Xiaomi Community. На целевом телефоне проверь привязку аккаунта в разделе «Статус Mi Unlock».</string>
     <string name="mi_unlock_hint_other">Подробности ответа Xiaomi доступны в журнале операции.</string>
     <string name="mi_unlock_region_zone">Регион: %1$s · dataCenterZone: %2$s (%3$s)</string>
     <string name="mi_unlock_zone_title">Центр обработки данных Xiaomi</string>
-    <string name="mi_unlock_sign_out_switch">Выйти из Mi-аккаунта?</string>
+    <string name="mi_unlock_sign_out_switch">Выйти из Mi-аккаунта</string>
     <string name="mi_unlock_sign_out_title">Выход из аккаунта</string>
     <string name="mi_unlock_sign_out_message">Сохранённая авторизация Xiaomi для ID %1$s (регион %2$s) будет удалена из NekoFlash.</string>
     <string name="mi_unlock_sign_out">ВЫЙТИ</string>
     <string name="mi_unlock_bootloader_section">Загрузчик</string>
     <string name="mi_unlock_bootloader_unlocked">✅ Загрузчик уже разблокирован</string>
     <string name="mi_unlock_repeat_not_needed">Повторная разблокировка не требуется.</string>
-    <string name="mi_unlock_fastboot_requirement">Перед разблокировкой подключите целевое устройство в режиме Fastboot.</string>
+    <string name="mi_unlock_fastboot_requirement">Перед разблокировкой подключи целевое устройство в режиме Fastboot.</string>
     <string name="mi_unlock_data_warning_short">Разблокировка удалит пользовательские данные на целевом устройстве.</string>
-    <string name="mi_unlock_operation_running">Операция разблокировки уже выполняется.</string>
-    <string name="mi_unlock_connect_fastboot">Сначала подключите устройство в режиме Fastboot.</string>
-    <string name="mi_unlock_action">РАЗБЛОКИРОВАТЬ ЗАГРУЗЧИК</string>
-    <string name="mi_unlock_session_expired">Сессия Mi-аккаунта истекла. Войдите снова.</string>
-    <string name="mi_unlock_status_summary">product: %1$s • слот: %2$s • разблокирован: %3$s • secure: %4$s</string>
+    <string name="operation_wait_until_finished">Дождись завершения текущей операции</string>
+    <string name="mi_unlock_connect_fastboot">Сначала подключи устройство в режиме Fastboot.</string>
+    <string name="mi_unlock_action">Разблокировать загрузчик</string>
+    <string name="mi_unlock_session_expired">Сессия Mi-аккаунта истекла. Войди снова.</string>
+    <string name="mi_unlock_status_summary">Устройство · %1$s\nСлот · %2$s\nРазблокирован · %3$s\nSecure · %4$s</string>
 
     <!-- Logs and reports -->
     <string name="reports_copy_short_summary">Копировать краткую сводку</string>
@@ -490,7 +490,7 @@
     <!-- NekoFlash 2.0 / approved Sideload REV3 -->
     <string name="layout_sideload_page_title">Sideload</string>
     <string name="layout_sideload_no_file">ZIP-файл не выбран</string>
-    <string name="layout_sideload_clear_selection">Очистить</string>
+    <string name="layout_sideload_clear_selection">Снять выбор ZIP</string>
     <string name="layout_sideload_selection_cleared">Выбор ZIP для Sideload очищен. Исходный файл не изменён.</string>
     <string name="layout_sideload_selected_file">Файл: %1$s</string>
     <string name="layout_sideload_selected_details">Выбран ZIP: %1$s\nРазмер: %2$s</string>
@@ -533,7 +533,7 @@
     <string name="flash_rev7_choose_image">Выбрать образ</string>
     <string name="flash_rev7_no_image">Образ не выбран</string>
     <string name="flash_rev7_slot_label">Слот</string>
-    <string name="flash_rev7_target_unselected">Цель записи: выберите раздел и образ</string>
+    <string name="flash_rev7_target_unselected">Цель записи: выбери раздел и образ</string>
     <string name="flash_rev7_flash">Прошить</string>
     <string name="flash_rev7_device_control">Управление устройством</string>
     <string name="flash_rev7_reboot">Перезагрузка (вручную)</string>
@@ -581,10 +581,10 @@
     <string name="flash_rev7_row_up">Вверх</string>
     <string name="flash_rev7_row_down">Вниз</string>
     <string name="flash_rev7_row_remove">Удалить</string>
-    <string name="flash_rev7_invalid_target">Неверное имя раздела. Укажите точный идентификатор.</string>
-    <string name="flash_rev7_no_file_error">Сначала выберите образ.</string>
+    <string name="flash_rev7_invalid_target">Неверное имя раздела. Укажи точный идентификатор.</string>
+    <string name="flash_rev7_no_file_error">Сначала выбери образ.</string>
     <string name="mi_unlock_advanced_options">Дополнительные параметры</string>
-    <string name="mi_unlock_status_unverified">Состояние загрузчика не подтверждено; подключите Fastboot и обновите сведения</string>
+    <string name="mi_unlock_status_unverified">Проверь состояние загрузчика в Fastboot</string>
     <string name="onboarding_storage_grant">Разрешить доступ к файлам</string>
     <string name="onboarding_storage_granted">Доступ к файлам открыт</string>
     <string name="onboarding_storage_action">Управление доступом к файлам</string>
@@ -871,4 +871,19 @@
     <string name="notice_desktop_option">⚠️ Для %1$s нужен Fastboot на ПК. NekoFlash требует готовый образ vbmeta.</string>
     <string name="notice_desktop_action">⚠️ fastboot %1$s выполняется на ПК. Здесь доступны flash, boot и fetch. Режим raw предназначен только для команд протокола.</string>
     <string name="notice_command_rejected">%1$s. Команда не отправлена.</string>
+    <string name="mi_unlock_hide_options">Скрыть параметры</string>
+    <string name="quick_exact_target">Цель записи · %1$s\nИмя раздела задано точно. Выбор слота не требуется.</string>
+    <string name="sideload_ready">Recovery готов принять ZIP.</string>
+    <string name="sideload_waiting_for_recovery">Ожидаю подключения второго телефона в режиме ADB Sideload.</string>
+    <string name="rom_script_title">Локальный скрипт прошивки</string>
+    <string name="rom_script_running">Выполняю %1$s через Fastboot в NekoFlash</string>
+    <string name="rom_script_wipe">Скрипт запросил -w. Устройство вернётся к заводским настройкам. Все пользовательские данные будут удалены.</string>
+    <string name="rom_script_erase">Скрипт запросил erase %1$s. Содержимое раздела будет удалено.</string>
+    <string name="rom_script_no_partition">&lt;раздел не указан&gt;</string>
+    <string name="rom_script_bootloader">Скрипт запросил %1$s. Команда может изменить состояние блокировки загрузчика. После этого устройство с неподписанной или сторонней прошивкой может перестать загружаться.</string>
+    <string name="rom_script_disconnected">Соединение Fastboot прервано</string>
+    <string name="rom_script_session_changed">Во время выполнения скрипта изменилась сессия Fastboot.</string>
+    <string name="rom_script_failed">Скрипт прошивки завершился с кодом %1$d.</string>
+    <string name="rom_script_earlier_error">⚠️ Ранее Fastboot сообщил об ошибке (%1$s). Скрипт вернул код 0 и мог обработать ошибку. Проверь журнал.</string>
+    <string name="rom_script_completed">Скрипт прошивки выполнен (код 0)</string>
 </resources>

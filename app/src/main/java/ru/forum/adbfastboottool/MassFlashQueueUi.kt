@@ -118,6 +118,10 @@ internal class MassFlashQueueUi(
             else context.getString(R.string.flash_rev7_queue_count, draft.items.size)
         preview.isVisible = !draft.isEmpty
         empty.isVisible = draft.isEmpty && sources.pending.isEmpty()
+        sourcesText.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        sourcesText.setTextColor(context.getColor(
+            if (sources.error != null) R.color.log_error else R.color.text_secondary
+        ))
         sourcesText.text = listOfNotNull(
             sources.pending.takeIf { it.isNotEmpty() }?.let {
                 context.getString(R.string.rev24_queue_checking, it.joinToString())
@@ -207,6 +211,7 @@ internal class FlashQueueRowsAdapter(
             listOf(up to R.string.flash_rev7_row_up, down to R.string.flash_rev7_row_down,
                 remove to R.string.flash_rev7_row_remove).forEach { (button, label) ->
                 button.contentDescription = context.getString(label) + ": " + row.item.partition
+                button.tooltipText = button.contentDescription
             }
         }
     }
