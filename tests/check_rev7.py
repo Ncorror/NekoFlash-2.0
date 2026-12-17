@@ -87,7 +87,9 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     # Bilingual session messages. Preserve USB admission and issued command payloads.
     '30418df8ece27cf4717c79c9f140b8f3a1866801',
     # Clear script ownership on every completion and localize script confirmations.
-    '8d9235f03c39c352b5663949d89f88d665099874')
+    '8d9235f03c39c352b5663949d89f88d665099874',
+    # One-shot restart notice, shared serial selection and localized diagnostics.
+    '8fbfd7a68a9a682d388d6dd30f737493d16b37d8')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)

@@ -16,7 +16,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
  * Owns the persistent Console Bottom Sheet state.
  *
  * The Material behavior performs all vertical dragging. This controller only
- * coordinates stable states and compact-header presentation, keeping manual
+ * coordinates stable states and header presentation, keeping manual
  * height mutation and gesture handling out of [MainActivity].
  */
 internal class ConsoleDockController(
@@ -29,7 +29,6 @@ internal class ConsoleDockController(
     private val header: View by lazy { activity.findViewById(R.id.consoleHeader) }
     private val body: View by lazy { activity.findViewById(R.id.consoleBody) }
     private val toggle: TextView by lazy { activity.findViewById(R.id.tvConsoleToggle) }
-    private val peek: TextView by lazy { activity.findViewById(R.id.tvConsolePeek) }
     private val logsButton: View by lazy { activity.findViewById(R.id.btnConsoleLogs) }
     private val historyUp: View by lazy { activity.findViewById(R.id.btnHistoryUp) }
     private val historyDown: View by lazy { activity.findViewById(R.id.btnHistoryDown) }
@@ -38,7 +37,6 @@ internal class ConsoleDockController(
     private lateinit var behavior: BottomSheetBehavior<View>
     private var focusCommandWhenExpanded: Boolean = false
     private var imeVisible: Boolean = false
-    private var lastPeekLine: String = ""
     private var bodyHeightUpdateQueued: Boolean = false
     private var bodyHeightUpdatePending: Boolean = false
     private var imeRequestGeneration: Long = 0
@@ -47,7 +45,7 @@ internal class ConsoleDockController(
     var isExpanded: Boolean = false
         private set
 
-    /** Binds the Material Bottom Sheet and compact-header interactions. */
+    /** Binds the Material Bottom Sheet and header interactions. */
     fun initialize() {
         behavior = BottomSheetBehavior.from(panel).apply {
             isFitToContents = false
@@ -104,12 +102,6 @@ internal class ConsoleDockController(
         scheduleVisibleBodyHeightUpdate()
     }
 
-    /** Updates the single-line preview shown while the Console is collapsed. */
-    fun updatePeek(lastLine: String) {
-        lastPeekLine = lastLine.trim()
-        if (!isExpanded) peek.text = compactPeekText()
-    }
-
     /** Opens the unified Console and optionally focuses its embedded command input. */
     fun open(requestCommandFocus: Boolean = false) {
         focusCommandWhenExpanded = requestCommandFocus
@@ -157,7 +149,7 @@ internal class ConsoleDockController(
         open(requestCommandFocus = false)
     }
 
-    /** Returns the Console to its compact persistent header. */
+    /** Hides the Console without clearing its transcript. */
     fun collapse() {
         // Drop focus even when insets report IME already hidden. This also
         // prevents a delayed IME visibility callback from re-opening the sheet.
@@ -206,10 +198,6 @@ internal class ConsoleDockController(
         body.translationY = (1f - easedProgress) * 8f * activity.resources.displayMetrics.density
     }
 
-    private fun compactPeekText(): String = lastPeekLine.ifBlank {
-        activity.getString(R.string.console_peek_hint)
-    }
-
     private fun toggleExpandedState() {
         when (behavior.state) {
             BottomSheetBehavior.STATE_EXPANDED,
@@ -232,11 +220,9 @@ internal class ConsoleDockController(
         logsButton.visibility = if (isExpanded) View.VISIBLE else View.GONE
         historyUp.visibility = if (isExpanded) View.VISIBLE else View.GONE
         historyDown.visibility = if (isExpanded) View.VISIBLE else View.GONE
-        peek.visibility = if (isExpanded) View.GONE else View.VISIBLE
         header.contentDescription = activity.getString(
             if (isExpanded) R.string.console_collapse_action_desc else R.string.console_expand_action_desc,
         )
-        if (!isExpanded) peek.text = compactPeekText()
 
         if (state == BottomSheetBehavior.STATE_EXPANDED) {
             // Catch the RecyclerView up only when the user opens the terminal.

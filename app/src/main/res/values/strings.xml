@@ -375,7 +375,6 @@ This cannot be undone.</string>
     <string name="console_resize_handle_desc">Drag up to open Terminal and logs, or drag down to collapse.</string>
 
     <string name="device_transport_value">%1$s\nSession: %2$s</string>
-    <string name="console_peek_hint">Drag up: terminal and live logs</string>
     <string name="device_bool_yes">yes</string>
     <string name="device_bool_no">no</string>
     <string name="device_bool_unknown">unknown</string>
@@ -880,4 +879,37 @@ This cannot be undone.</string>
     <string name="rom_script_failed">The ROM script exited with code %1$d.</string>
     <string name="rom_script_earlier_error">⚠️ Fastboot previously reported an error (%1$s). The script returned code 0 and may have handled the error. Check the log.</string>
     <string name="rom_script_completed">ROM script completed (exit 0)</string>
+    <string name="notice_sparse_limit">❌ Invalid size for -S (%1$s). Use bytes or K, M, G, for example 256M.</string>
+    <string name="notice_fs_options">❌ Unknown --fs-options value (%1$s). Use projid, casefold or compress, separated by commas.</string>
+    <string name="notice_serial_conflict">❌ Conflicting serial numbers. Use the same device for each %1$s option.</string>
+    <string name="notice_usb_after_welcome">Checking the USB connection after the welcome screen.</string>
+    <string name="notice_usb_access">Requesting access to %1$s · VID=%2$d, PID=%3$d · %4$s · interface %5$d · %6$s</string>
+    <string name="notice_usb_interface">ℹ️ USB · %1$s · class=%2$d, subclass=%3$d, protocol=%4$d, interface=%5$d</string>
+    <string name="notice_usb_startup">USB scan found a %1$s device on interface %2$d.</string>
+    <string name="notice_usb_found">Found %1$s · %2$s</string>
+    <string name="notice_usb_selected">Selected %1$s · %2$s</string>
+    <string name="notice_usb_non_adb">USB device %1$s has no ADB or Fastboot interface · VID=%2$d, PID=%3$d · interfaces=%4$d</string>
+    <string name="notice_notification_granted">Notifications allowed</string>
+    <string name="notice_zip_exported">Diagnostic ZIP saved with SHA-256 checksums · files %1$d</string>
+    <string name="notice_log_deleted">Deleted old log %1$s</string>
+    <string name="notice_log_file">Log file · %1$s</string>
+    <string name="notice_peer_mode">ADB device mode · %1$s</string>
+    <string name="notice_inventory_partial">⚠️ getvar:all returned no partition list. Individual Fastboot diagnostics were saved.</string>
+    <string name="notice_mi_expired">The Mi session expired or was revoked (HTTP 401). Sign in again.</string>
+    <string name="notice_mi_error">❌ Unlock failed. %1$s</string>
+    <string name="notice_mi_check_zone">💡 Xiaomi 20045 · dataCenterZone = %1$s. Check the account region before choosing another data center or trying again.</string>
+    <string name="notice_package">Package · %1$s (%2$d B)</string>
+    <string name="notice_recovery_source">Recovery source · %1$s</string>
+    <string name="notice_recovery_evidence">Recovery log entry · %1$s</string>
+    <string name="notice_interactive_shell">Interactive shell</string>
+    <string name="sideload_reselect">Access to the previous ZIP has expired. Select the file again.</string>
+    <string name="rom_script_usage">❌ Check the command syntax. Use fastboot %1$s</string>
+    <string name="rom_script_invalid_args">❌ Invalid arguments for fastboot %1$s</string>
+    <string name="rom_script_unknown_option">❌ Unsupported Fastboot option %1$s</string>
+    <string name="rom_script_option_device">❌ %1$s cannot switch USB devices in this session. Choose the device in the connection panel.</string>
+    <string name="rom_script_unknown_command">❌ Unsupported Fastboot command in script — %1$s</string>
+    <string name="rom_script_reboot_target">❌ Unsupported reboot target — %1$s</string>
+    <string name="rom_script_cancelled">⚠️ Fastboot operation cancelled or not confirmed</string>
+    <string name="rom_script_var_name">❌ Invalid getvar name — %1$s</string>
+    <string name="rom_script_target_unresolved">❌ Fastboot could not determine the target partitions for %1$s</string>
 </resources>

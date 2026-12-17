@@ -131,12 +131,15 @@ class TerminalAndImportAndroidTest {
             scenario.onActivity {
                 assertEquals("Closed Console must not bind hundreds of rows", hiddenRows,
                     it.findViewById<RecyclerView>(R.id.rvConsoleOutput).adapter!!.itemCount)
-                assertTrue(it.findViewById<TextView>(R.id.tvConsolePeek).text.contains("rev27-hidden-219"))
                 it.findViewById<View>(R.id.btnTerminalOpen).performClick()
             }
-            waitUi(scenario) {
-                expanded(it) && it.findViewById<RecyclerView>(R.id.rvConsoleOutput)
-                    .adapter!!.itemCount == vm().terminalSnapshot().size
+            waitUi(scenario, "newest deferred output is visible on open") { activity ->
+                val output = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                expanded(activity) && output.adapter!!.itemCount == vm().terminalSnapshot().size &&
+                    (0 until output.childCount).any { index ->
+                        val row = output.getChildAt(index) as? TextView
+                        row != null && row.text.contains("rev27-hidden-219") && row.getGlobalVisibleRect(Rect())
+                    }
             }
             scenario.onActivity { it.findViewById<View>(R.id.btnConsoleClose).performClick() }
             waitUi(scenario) {
@@ -499,7 +502,7 @@ class TerminalAndImportAndroidTest {
         }
         scenario.onActivity { activity ->
             assertTrue((field(activity, "consoleDockController") as ConsoleDockController).isExpanded)
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.tvConsolePeek).visibility)
+            visible(activity.findViewById(R.id.terminalTarget))
             assertEquals(activity.getString(R.string.layout_icon_down),
                 activity.findViewById<TextView>(R.id.tvConsoleToggle).text.toString())
             visible(activity.findViewById(R.id.btnTerminalInfo))
@@ -553,6 +556,10 @@ class TerminalAndImportAndroidTest {
             showCommandIme(scenario)
             scenario.onActivity { command(it, "fastboot -S invalid_до_поворота49 getvar product") }
             checkRenderedCommand(scenario, "до_поворота49")
+            scenario.onActivity { activity ->
+                val expected = activity.getString(R.string.notice_sparse_limit, "invalid_до_поворота49")
+                assertTrue(vm().terminalSnapshot().any { it.contains(expected) })
+            }
 
             // Keep IME open while rotating, then send through the normal Send
             // button without touching Open again (which could mask the bug).
@@ -574,7 +581,12 @@ class TerminalAndImportAndroidTest {
             showCommandIme(scenario)
             scenario.onActivity { command(it, "fastboot -S invalid_портрет49 getvar product") }
             checkRenderedCommand(scenario, "портрет49")
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalTools).performClick() }
             scenario.recreate()
+            scenario.onActivity {
+                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.terminalTools).visibility)
+                it.findViewById<View>(R.id.btnTerminalTools).performClick()
+            }
             scenario.onActivity { command(it, "fastboot -S invalid_пересоздание49 getvar product") }
             checkRenderedCommand(scenario, "пересоздание49")
             AndroidUiCapture.save(scenario, "terminal-rotated-command-portrait.png")

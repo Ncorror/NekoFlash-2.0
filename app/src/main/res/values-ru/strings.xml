@@ -379,7 +379,6 @@
     <string name="console_resize_handle_desc">Потяните вверх, чтобы открыть терминал и логи, или вниз, чтобы свернуть.</string>
 
     <string name="device_transport_value">%1$s\nСессия: %2$s</string>
-    <string name="console_peek_hint">Потяните вверх: терминал и логи</string>
     <string name="device_bool_yes">да</string>
     <string name="device_bool_no">нет</string>
     <string name="device_bool_unknown">неизвестно</string>
@@ -886,4 +885,37 @@
     <string name="rom_script_failed">Скрипт прошивки завершился с кодом %1$d.</string>
     <string name="rom_script_earlier_error">⚠️ Ранее Fastboot сообщил об ошибке (%1$s). Скрипт вернул код 0 и мог обработать ошибку. Проверь журнал.</string>
     <string name="rom_script_completed">Скрипт прошивки выполнен (код 0)</string>
+    <string name="notice_sparse_limit">❌ Неверный размер для -S (%1$s). Укажи байты или добавь K, M, G. Например, 256M.</string>
+    <string name="notice_fs_options">❌ Неверное значение --fs-options (%1$s). Допустимы projid, casefold и compress через запятую.</string>
+    <string name="notice_serial_conflict">❌ Указаны разные устройства. Для всех параметров %1$s нужен один серийный номер.</string>
+    <string name="notice_usb_after_welcome">Проверяю USB-подключение после экрана приветствия.</string>
+    <string name="notice_usb_access">Запрашиваю доступ к %1$s · VID=%2$d, PID=%3$d · %4$s · интерфейс %5$d · %6$s</string>
+    <string name="notice_usb_interface">ℹ️ USB · %1$s · класс=%2$d, подкласс=%3$d, протокол=%4$d, интерфейс=%5$d</string>
+    <string name="notice_usb_startup">При запуске найдено устройство %1$s на интерфейсе USB %2$d.</string>
+    <string name="notice_usb_found">Найдено устройство %1$s · %2$s</string>
+    <string name="notice_usb_selected">Выбрано устройство %1$s · %2$s</string>
+    <string name="notice_usb_non_adb">Устройство USB %1$s без интерфейса ADB или Fastboot · VID=%2$d, PID=%3$d · интерфейсов=%4$d</string>
+    <string name="notice_notification_granted">Уведомления разрешены</string>
+    <string name="notice_zip_exported">Архив ZIP с диагностикой и суммами SHA-256 сохранён · файлов %1$d</string>
+    <string name="notice_log_deleted">Удалён старый журнал %1$s</string>
+    <string name="notice_log_file">Файл журнала · %1$s</string>
+    <string name="notice_peer_mode">Режим устройства ADB · %1$s</string>
+    <string name="notice_inventory_partial">⚠️ getvar:all не вернул список разделов. Результаты отдельных запросов Fastboot сохранены.</string>
+    <string name="notice_mi_expired">Сессия Mi-аккаунта истекла или была отозвана (HTTP 401). Войди снова.</string>
+    <string name="notice_mi_error">❌ Ошибка разблокировки. %1$s</string>
+    <string name="notice_mi_check_zone">💡 Код Xiaomi 20045 · dataCenterZone = %1$s. Проверь регион аккаунта перед сменой центра обработки данных или повторной попыткой.</string>
+    <string name="notice_package">Пакет · %1$s (%2$d Б)</string>
+    <string name="notice_recovery_source">Источник данных Recovery · %1$s</string>
+    <string name="notice_recovery_evidence">Запись в журнале Recovery · %1$s</string>
+    <string name="notice_interactive_shell">Интерактивная оболочка</string>
+    <string name="sideload_reselect">Доступ к предыдущему ZIP потерян. Выбери файл заново.</string>
+    <string name="rom_script_usage">❌ Проверь синтаксис команды. Формат — fastboot %1$s</string>
+    <string name="rom_script_invalid_args">❌ Неверные аргументы команды fastboot %1$s</string>
+    <string name="rom_script_unknown_option">❌ Fastboot не поддерживает параметр %1$s в скрипте</string>
+    <string name="rom_script_option_device">❌ Параметр %1$s не меняет USB-устройство в текущем сеансе. Выбери устройство на панели подключения.</string>
+    <string name="rom_script_unknown_command">❌ Скрипт содержит неподдерживаемую команду Fastboot — %1$s</string>
+    <string name="rom_script_reboot_target">❌ Неподдерживаемый режим перезагрузки — %1$s</string>
+    <string name="rom_script_cancelled">⚠️ Операция Fastboot отменена или не подтверждена</string>
+    <string name="rom_script_var_name">❌ Недопустимое имя переменной getvar — %1$s</string>
+    <string name="rom_script_target_unresolved">❌ Не удалось определить целевые разделы Fastboot для %1$s</string>
 </resources>

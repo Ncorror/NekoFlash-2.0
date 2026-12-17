@@ -88,7 +88,31 @@ class OperationResultRestoreAndroidTest {
         waitUi(scenario) { it.findViewById<View>(R.id.btnOperationStripDismiss).visibility == View.VISIBLE }
     }
 
-    @Test fun coldLaunchHidesPendingStripWithoutChangingCheckpoint() {
+    @Test fun coldLaunchDistinguishesNewInterruptionFromOldResults() {
+        journal.writeOperation(pending.copy(phase = PersistedOperationPhase.RUNNING))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitUi(scenario) { it.findViewById<View>(R.id.cardOperationStrip).visibility == View.VISIBLE }
+            assertEquals(PersistedOperationPhase.INTERRUPTED, journal.readOperation()?.phase)
+            scenario.recreate()
+            scenario.onActivity {
+                assertFalse(vm().operationActive.value!!)
+                assertFalse(vm().operationProgress.value!!.success)
+                assertEquals(DeviceViewModel.OperationOutcomeKind.INTERRUPTED, vm().operationProgress.value?.outcome)
+                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.cardOperationStrip).visibility)
+                it.findViewById<View>(R.id.btnOperationStripDismiss).performClick()
+            }
+            scenario.recreate()
+            scenario.onActivity { assertEquals(View.GONE, it.findViewById<View>(R.id.cardOperationStrip).visibility) }
+        }
+        val interruptedBytes = checkpoint.readBytes()
+        instrumentation.runOnMainSync { DeviceSessionStore.viewModelStore.clear() }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitUi(scenario) { vm().operationProgress.value?.finished == true }
+            scenario.onActivity { assertEquals(View.GONE, it.findViewById<View>(R.id.cardOperationStrip).visibility) }
+            assertArrayEquals(interruptedBytes, checkpoint.readBytes())
+        }
+
+        instrumentation.runOnMainSync { DeviceSessionStore.viewModelStore.clear() }
         journal.writeOperation(pending)
         val originalBytes = checkpoint.readBytes()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

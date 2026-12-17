@@ -507,8 +507,8 @@
             android:layout_height="wrap_content"
             android:background="@drawable/bg_console_header"
             android:gravity="center_vertical"
-            android:paddingStart="14dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="4dp"
             android:orientation="horizontal"
             android:clickable="true"
             android:focusable="true" android:minHeight="56dp">
@@ -521,34 +521,21 @@
                 android:text="@string/layout_icon_down"
                 android:textColor="@color/accent"
                 android:textSize="11sp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="4dp"
                 android:fontFamily="monospace" />
 
             <TextView
                 android:id="@+id/terminalTarget"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:maxLines="2"
+                android:breakStrategy="balanced"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
+                android:hyphenationFrequency="none"
                 android:text="@string/layout_console_title"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold"
                 android:fontFamily="sans-serif" />
-
-            <!-- Превью последней строки (видно когда свёрнуто) -->
-            <TextView
-                android:id="@+id/tvConsolePeek"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="10dp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="@color/text_muted"
-                android:textSize="11sp"
-                android:fontFamily="monospace" />
 
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnTerminalInfo"
@@ -636,27 +623,28 @@
                     android:layout_weight="1"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:ellipsize="end" />
                 <!-- Explicit Cancel action: a visible label is clearer than a lone square icon. -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTerminalStop"
-                    android:layout_width="88dp"
-                    android:layout_height="48dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:contentDescription="@string/layout_operation_cancel"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
+                    android:minWidth="88dp"
+                    android:minHeight="48dp"
                     android:paddingHorizontal="8dp"
                     android:text="@string/terminal_stop_button"
-                    android:textAllCaps="true"
+                    android:textAllCaps="false"
                     android:textColor="@color/log_error"
                     android:textSize="13sp"
                     android:textStyle="bold"
+                    android:letterSpacing="0"
                     app:backgroundTint="@color/error_action_background"
                     app:cornerRadius="12dp"
                     app:strokeColor="@color/log_error"
@@ -847,7 +835,9 @@
 
                     <TextView
                         android:id="@+id/tvTerminalTextSize"
-                        android:layout_width="48dp"
+                        android:layout_width="wrap_content"
+                        android:minWidth="48dp"
+                        android:maxLines="1"
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:textColor="@color/text_secondary"

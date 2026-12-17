@@ -32,8 +32,13 @@ DEV signing stays unchanged. Test runs are deferred. The last tested baseline is
 - Quick Flash shows the image size and hides the slot picker for exact targets such as `boot_a` and `xbl_ab`. The previous choice returns for ordinary partition names. Queue controls have accessible labels with the target partition.
 - Sideload shows readiness after ZIP selection. Starting still requires explicit confirmation. Unlock uses themed controls and keeps advanced options expanded through progress updates and rotation. Existing account and device checks still apply.
 - Script confirmations explain data loss and bootloader changes in both languages. A repeated service cancellation wakes the transport once. Service loss during cleanup is still recorded. Failed service startup releases terminal script ownership.
+- After process loss, an in-progress checkpoint produces a single interruption notice, even at 100% transfer. The app does not repeat the operation. Previous results stay in reports. A new process ignores saved cancellation, dismissal and dialog state from the previous session.
+- Sideload checks Android read grants before restoring a ZIP. If access expired, the app requests another selection and leaves the file untouched. A valid grant alone cannot guarantee that the provider still has the file.
+- The follow-up to `9288078` handles an unknown image length in Quick Flash and uses the same byte count formatting as workspace import. Partition and slot resolution are unchanged.
+- Terminal controls allow longer labels and retain the expanded tools row when the screen is recreated for the same session and target. The closed terminal no longer updates an invisible preview. ANSI colors are reused across rows.
+- 33 new RU/EN string pairs cover USB, Fastboot, Mi Unlock, Recovery, diagnostics and file selection. The operation center reads the leading severity marker. Conflicting `-s` selectors in a script stop that command before USB dispatch. Bootloader replies stay intact.
 
-**Validation pending.** Static review covers Kotlin syntax, XML and matching translation arguments. Regression cases cover repeated cancellation, exact targets and the Sideload controls. No test run or new APK yet. Next, inspect recovery after process recreation, remaining app-generated terminal diagnostics and long labels on narrow screens.
+**Validation pending.** Static checks cover Kotlin syntax, XML, resource references and matching translation arguments. Regression scenarios now include restart after interruption, a stale ZIP grant, reopening terminal output and restoring its controls. No Android build, tests or new APK for these changes. Next, review dependencies, resource use and security before updating the release documentation and site. Keep PR #123 open for the phone checks in stage 3.
 
 ## Development snapshot
 

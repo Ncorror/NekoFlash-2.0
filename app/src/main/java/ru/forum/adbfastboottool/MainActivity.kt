@@ -153,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sideloadZipLauncher: ActivityResultLauncher<Intent>
     // Selection is independent from execution: picking a ZIP never sends ADB writes.
     private var selectedSideloadSource: FirmwareSource.SafDocument? = null
+    private var sideloadReselectRequired = false
     private lateinit var quickImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massBatchImageLauncher: ActivityResultLauncher<Array<String>>
@@ -377,27 +378,19 @@ class MainActivity : AppCompatActivity() {
         viewModel.terminalSession.observe(this) { updateTerminalInputHint() }
         updateOtgStatus()
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
+        sideloadReselectRequired = savedInstanceState?.getBoolean(STATE_SIDELOAD_RESELECT) == true
         selectedSideloadSource = restoreSideloadSelection(savedInstanceState)
-        // A non-null Bundle can also belong to a process Android has killed.
-        // Only a screen recreated within the same execution session may keep
-        // a live result visible; a disk-restored checkpoint stays in reports.
-        hideRestoredTerminalResultOnColdLaunch =
-            savedInstanceState?.getString(STATE_OPERATION_SESSION_ID) != operationSessionId
-        operationStoredProgressHidden = savedInstanceState?.getBoolean(
-            STATE_HIDE_STORED_OPERATION_PROGRESS,
-            false
-        ) ?: false
-        operationHiddenProgressFingerprint = savedInstanceState?.getString(
-            STATE_HIDDEN_OPERATION_PROGRESS_FINGERPRINT
-        )
-        operationCancelRequested = savedInstanceState?.getBoolean(
-            STATE_OPERATION_CANCEL_REQUESTED,
-            false
-        ) ?: false
-        operationStripDismissedSignature = savedInstanceState?.getString(
-            STATE_OPERATION_STRIP_DISMISSED_SIGNATURE
-        )
-        if (!hideRestoredTerminalResultOnColdLaunch) {
+        // Android can restore a Bundle from a dead process. Its dismissal,
+        // cancel and progress state belong exclusively to the old session.
+        val sameOperationSession = operationSessionId != null &&
+            savedInstanceState?.getString(STATE_OPERATION_SESSION_ID) == operationSessionId
+        hideRestoredTerminalResultOnColdLaunch = !sameOperationSession
+        if (sameOperationSession) {
+            terminalControls.restoreTools(savedInstanceState)
+            operationStoredProgressHidden = savedInstanceState?.getBoolean(STATE_HIDE_STORED_OPERATION_PROGRESS) == true
+            operationHiddenProgressFingerprint = savedInstanceState?.getString(STATE_HIDDEN_OPERATION_PROGRESS_FINGERPRINT)
+            operationCancelRequested = savedInstanceState?.getBoolean(STATE_OPERATION_CANCEL_REQUESTED) == true
+            operationStripDismissedSignature = savedInstanceState?.getString(STATE_OPERATION_STRIP_DISMISSED_SIGNATURE)
             operationStripDeadlineSignature = savedInstanceState?.getString(STATE_OPERATION_STRIP_DEADLINE_SIGNATURE)
             operationStripDeadlineMs = savedInstanceState?.getLong(STATE_OPERATION_STRIP_DEADLINE_MS) ?: 0L
             operationCenterRestoredPosition = savedInstanceState?.getInt(STATE_OPERATION_CENTER_SCROLL) ?: 0
@@ -475,10 +468,7 @@ class MainActivity : AppCompatActivity() {
                 // inactive transition has reset operationCancelRequested.
                 operationStripDismissedSignature = null
                 cancelScheduledOperationStripHide()
-                // Operations never force Console over the active task screen.
-                // If it was left open, return it to the persistent compact dock;
-                // the user can still reopen it explicitly while work is running.
-                // Commands never close the terminal; its visibility belongs to the user.
+                // Starting an operation leaves the terminal open or closed as requested.
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 // Авто-снижение яркости на время записи: экономит энергию
                 // и снижает нагрев/троттлинг при долгой прошивке.
@@ -549,7 +539,7 @@ class MainActivity : AppCompatActivity() {
         setupButtons()
         setupFastbootWorkflowUi()
         initializeOperationCenterDialog()
-        if (!hideRestoredTerminalResultOnColdLaunch && savedInstanceState?.getBoolean(STATE_OPERATION_CENTER_OPEN) == true) {
+        if (sameOperationSession && savedInstanceState?.getBoolean(STATE_OPERATION_CENTER_OPEN) == true) {
             cardOperationStrip.post { openOperationCenter() }
         }
         buildSettingsPage()
@@ -569,7 +559,7 @@ class MainActivity : AppCompatActivity() {
         if (!attachHandled) {
             if (scanAfterWelcome) {
                 intent.removeExtra(WelcomeActivity.EXTRA_STARTUP_SCAN_AFTER_WELCOME)
-                viewModel.log("USB attach continued after the required welcome gate; running a safe startup scan.")
+                viewModel.log(getString(R.string.notice_usb_after_welcome))
             }
             scheduleStartupUsbDiscovery()
         }
@@ -600,7 +590,7 @@ class MainActivity : AppCompatActivity() {
         val attachHandled = handleAutoUsbIntent(intent)
         if (!attachHandled && scanAfterWelcome) {
             intent.removeExtra(WelcomeActivity.EXTRA_STARTUP_SCAN_AFTER_WELCOME)
-            viewModel.log("USB attach continued after the required welcome gate; running a safe startup scan.")
+            viewModel.log(getString(R.string.notice_usb_after_welcome))
             scheduleStartupUsbDiscovery()
         }
     }
@@ -638,6 +628,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
+        outState.putBoolean(STATE_SIDELOAD_RESELECT, sideloadReselectRequired)
         selectedSideloadSource?.let { source ->
             outState.putString(STATE_SIDELOAD_URI, source.uri.toString())
             outState.putString(STATE_SIDELOAD_NAME, source.displayName)
@@ -657,6 +648,7 @@ class MainActivity : AppCompatActivity() {
         outState.putBoolean(STATE_OPERATION_CENTER_OPEN, centerPosition != null)
         outState.putBoolean(STATE_OPERATION_STEPS_VISIBLE, operationStepsVisibleForCurrentRun)
         if (centerPosition != null) outState.putInt(STATE_OPERATION_CENTER_SCROLL, centerPosition)
+        if (::terminalControls.isInitialized) terminalControls.saveTools(outState)
         if (::consoleDockController.isInitialized) consoleDockController.saveState(outState)
         outState.putStringArrayList("rev26.terminal.history", ArrayList(commandHistory))
         outState.putInt("rev26.terminal.historyIndex", historyIndex)
@@ -910,11 +902,10 @@ class MainActivity : AppCompatActivity() {
     ) {
         val device = candidate.device
         pendingUsbCandidates[device.deviceId] = PendingUsbConnect(candidate, automatic)
-        viewModel.log(
-            "Requesting device access: ${device.productName ?: "Unknown"} " +
-                "(VID=${device.vendorId}, PID=${device.productId}, mode=${candidate.mode.label}, " +
-                "interface=${candidate.interfaceIndex}, match=${candidate.matchKind.label})"
-        )
+        viewModel.log(getString(
+            R.string.notice_usb_access, device.productName ?: device.deviceName,
+            device.vendorId, device.productId, candidate.mode.label, candidate.interfaceIndex, candidate.matchKind.label
+        ))
 
         if (usbManager.hasPermission(device)) {
             viewModel.log(getString(R.string.rev11_usb_already_authorized))
@@ -955,15 +946,14 @@ class MainActivity : AppCompatActivity() {
         automatic: Boolean
     ) {
         when (candidate.mode) {
-            UsbDeviceInspector.Mode.ADB -> viewModel.log("Mode: ADB")
-            UsbDeviceInspector.Mode.FASTBOOT -> viewModel.log("Mode: FASTBOOT")
+            UsbDeviceInspector.Mode.ADB -> viewModel.log(getString(R.string.shell_usb_mode, "ADB"))
+            UsbDeviceInspector.Mode.FASTBOOT -> viewModel.log(getString(R.string.shell_usb_mode, "FASTBOOT"))
         }
         if (candidate.matchKind != UsbDeviceInspector.MatchKind.CANONICAL) {
-            viewModel.log(
-                "ℹ️ Using ${candidate.matchKind.label} USB interface: " +
-                    "class=${candidate.interfaceClass}, subclass=${candidate.interfaceSubclass}, " +
-                    "protocol=${candidate.interfaceProtocol}, interface=${candidate.interfaceIndex}"
-            )
+            viewModel.log(getString(
+                R.string.notice_usb_interface, candidate.matchKind.label, candidate.interfaceClass,
+                candidate.interfaceSubclass, candidate.interfaceProtocol, candidate.interfaceIndex
+            ))
         }
         viewModel.connectDevice(usbManager, candidate, automatic = automatic)
     }
@@ -1011,10 +1001,7 @@ class MainActivity : AppCompatActivity() {
 
         val candidates = UsbDeviceInspector.findAutoConnectCandidates(usbManager.deviceList.values)
         val candidate = candidates.singleOrNull() ?: return
-        viewModel.log(
-            "USB startup-scan: found ${candidate.mode.label} device " +
-                "(interface=${candidate.interfaceIndex})"
-        )
+        viewModel.log(getString(R.string.notice_usb_startup, candidate.mode.label, candidate.interfaceIndex))
         requestUsbAccess(candidate, automatic = true)
     }
 
@@ -1071,7 +1058,7 @@ class MainActivity : AppCompatActivity() {
             }
             candidates.size == 1 -> {
                 val candidate = candidates.first()
-                viewModel.log("Found device: ${candidate.displayTitle()} | ${candidate.displaySubtitle()}")
+                viewModel.log(getString(R.string.notice_usb_found, candidate.displayTitle(), candidate.displaySubtitle()))
                 connectManualCandidate(candidate)
             }
             else -> showUsbDeviceChooser(candidates)
@@ -1085,7 +1072,7 @@ class MainActivity : AppCompatActivity() {
         ConnectionUi(this).dialog()
             .setItems(items) { _, which ->
                 val selected = candidates[which]
-                viewModel.log("Selected: ${selected.displayTitle()} | ${selected.displaySubtitle()}")
+                viewModel.log(getString(R.string.notice_usb_selected, selected.displayTitle(), selected.displaySubtitle()))
                 connectManualCandidate(selected)
             }
             .showPanel(getString(R.string.dialog_usb_choose_title), R.drawable.ic_connection_usb)
@@ -1119,7 +1106,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         devices.forEach { device ->
-            viewModel.log("USB found, but not ADB/Fastboot: ${device.productName ?: device.deviceName} VID=${device.vendorId} PID=${device.productId} interfaces=${device.interfaceCount}")
+            viewModel.log(getString(
+                R.string.notice_usb_non_adb, device.productName ?: device.deviceName,
+                device.vendorId, device.productId, device.interfaceCount
+            ))
             viewModel.logFileOnly(UsbDeviceInspector.summarizeDevice(device))
         }
     }
@@ -1460,8 +1450,12 @@ class MainActivity : AppCompatActivity() {
                 token == "-w" || lower == "--wipe" && !commandTokens.firstOrNull().equals("update-super", ignoreCase = true) -> wipe = true
                 lower == "--fs-options" || lower.startsWith("--fs-options=") -> {
                     val value = if ('=' in token) token.substringAfter('=') else nextOptionValue(token) ?: return null
-                    filesystemOptions = try { filesystemOptions + FastbootHostSyntax.filesystemOptions(value) }
-                        catch (error: IllegalArgumentException) { viewModel.log("❌ ${error.message}"); return null }
+                    filesystemOptions = try {
+                        filesystemOptions + FastbootHostSyntax.filesystemOptions(value)
+                    } catch (_: IllegalArgumentException) {
+                        viewModel.log(getString(R.string.notice_fs_options, value))
+                        return null
+                    }
                 }
                 lower == "--slot" -> {
                     val value = nextOptionValue("--slot") ?: return null
@@ -1499,15 +1493,20 @@ class MainActivity : AppCompatActivity() {
                         token.length > 2 && token.startsWith("-S") -> token.substring(2)
                         else -> nextOptionValue(token) ?: return null
                     }
-                    sparseLimit = try { FastbootFlashImage.parseLimit(value) }
-                    catch (error: IllegalArgumentException) { viewModel.log("❌ ${error.message}"); return null }
+                    sparseLimit = try {
+                        FastbootFlashImage.parseLimit(value)
+                    } catch (_: IllegalArgumentException) {
+                        viewModel.log(getString(R.string.notice_sparse_limit, value))
+                        return null
+                    }
                 }
                 token == "-s" || token.startsWith("-s") && token.length > 2 -> {
                     val value = if (token == "-s") nextOptionValue("-s") ?: return null else token.substring(2)
                     serial = try {
                         FastbootSerialSelection.select(serial, value)
-                    } catch (error: IllegalArgumentException) {
-                        viewModel.log("❌ ${error.message}")
+                    } catch (_: IllegalArgumentException) {
+                        viewModel.log(getString(if (value.isBlank()) R.string.notice_option_value
+                            else R.string.notice_serial_conflict, "-s"))
                         return null
                     }
                 }
@@ -2143,6 +2142,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }.isSuccess
             val source = FirmwareSource.SafDocument(uri, display, size)
+            sideloadReselectRequired = false
             selectedSideloadSource = source
             // Persist only if the SAF permission actually survives app restarts.
             // Never restore a stale URI and accidentally choose a different ZIP.
@@ -2163,26 +2163,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun restoreSideloadSelection(savedInstanceState: Bundle?): FirmwareSource.SafDocument? {
         val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
-        val savedUri = savedInstanceState?.getString(STATE_SIDELOAD_URI)
-            ?: prefs.getString(SIDELOAD_SELECTED_URI, null) ?: return null
-        val uri = runCatching { savedUri.toUri() }.getOrNull() ?: return null
-        val hasPersistentGrant = contentResolver.persistedUriPermissions.any {
-            it.uri == uri && it.isReadPermission
+        val activityUri = savedInstanceState?.getString(STATE_SIDELOAD_URI)
+        val persistedUri = prefs.getString(SIDELOAD_SELECTED_URI, null)
+        val savedUri = activityUri ?: persistedUri ?: return null
+        val uri = savedUri.toUri()
+        // A restored Bundle can outlive a temporary SAF grant. Retain the ZIP
+        // only if Android still grants access. Never open the package on the UI thread.
+        val hasPersistentGrant = try {
+            contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+        } catch (_: SecurityException) {
+            null
         }
-        val sameActivityRecreation = savedInstanceState?.containsKey(STATE_SIDELOAD_URI) == true
-        if (!hasPersistentGrant && !sameActivityRecreation) {
-            prefs.edit { clear() }
+        val hasTemporaryGrant = activityUri != null && hasPersistentGrant != true &&
+            checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        if (hasPersistentGrant != true && !hasTemporaryGrant) {
+            if (hasPersistentGrant == false && savedUri == persistedUri) prefs.edit { clear() }
+            sideloadReselectRequired = true
             return null
         }
-        val display = (savedInstanceState?.getString(STATE_SIDELOAD_NAME)
-            ?: prefs.getString(SIDELOAD_SELECTED_NAME, null))
-            ?.takeIf { it.isNotBlank() } ?: return null
-        val size = when {
-            savedInstanceState?.containsKey(STATE_SIDELOAD_SIZE) == true ->
-                savedInstanceState.getLong(STATE_SIDELOAD_SIZE)
-            prefs.contains(SIDELOAD_SELECTED_SIZE) -> prefs.getLong(SIDELOAD_SELECTED_SIZE, 0L)
-            else -> null
-        }
+        // Never mix the name or byte count of a different document into a restored selection.
+        val display = (if (activityUri != null) savedInstanceState?.getString(STATE_SIDELOAD_NAME)
+            else prefs.getString(SIDELOAD_SELECTED_NAME, null))?.takeIf { it.isNotBlank() } ?: return null
+        val size = (if (activityUri != null) savedInstanceState?.getLong(STATE_SIDELOAD_SIZE)
+            else prefs.getLong(SIDELOAD_SELECTED_SIZE, 0L))?.takeIf { it > 0L }
+        sideloadReselectRequired = false
         return FirmwareSource.SafDocument(uri, display, size)
     }
 
@@ -2199,7 +2204,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateSideloadSelectionUi() {
         val source = selectedSideloadSource
         val detail = if (source == null) {
-            getString(R.string.layout_sideload_no_file)
+            getString(if (sideloadReselectRequired) R.string.sideload_reselect else R.string.layout_sideload_no_file)
         } else {
             val formattedSize = source.sizeHint?.takeIf { it > 0L }?.let(::formatFileSize)
             if (formattedSize == null) {
@@ -2209,7 +2214,10 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.layout_sideload_selected_details, source.displayName, formattedSize)
             }
         }
-        findViewById<TextView>(R.id.tvSideloadSelectedZip).text = detail
+        findViewById<TextView>(R.id.tvSideloadSelectedZip).apply {
+            text = detail
+            setTextColor(getColor(if (sideloadReselectRequired) R.color.log_warning else R.color.text_secondary))
+        }
         findViewById<Button>(R.id.btnClearSideloadSelection).apply {
             visibility = if (source == null) View.GONE else View.VISIBLE
             isEnabled = source != null && viewModel.operationActive.value != true
@@ -2680,7 +2688,7 @@ class MainActivity : AppCompatActivity() {
             }
             101 -> {
                 if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    viewModel.log("Notification permission granted")
+                    viewModel.log(getString(R.string.notice_notification_granted))
                 } else {
                     viewModel.log(getString(R.string.notice_notifications_off))
                 }
@@ -2876,7 +2884,7 @@ class MainActivity : AppCompatActivity() {
                     DiagnosticEvidenceArchive.writeDetailed(output, directories)
                 }
                 if (exported.snapshotConsistent) {
-                    viewModel.log("Diagnostic ZIP snapshot exported: ${exported.fileCount} files, SHA-256 manifest included")
+                    viewModel.log(getString(R.string.notice_zip_exported, exported.fileCount))
                     Toast.makeText(
                         this@MainActivity,
                         getString(R.string.logs_export_done, exported.fileCount),
@@ -3261,7 +3269,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(entry.file.name)
             .setPositiveButton(getString(R.string.delete_upper)) { _, _ ->
                 val deleted = runCatching { entry.file.delete() }.getOrDefault(false)
-                viewModel.log(if (deleted) "Old log deleted: ${entry.file.name}" else getString(R.string.notice_log_delete, entry.file.name))
+                viewModel.log(getString(if (deleted) R.string.notice_log_deleted else R.string.notice_log_delete, entry.file.name))
             }
             .setNegativeButton(getString(R.string.cancel_upper), null)
             .showPanel(getString(R.string.logs_delete_file), R.drawable.ic_panel_trash)
@@ -3831,7 +3839,8 @@ class MainActivity : AppCompatActivity() {
                 state.error != null -> state.error
                 state.selection != null -> getString(
                     R.string.flash_rev7_file_chosen,
-                    state.selection.displayName + " · " + formatFileSize(state.selection.expectedSizeBytes)
+                    state.selection.displayName + state.selection.expectedSizeBytes
+                        ?.let { " · " + formatFileSize(it) }.orEmpty()
                 )
                 else -> getString(R.string.flash_rev7_no_image)
             }
@@ -3865,11 +3874,13 @@ class MainActivity : AppCompatActivity() {
                     chosenSlot == null -> getString(R.string.pro_review_slot_default)
                     else -> getString(slotLabel)
                 }
-                val summary = ProfessionalOperationReviewPolicy.displayTarget(partition, displayedSlot) +
-                    "\n" + selection.displayName + "\n" + resources.getQuantityString(
-                        R.plurals.rev11_import_expected_size,
-                        (selection.expectedSizeBytes % 100L).toInt(), selection.expectedSizeBytes
-                    )
+                val summary = buildString {
+                    append(ProfessionalOperationReviewPolicy.displayTarget(partition, displayedSlot))
+                    append('\n').append(selection.displayName)
+                    selection.expectedSizeBytes?.let { bytes ->
+                        append('\n').append(resources.firmwareSourceSize(bytes))
+                    }
+                }
                 reviewProfessionalOperation(
                     ProfessionalOperationReviewPolicy.Action.QUICK_FLASH, summary, startQuickFlash
                 )
@@ -4745,12 +4756,15 @@ class MainActivity : AppCompatActivity() {
             )
         ) return
 
+        hideRestoredTerminalResultOnColdLaunch = false
+        // Show a newly detected interruption once, without replay or reopening a dialog.
+        if (progress != null && viewModel.takeRestartNotice(progress)) return
+
         // Hide the old on-screen result only. DeviceViewModel retains the exact
         // persisted VERIFY_PENDING/SUCCESS/FAILURE and unmodified diagnostic logs.
         operationStoredProgressHidden = true
         operationHiddenProgressFingerprint = operationProgressFingerprint(progress)
         operationStripDismissedSignature = operationProgressSignature(progress)
-        hideRestoredTerminalResultOnColdLaunch = false
     }
 
     private fun operationProgressForUi(
@@ -5131,13 +5145,10 @@ class MainActivity : AppCompatActivity() {
                 !trimmed.contains("Full terminal", ignoreCase = true)
         }
         val recentText = recent?.let { if (it.length > 260) it.take(257) + "…" else it }
-        val recentIsError = recentText != null && (
-            recentText.contains("❌") || recentText.contains("ERROR", ignoreCase = true) ||
-                recentText.contains("FAILED", ignoreCase = true)
-            )
-        val recentIsWarning = recentText != null && (
-            recentText.contains("⚠") || recentText.contains("WARN", ignoreCase = true)
-            )
+        // The text of a successful command can itself contain ERROR or FAILED.
+        val recentLevel = recentText?.let { DiagnosticLogPolicy.classify(it).level }
+        val hasAlert = recentLevel == DiagnosticLogPolicy.Level.ERROR ||
+            recentLevel == DiagnosticLogPolicy.Level.WARNING
 
         val (statusRes, colorRes) = when {
             operationRunning && operationCancelRequested ->
@@ -5215,7 +5226,7 @@ class MainActivity : AppCompatActivity() {
         tvOperationCenterStepSummary.text = stepSummary.orEmpty()
         tvOperationCenterStepSummary.visibility = if (stepSummary != null) View.VISIBLE else View.GONE
 
-        val showLastEvent = (recentIsError || recentIsWarning) && when {
+        val showLastEvent = hasAlert && when {
             operationRunning -> true
             progress?.finished == true -> progress.outcome == DeviceViewModel.OperationOutcomeKind.FAILED ||
                 progress.outcome == DeviceViewModel.OperationOutcomeKind.VERIFY_PENDING ||
@@ -5225,6 +5236,11 @@ class MainActivity : AppCompatActivity() {
         tvOperationCenterLastEvent.text = recentText?.let {
             getString(R.string.layout_operation_center_last_event, it)
         } ?: getString(R.string.layout_operation_center_last_event_empty)
+        if (showLastEvent) {
+            tvOperationCenterLastEvent.setTextColor(getColor(
+                if (recentLevel == DiagnosticLogPolicy.Level.ERROR) R.color.log_error else R.color.log_warning
+            ))
+        }
         tvOperationCenterLastEvent.visibility = if (showLastEvent) View.VISIBLE else View.GONE
 
         renderTerminalOperationStatus(active, effectiveProgress)
@@ -5428,9 +5444,8 @@ class MainActivity : AppCompatActivity() {
     private fun renderLog(lines: List<String>) {
         // DeviceViewModel already owns a bounded, immutable transcript snapshot.
         // Do not copy/format 3,000 lines or touch RecyclerView while the dock is
-        // closed. Keep just the newest snapshot and update its compact preview.
+        // closed. Keep just the newest snapshot.
         pendingConsoleSnapshot = lines
-        consoleDockController.updatePeek(lines.lastOrNull().orEmpty())
         if (!consoleDockController.isExpanded) {
             if (consoleRenderScheduled) {
                 consoleRenderHandler.removeCallbacks(flushConsoleRenderRunnable)
@@ -5654,6 +5669,7 @@ class MainActivity : AppCompatActivity() {
         private const val SIDELOAD_SELECTED_NAME = "name"
         private const val SIDELOAD_SELECTED_SIZE = "size"
         private const val STATE_SIDELOAD_URI = "sideload_source_uri"
+        private const val STATE_SIDELOAD_RESELECT = "sideload_reselect"
         private const val STATE_SIDELOAD_NAME = "sideload_source_name"
         private const val STATE_SIDELOAD_SIZE = "sideload_source_size"
         private const val STATE_HOME_DETAILS_EXPANDED = "home_details_expanded"

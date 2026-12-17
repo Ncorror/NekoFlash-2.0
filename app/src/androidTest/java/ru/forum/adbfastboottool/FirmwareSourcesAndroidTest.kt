@@ -183,6 +183,26 @@ class FirmwareSourcesAndroidTest {
                     assertFalse(vm[0]!!.operationActive.value!!)
                 }
                 AndroidUiCapture.save(scenario, "mass-saf-queue.png", "source-test-output")
+
+                // Simulate Android restoring a ZIP reference after its temporary grant expired.
+                scenario.onActivity { activity ->
+                    val stale = FirmwareSource.SafDocument(Uri.parse("content://expired.invalid/package.zip"),
+                        "unavailable.zip", 4096L)
+                    MainActivity::class.java.getDeclaredField("selectedSideloadSource").apply {
+                        isAccessible = true
+                        set(activity, stale)
+                    }
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    activity.findViewById<View>(R.id.tabAdb).performClick()
+                    assertEquals(activity.getString(R.string.sideload_reselect),
+                        activity.findViewById<TextView>(R.id.tvSideloadSelectedZip).text.toString())
+                    assertEquals(View.GONE, activity.findViewById<View>(R.id.tvSideloadReadiness).visibility)
+                    assertFalse(activity.findViewById<View>(R.id.btnStartAdbSideload).isEnabled)
+                    assertTrue(activity.findViewById<View>(R.id.btnAdbSideload).isEnabled)
+                    assertFalse(vm[0]!!.operationActive.value!!)
+                }
             }
         } finally {
             image.delete()

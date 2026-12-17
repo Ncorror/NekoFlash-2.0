@@ -1,6 +1,7 @@
 package ru.forum.adbfastboottool
 
 import android.graphics.Typeface
+import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -61,10 +62,22 @@ internal class TerminalControls(
                 setOnClickListener {
                     if (vm.interactiveTarget() != null) vm.sendTerminalKeys(byteArrayOf(byte.toByte()))
                 }
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, ui.dp(48)).apply { marginEnd = ui.dp(4) })
+                minimumHeight = ui.dp(48)
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = ui.dp(4) })
         }
         expand(false)
         render()
+    }
+
+    fun saveTools(state: Bundle) {
+        state.putBoolean("terminal_tools_open", tools.isVisible)
+        state.putString("terminal_tools_target", vm.interactiveTarget())
+    }
+
+    fun restoreTools(state: Bundle?) {
+        if (state?.getBoolean("terminal_tools_open") == true &&
+            state.getString("terminal_tools_target") == vm.interactiveTarget()
+        ) expand(true)
     }
 
     private fun expand(open: Boolean) {

@@ -95,6 +95,29 @@ internal class ConsoleLogAdapter(
         )
     }
 
+    private object AnsiPalette {
+        val light = intArrayOf(
+            Color.rgb(40, 44, 52), Color.rgb(181, 47, 58), Color.rgb(35, 122, 67),
+            Color.rgb(133, 90, 0), Color.rgb(44, 96, 146), Color.rgb(128, 84, 154),
+            Color.rgb(23, 109, 130), Color.rgb(71, 85, 105),
+        )
+        val dark = intArrayOf(
+            Color.rgb(155, 165, 181), Color.rgb(240, 110, 110), Color.rgb(80, 190, 120),
+            Color.rgb(220, 180, 80), Color.rgb(90, 145, 230), Color.rgb(190, 110, 210),
+            Color.rgb(80, 190, 205), Color.rgb(225, 230, 235),
+        )
+        val lightBright = intArrayOf(
+            Color.rgb(98, 111, 128), Color.rgb(159, 36, 48), Color.rgb(27, 107, 59),
+            Color.rgb(116, 80, 0), Color.rgb(36, 81, 122), Color.rgb(112, 65, 126),
+            Color.rgb(21, 92, 105), Color.rgb(23, 33, 47),
+        )
+        val darkBright = intArrayOf(
+            Color.rgb(176, 187, 200), Color.rgb(255, 105, 105), Color.rgb(120, 235, 155),
+            Color.rgb(255, 220, 115), Color.rgb(125, 175, 255), Color.rgb(225, 145, 240),
+            Color.rgb(115, 225, 240), Color.WHITE,
+        )
+    }
+
     private val ansiPattern = Regex("\\u001B\\[([0-9;]*)m")
 
     private fun renderAnsi(value: String, defaultColor: Int, lightMode: Boolean): CharSequence {
@@ -119,24 +142,8 @@ internal class ConsoleLogAdapter(
             cursor = end
         }
 
-        val base = if (lightMode) arrayOf(
-            Color.rgb(40, 44, 52), Color.rgb(181, 47, 58), Color.rgb(35, 122, 67),
-            Color.rgb(133, 90, 0), Color.rgb(44, 96, 146), Color.rgb(128, 84, 154),
-            Color.rgb(23, 109, 130), Color.rgb(71, 85, 105),
-        ) else arrayOf(
-            Color.rgb(155, 165, 181), Color.rgb(240, 110, 110), Color.rgb(80, 190, 120),
-            Color.rgb(220, 180, 80), Color.rgb(90, 145, 230), Color.rgb(190, 110, 210),
-            Color.rgb(80, 190, 205), Color.rgb(225, 230, 235),
-        )
-        val bright = if (lightMode) arrayOf(
-            Color.rgb(98, 111, 128), Color.rgb(159, 36, 48), Color.rgb(27, 107, 59),
-            Color.rgb(116, 80, 0), Color.rgb(36, 81, 122), Color.rgb(112, 65, 126),
-            Color.rgb(21, 92, 105), Color.rgb(23, 33, 47),
-        ) else arrayOf(
-            Color.rgb(176, 187, 200), Color.rgb(255, 105, 105), Color.rgb(120, 235, 155),
-            Color.rgb(255, 220, 115), Color.rgb(125, 175, 255), Color.rgb(225, 145, 240),
-            Color.rgb(115, 225, 240), Color.WHITE,
-        )
+        val base = if (lightMode) AnsiPalette.light else AnsiPalette.dark
+        val bright = if (lightMode) AnsiPalette.lightBright else AnsiPalette.darkBright
         fun ansiColor(code: Int): Int? = when (code) {
             in 30..37 -> base[code - 30]
             in 90..97 -> bright[code - 90]
