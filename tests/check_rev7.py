@@ -136,7 +136,13 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         admission = vm.split('private fun startOperation(')[1].split('val gen = operationGeneration.incrementAndGet()')[0]
         assert 'UsbOperationAdmission.allowed(' in admission
         assert 'FlashOperationService.submit' not in admission
-        assert 'No connected ADB/Fastboot device' in admission
+        # A missing transport must stop the operation locally, in either app language.
+        rejected = admission.split('if (!UsbOperationAdmission.allowed(', 1)[1]
+        assert 'RequiredTransport.FASTBOOT -> text(R.string.error_no_fastboot)' in rejected
+        assert 'RequiredTransport.ADB -> text(R.string.error_no_adb)' in rejected
+        assert 'RequiredTransport.ANY_USB -> text(R.string.notice_no_transport)' in ' '.join(rejected.split())
+        assert 'log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected,' in rejected
+        assert rejected.rstrip().endswith('return null\n            }')
         assert 'requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT' in vm
         if vm_blob in (rev52_explicit_transport_vm_blob, rev55_recovery_transition_vm_blob, rev56_android_release_vm_blob, rev57_sideload_verdict_vm_blob, mi_unlock_diagnostics_vm_blob, mi_unlock_terminal_vm_blob, *shell_redirect_vm_blobs):
             expected_fastboot_calls = 13 if vm_blob in terminal_shell_v2_vm_blobs else 12

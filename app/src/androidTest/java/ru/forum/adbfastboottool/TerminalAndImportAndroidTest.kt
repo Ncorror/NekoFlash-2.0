@@ -188,6 +188,93 @@ class TerminalAndImportAndroidTest {
         }
     }
 
+    /** Reproducible load, with no USB commands, root, or access to personal files.
+     * Timings are observations, never pass/fail thresholds on shared CI runners.
+     */
+    @Test fun terminalLoadKeepsNewestRowsAndFiltersShareCopy() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val session = vm()
+            val runtime = Runtime.getRuntime()
+            fun heapKiB() = (runtime.totalMemory() - runtime.freeMemory()) / 1024
+            fun measure(label: String, work: (() -> Unit) -> Unit) {
+                val frames = mutableListOf<Long>()
+                var dropped = 0
+                val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
+                    val duration = metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+                    if (duration > 0) frames.add(duration)
+                    dropped += lost
+                }
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                val initial = heapKiB()
+                var high = initial
+                val pss = android.os.Debug.getPss()
+                scenario.onActivity { it.window.addOnFrameMetricsAvailableListener(listener, handler) }
+                val start = System.nanoTime()
+                try {
+                    work { high = maxOf(high, heapKiB()) }
+                } finally {
+                    scenario.onActivity { it.window.removeOnFrameMetricsAvailableListener(listener) }
+                }
+                val elapsed = (System.nanoTime() - start) / 1_000_000
+                instrumentation.waitForIdleSync()
+                val sorted = frames.sorted()
+                val p95 = if (sorted.isEmpty()) -1L else sorted[(sorted.size * 95 - 1) / 100] / 1000
+                val summary = "stage=$label elapsedMs=$elapsed heapStartKiB=$initial " +
+                    "sampledHeapHighKiB=$high pssStartKiB=$pss pssEndKiB=" + android.os.Debug.getPss() +
+                    " frames=" + sorted.size + " p95Us=$p95 lostMetrics=$dropped"
+                instrumentation.sendStatus(2, android.os.Bundle().apply { putString("nf_profile", summary) })
+            }
+
+            val count = CompactLogRenderPolicy.MAX_VISIBLE_LINES + 200
+            fun burst(label: String) = measure(label) { sample ->
+                repeat(count) { index ->
+                    session.log("> profile-$label-$index")
+                    if (index % 80 == 79) {
+                        sample()
+                        Thread.sleep(25)
+                    }
+                }
+                val last = "> profile-$label-" + (count - 1)
+                waitUntil("full transcript burst") { session.terminalLines.value?.contains(last) == true }
+                val rows = session.terminalSnapshot()
+                assertEquals(CompactLogRenderPolicy.MAX_VISIBLE_LINES, rows.size)
+                assertFalse(rows.contains("> profile-$label-0"))
+                assertTrue(rows.contains(last))
+                sample()
+            }
+
+            scenario.onActivity { assertFalse(expanded(it)) }
+            burst("closed")
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
+            waitUi(scenario) { expanded(it) }
+            burst("open")
+            waitUi(scenario) {
+                it.findViewById<RecyclerView>(R.id.rvConsoleOutput).adapter!!.itemCount ==
+                    CompactLogRenderPolicy.MAX_VISIBLE_LINES
+            }
+
+            val source = File(workspace, "synthetic.log")
+            source.bufferedWriter().use { out ->
+                repeat(8192) { out.appendLine("row=$it adb -s DemoSerial shell id") }
+            }
+            measure("share") { sample ->
+                val copy = SanitizedLogShare.create(source, File(workspace, "copies"),
+                    ReportSanitizer.Scope(workspace = workspace, logFile = source))
+                sample()
+                copy.bufferedReader().useLines { rows ->
+                    var seen = 0
+                    rows.forEach { row ->
+                        assertEquals("row=$seen adb -s " + ReportSanitizer.REDACTED_SERIAL + " shell id", row)
+                        seen++
+                    }
+                    assertEquals(8192, seen)
+                }
+                assertTrue(source.bufferedReader().use { it.readLine() }?.contains("DemoSerial") == true)
+                sample()
+            }
+        }
+    }
+
     @Test fun bareHostEchoRunsWithoutPrefixInAdbTerminal() {
         val previousWindow = prefs.getString("last_window", null)
         try {
