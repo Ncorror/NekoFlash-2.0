@@ -15,6 +15,20 @@
 
 Public assets are the signed APK, its SHA-256 file and the required filesystem corresponding-source archive. Alpha11 through alpha14 remain available as historical signed releases.
 
+## Road to 6.0.0
+
+1. **Application polish and reliability (in progress).** Review Russian and English app messages, theme consistency, Flash and its queue, Sideload, Unlock, the terminal and device files. Address connection lifecycle, cancellation and recovery. Remove redundant UI code while preserving expert operations and raw device output.
+2. **Pre-release preparation.** Audit dependencies, resource use and security. Align the website, documentation, release notes and test scenarios with the candidate.
+3. **Validation and Beta 1.** Run automation and physical phone checks, resolve regressions, then merge PR #123 and prepare 6.0.0-beta1. Keep the PR open until phone validation.
+4. **Release.** Triage tester feedback, fix blockers, verify a release candidate and publish 6.0.0 when ready.
+
+DEV signing stays unchanged. Test runs are deferred. The last tested baseline is [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0`. The 10 sp default was committed in `6e2f1f9` after that build.
+
+### Stage 1 changes awaiting validation
+
+- Wi-Fi keeps the form and service hint through rotation, never the PIN. A manual selection cancels pending automatic pairing. A stale service lookup cannot restore a lost endpoint.
+- Device files shares an in-flight LIST across rotation and restores the selected filename and scroll anchor only in the same folder and session. A new list must still contain the file. No download or upload resumes automatically.
+
 ## Development snapshot
 
 ### Terminal follow-up · 17 December 2026

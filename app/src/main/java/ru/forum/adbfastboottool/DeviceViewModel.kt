@@ -2358,22 +2358,44 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         } != null
     }
 
+    private class DirectoryRead(val protocol: AdbProtocol, val path: String) {
+        val result = CompletableDeferred<List<AdbDeviceDirectory.Entry>?>()
+    }
+
+    // The service can still own LIST after a rotation cancels the previous UI waiter.
+    // Share only the in-flight read for this connection and path. Never repeat a transfer.
+    private var directoryRead: DirectoryRead? = null
+
     internal suspend fun listAdbDeviceFiles(
         protocol: AdbProtocol,
         path: String
     ): List<AdbDeviceDirectory.Entry>? {
+        val read = synchronized(operationLaunchLock) {
+            if (adbProtocol !== protocol || !protocol.isConnected) return null
+            directoryRead?.takeIf { it.protocol === protocol && it.path == path }
+                ?: startDirectoryRead(protocol, path) ?: return null
+        }
+        return read.result.await()?.takeIf { adbProtocol === protocol && protocol.isConnected }
+    }
+
+    private fun startDirectoryRead(protocol: AdbProtocol, path: String): DirectoryRead? {
+        val read = DirectoryRead(protocol, path)
         var listing: List<AdbDeviceDirectory.Entry>? = null
         val task = startOperation(
-            text(R.string.adb_device_files),
-            path,
-            heavy = false,
+            text(R.string.adb_device_files), path, heavy = false,
             requiredTransport = UsbOperationAdmission.RequiredTransport.ADB
         ) {
             if (adbProtocol !== protocol || !protocol.isConnected) failOperation(text(R.string.error_no_adb))
             listing = protocol.listDeviceFiles(path)
         } ?: return null
-        task.finished.await()
-        return listing
+        directoryRead = read
+        task.finished.invokeOnCompletion {
+            synchronized(operationLaunchLock) {
+                if (directoryRead === read) directoryRead = null
+            }
+            read.result.complete(if (task.job.isCancelled) null else listing)
+        }
+        return read
     }
 
     fun runAdbInstall(packageFile: File, options: List<String>) {

@@ -81,7 +81,9 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     # Localized preview limit notice. No execution or transport change in the ViewModel.
     '763ba93f4c06a4dc9a1b9270e9c3dda980ab103d',
     # PTY session, live row and one-shot exit status. Keep all workspace/admission checks.
-    'a1acad9bfa2fd6f71a90da71bd3886f717d8abbd')
+    'a1acad9bfa2fd6f71a90da71bd3886f717d8abbd',
+    # Share an in-flight directory read only within one live ADB protocol and path.
+    '40795775f049a1ea1d910a9cfc51793a5fa8d5eb')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)

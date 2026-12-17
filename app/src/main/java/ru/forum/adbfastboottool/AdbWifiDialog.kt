@@ -36,19 +36,27 @@ internal class AdbWifiDialog(
         val address: String = "",
         val connectionPort: String = "",
         val pairingPort: String = "",
-        val serviceName: String? = null
+        val serviceName: String? = null,
+        val manual: Boolean = false,
+        val manualPair: Boolean = false
     ) {
         fun toBundle() = Bundle().apply {
             putString("address", address)
             putString("connect_port", connectionPort)
             putString("pairing_port", pairingPort)
+            putString("service_name", serviceName)
+            putBoolean("manual", manual)
+            putBoolean("manual_pair", manualPair)
         }
 
         companion object {
             fun fromBundle(bundle: Bundle?) = Draft(
                 address = bundle?.getString("address").orEmpty(),
                 connectionPort = bundle?.getString("connect_port").orEmpty(),
-                pairingPort = bundle?.getString("pairing_port").orEmpty()
+                pairingPort = bundle?.getString("pairing_port").orEmpty(),
+                serviceName = bundle?.getString("service_name"),
+                manual = bundle?.getBoolean("manual") == true,
+                manualPair = bundle?.getBoolean("manual_pair") == true
             )
         }
     }
@@ -140,7 +148,7 @@ internal class AdbWifiDialog(
         root.addView(automatic)
         val advanced = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            isVisible = false
+            isVisible = draft.manual
         }
         root.addView(advanced)
         val hostBox = field(advanced, R.string.adb_wifi_host,
@@ -173,7 +181,7 @@ internal class AdbWifiDialog(
         root.addView(manualMode)
         root.addView(mode)
 
-        var manualPair = false
+        var manualPair = draft.manual && draft.manualPair
 
         // Save a pasted port with the field it belongs to, even if Android recreates the dialog.
         fun currentDraft(): Draft {
@@ -181,6 +189,8 @@ internal class AdbWifiDialog(
             val endpoint = AdbWifiAddress.parse(value)
             val port = endpoint?.port?.toString()
             return draft.copy(
+                manual = advanced.isVisible,
+                manualPair = manualPair,
                 address = if (endpoint?.port != null) endpoint.host else value,
                 connectionPort = if (!manualPair && port != null) port else connectPort.text.toString(),
                 pairingPort = if (manualPair && port != null) port else pairPort.text.toString()
@@ -254,7 +264,7 @@ internal class AdbWifiDialog(
         }
 
         fun connectIfPaired() {
-            if (!context.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+            if (!dialog.isShowing || !context.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
             val guid = pairedGuid ?: return
             val endpoint = candidates.firstOrNull {
                 it.kind == AdbWifiDiscovery.Kind.CONNECT && AdbWifiEndpointMatch.isPairMate(it.name, guid)
@@ -301,7 +311,6 @@ internal class AdbWifiDialog(
                 return
             }
             endpointChooser = ui.dialog()
-                .setTitle(R.string.adb_wifi_choose_device)
                 .setItems(endpoints.map { "${it.host} · ${it.port}" }.toTypedArray()) { _, index ->
                     // Discovery may update while the choice is on screen.
                     val endpoint = endpoints[index]
@@ -309,7 +318,7 @@ internal class AdbWifiDialog(
                     else showStatus(R.string.adb_wifi_endpoint_gone)
                 }
                 .setNegativeButton(R.string.close_upper, null)
-                .show()
+                .showPanel(context.getString(R.string.adb_wifi_choose_device), R.drawable.ic_wifi)
         }
 
         fun render(endpoints: List<AdbWifiDiscovery.Endpoint>, failed: Boolean) {
@@ -360,11 +369,14 @@ internal class AdbWifiDialog(
 
         fun changeMode(manual: Boolean, pair: Boolean) {
             if (advanced.isVisible) separatePort()
+            // Manual selection supersedes pending automatic pairing.
+            pairedGuid = null
             code.text?.clear()
             code.error = null
             status.isVisible = false
             advanced.isVisible = manual
             manualPair = pair
+            updateDraft(currentDraft())
             render(candidates, discoveryFailed)
         }
         mode.setOnClickListener { changeMode(!advanced.isVisible, false) }
@@ -383,8 +395,16 @@ internal class AdbWifiDialog(
                 candidates = emptyList()
             }
         }
+        // An established connection can outlive the Activity that initiated it.
+        val connected = Observer<DeviceViewModel.ConnectionState> { state ->
+            if (!connecting && state == DeviceViewModel.ConnectionState.ADB &&
+                viewModel.adbProtocol?.let { it.isWireless && it.isConnected } == true) {
+                dialog.dismiss()
+            }
+        }
         dialog.setOnDismissListener {
             context.lifecycle.removeObserver(observer)
+            viewModel.connectionState.removeObserver(connected)
             endpointChooser?.dismiss()
             pairingJob?.cancel()
             discovery?.close()
@@ -392,6 +412,7 @@ internal class AdbWifiDialog(
         render(emptyList(), false)
         dialog.show()
         context.lifecycle.addObserver(observer)
+        viewModel.connectionState.observe(context, connected)
         return dialog
     }
 

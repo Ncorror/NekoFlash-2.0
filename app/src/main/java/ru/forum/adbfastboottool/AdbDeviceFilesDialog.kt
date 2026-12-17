@@ -130,7 +130,15 @@ internal class AdbDeviceFilesDialog(
     }
     private val dialog = ui.dialog().setView(root).create()
 
-    fun show(): AlertDialog {
+    // Match names, not offsets in a directory that can change while the UI is recreated.
+    private var restoring: android.os.Bundle? = null
+    fun savePosition() = restoring ?: android.os.Bundle().apply {
+        putString("directory", directory)
+        putString("selected", selectedFile)
+        putString("anchor", entries?.getOrNull(rows.firstVisiblePosition)?.name)
+    }
+
+    fun show(position: android.os.Bundle? = null): AlertDialog {
         root.addView(ui.header(R.string.adb_device_files, R.drawable.ic_device_folder, ::dismiss))
         val config = activity.resources.configuration
         val short = config.screenHeightDp < 480 && config.screenWidthDp >= 480
@@ -169,6 +177,7 @@ internal class AdbDeviceFilesDialog(
         dialog.show()
         dialog.window?.setLayout(dp(config.screenWidthDp.coerceAtMost(720)),
             dp((config.screenHeightDp * 0.94f).toInt().coerceAtMost(850)))
+        restoring = position?.takeIf { it.getString("directory") == directory }
         open(directory)
         return dialog
     }
@@ -235,6 +244,15 @@ internal class AdbDeviceFilesDialog(
             alternative.isEnabled = alternative.isVisible
             sendButton.isVisible = listing != null
             sendButton.isEnabled = listing != null
+            val position = restoring
+            restoring = null
+            if (position != null && !listing.isNullOrEmpty()) {
+                val name = position.getString("selected")
+                if (name != null && listing.any { !it.isDirectory && it.name == name }) select(name)
+                val anchor = position.getString("anchor")
+                val index = listing.indexOfFirst { it.name == anchor }
+                if (index >= 0) rows.setSelection(index)
+            }
         }
     }
 

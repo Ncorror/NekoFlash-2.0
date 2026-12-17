@@ -612,11 +612,14 @@ class MainActivity : AppCompatActivity() {
             consoleDockController.restoreState(savedInstanceState)
         }
         if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_WIFI_OPEN) == true) {
-            openAdbWifiDialog()
+            openAdbWifiDialog(restoring = true)
         } else if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_FILES_OPEN) == true &&
             viewModel.pendingAdbPushLocation == null) {
             viewModel.lastAdbFilesLocation?.takeIf { isAdbFilesProtocolCurrent(it.protocol) }?.let {
-                openAdbDeviceFiles(it.protocol, it.directory)
+                val position = savedInstanceState.getBundle(STATE_ADB_FILES_POSITION)?.takeIf { state ->
+                    state.getString("session")?.let { id -> id == viewModel.currentTransportSessionId() } == true
+                }
+                openAdbDeviceFiles(it.protocol, it.directory, position)
             }
         }
     }
@@ -627,6 +630,11 @@ class MainActivity : AppCompatActivity() {
         if (::massQueueUi.isInitialized) outState.putBundle("mass_queue_ui", massQueueUi.saveFormState())
         outState.putBundle(STATE_ADB_WIFI_DRAFT, adbWifiDraft.toBundle())
         outState.putBoolean(STATE_ADB_FILES_OPEN, adbDeviceFilesDialog?.isShowing == true)
+        adbDeviceFilesDialog?.takeIf { it.isShowing }?.let { files ->
+            outState.putBundle(STATE_ADB_FILES_POSITION, files.savePosition().apply {
+                putString("session", viewModel.currentTransportSessionId())
+            })
+        }
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
         selectedSideloadSource?.let { source ->
             outState.putString(STATE_SIDELOAD_URI, source.uri.toString())
@@ -2488,8 +2496,9 @@ class MainActivity : AppCompatActivity() {
     private var adbWifiDialog: androidx.appcompat.app.AlertDialog? = null
     private var adbWifiDraft = AdbWifiDialog.Draft()
 
-    private fun openAdbWifiDialog() {
+    private fun openAdbWifiDialog(restoring: Boolean = false) {
         if (adbWifiDialog?.isShowing == true) return
+        if (!restoring) adbWifiDraft = adbWifiDraft.copy(manual = false, manualPair = false)
         adbWifiDialog = AdbWifiDialog(this, viewModel, lifecycleScope, adbWifiDraft,
             openFiles = { openAdbDeviceFiles() },
             updateDraft = { adbWifiDraft = it }
@@ -2499,7 +2508,8 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SdCardPath") // The path belongs to the connected ADB device.
     private fun openAdbDeviceFiles(
         protocol: AdbProtocol? = viewModel.adbProtocol,
-        directory: String? = null
+        directory: String? = null,
+        position: Bundle? = null
     ) {
         if (protocol?.isConnected != true || protocol.peerMode == AdbProtocol.PeerMode.SIDELOAD) {
             Toast.makeText(this, R.string.connection_file_mode, Toast.LENGTH_SHORT).show()
@@ -2516,7 +2526,7 @@ class MainActivity : AppCompatActivity() {
             pull = { pullAdbDeviceFile(protocol, it) },
             send = { chooseAdbPushDocuments(protocol, it) },
             onDirectoryChanged = { viewModel.lastAdbFilesLocation = DeviceViewModel.AdbPushLocation(protocol, it) }
-        ).also { it.show() }
+        ).also { it.show(position) }
     }
 
     private fun registerAdbPushDocumentLauncher() {
@@ -5683,6 +5693,7 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_HOME_DETAILS_EXPANDED = "home_details_expanded"
         private const val STATE_ADB_WIFI_DRAFT = "adb_wifi_draft"
         private const val STATE_ADB_FILES_OPEN = "adb_files_open"
+        private const val STATE_ADB_FILES_POSITION = "adb_files_position"
         private const val STATE_ADB_WIFI_OPEN = "adb_wifi_open"
         private const val STATE_SELECTED_WINDOW = "state_selected_window"
         private const val STATE_OPERATION_SESSION_ID = "state_operation_session_id"
