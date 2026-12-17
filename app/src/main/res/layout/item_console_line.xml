@@ -8,5 +8,4 @@
     android:textIsSelectable="true"
     android:breakStrategy="simple"
     android:hyphenationFrequency="none"
-    android:textColor="@color/log_info"
-    android:textSize="12sp" />
+    android:textColor="@color/log_info" />

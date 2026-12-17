@@ -19,6 +19,10 @@ Public assets are the signed APK, its SHA-256 file and the required filesystem c
 
 ### Terminal follow-up · 17 December 2026
 
+The terminal now defaults to 10 sp when no zoom preference is stored. The output and transcript share the selected size. Existing manual choices and the 9–20 sp range are unchanged. This change follows [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0` and awaits testing.
+
+On Android 16 (API 36, arm64), a phone screenshot confirms that `local su -c id` returned `uid=0(root)` in a KernelSU context. The ADB command was rejected with no device connected. Remote root and interactive sessions remain unverified on hardware. The disconnected ADB notice still appears in English in the Russian UI.
+
 The existing Stop button becomes Exit during a live session. It interrupts the session without appending text to a partial line. Clear screen keeps command history and log files. Expand the ZIP preview before saving to see the current file count, total size and up to 20 entry names. The archive is created later and includes all eligible records, including the latest diagnostic flush.
 
 PR #123 remains open for phone testing. Baseline DEV 958 (1dcc90f). An ambiguous ADB OPEN no longer replays a shell command. Legacy timeout is an error. Interrupted redirection keeps the original file and stores nonempty fragments as separate .partial files. Explicit Stop still saves a streaming capture. Nonzero exit codes remain visible. A local command has closed stdin and a cancellable process group.

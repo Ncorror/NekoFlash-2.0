@@ -5668,7 +5668,7 @@ class MainActivity : AppCompatActivity() {
         private const val MODE_SWITCH_SCAN_ATTEMPTS = 16
         private const val PREFS_NAME = "settings"
         private const val PREF_TERMINAL_TEXT_SIZE_SP = "terminal_text_size_sp"
-        private const val TERMINAL_TEXT_SIZE_DEFAULT = 12f
+        private const val TERMINAL_TEXT_SIZE_DEFAULT = 10f
         private const val TERMINAL_TEXT_SIZE_MIN = 9f
         private const val TERMINAL_TEXT_SIZE_MAX = 20f
         private const val PREF_LANGUAGE_TAG = "language_tag"
