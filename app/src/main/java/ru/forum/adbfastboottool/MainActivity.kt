@@ -2993,13 +2993,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun copyTerminalOutput(output: String) {
-        if (output.isBlank()) return
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val result = try {
-            clipboard.setPrimaryClip(ClipData.newPlainText("NekoFlash terminal", output))
+        if (output.isEmpty()) return
+        val result = if (putSensitiveClip("NekoFlash terminal", output)) {
             R.string.rev26_terminal_copied
-        } catch (_: RuntimeException) {
-            // Android can reject a large Binder transaction. Never silently truncate a command.
+        } else {
             R.string.terminal_clipboard_error
         }
         Toast.makeText(this, result, Toast.LENGTH_LONG).show()
@@ -3009,7 +3006,15 @@ class MainActivity : AppCompatActivity() {
         val output = TerminalTranscript.plainText(viewModel.terminalSnapshot())
         if (output.isBlank() || isFinishing || isDestroyed) return
 
-        val transcriptView = TextView(this).apply {
+        val transcriptView = object : androidx.appcompat.widget.AppCompatTextView(this@MainActivity) {
+            override fun onTextContextMenuItem(id: Int): Boolean {
+                if (id != android.R.id.copy || !hasSelection()) return super.onTextContextMenuItem(id)
+                val from = minOf(selectionStart, selectionEnd)
+                val to = maxOf(selectionStart, selectionEnd)
+                if (from >= 0 && to <= output.length) copyTerminalOutput(output.substring(from, to))
+                return true
+            }
+        }.apply {
             text = output
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, consoleLogAdapter.textSizeSp)
             typeface = android.graphics.Typeface.MONOSPACE
@@ -4380,9 +4385,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun copyTextToClipboard(label: String, text: String, logMessage: String) {
+        if (putSensitiveClip(label, text)) {
+            viewModel.log(logMessage)
+        } else {
+            Toast.makeText(this, R.string.notice_clipboard_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun putSensitiveClip(label: String, text: String): Boolean = try {
+        val clip = ClipData.newPlainText(label, text)
+        // The literal also works on releases before the named API 33 constant.
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-        viewModel.log(logMessage)
+        clipboard.setPrimaryClip(clip)
+        true
+    } catch (_: RuntimeException) {
+        // Clipboard policy or Binder size can reject a request. Never silently truncate it.
+        false
     }
 
 
@@ -5474,15 +5495,14 @@ class MainActivity : AppCompatActivity() {
         // A user can reopen the panel before ViewModel's 75 ms publication;
         // query its live transcript in that case, never display stale output.
         val followAfterCommand = !pinToTop && followConsoleAfterCommand
-        val lines = CompactLogRenderPolicy.boundedSnapshot(
-            if (pinToBottom || pinToTop || followAfterCommand) viewModel.terminalSnapshot()
+        val snapshot = if (pinToBottom || pinToTop || followAfterCommand) viewModel.terminalSnapshot()
             else pendingConsoleSnapshot ?: return
-        )
         pendingConsoleSnapshot = null
         if (followAfterCommand) followConsoleAfterCommand = false
 
-        val decision = CompactLogRenderPolicy.decide(lines, compactLogRenderState)
+        val decision = CompactLogRenderPolicy.decide(snapshot, compactLogRenderState)
         compactLogRenderState = decision.nextState
+        val lines = decision.nextState.renderedLines
 
         val layoutManager = rvConsoleOutput.layoutManager as? LinearLayoutManager
         val keepPinnedToBottom = !pinToTop && ConsoleAutoFollowPolicy.followOutput(
@@ -5502,7 +5522,7 @@ class MainActivity : AppCompatActivity() {
             consoleLogAdapter.replaceAll(lines)
         } else {
             consoleLogAdapter.removeFirst(decision.removeCount)
-            consoleLogAdapter.append(lines.drop(decision.startIndex))
+            consoleLogAdapter.append(lines.subList(decision.startIndex, lines.size))
         }
 
         when {

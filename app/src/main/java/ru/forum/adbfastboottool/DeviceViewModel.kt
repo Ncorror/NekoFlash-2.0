@@ -292,10 +292,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private var compactPublishScheduled = false
     private val publishCompact = Runnable {
-        synchronized(logLock) {
+        val snapshot = synchronized(logLock) {
             compactPublishScheduled = false
-            _logLines.value = lines.toList()
+            lines.toList()
         }
+        // LiveData invokes observers synchronously. Keep UI work outside the log lock.
+        _logLines.value = snapshot
     }
     private fun scheduleCompactPublishLocked() {
         if (!compactPublishScheduled) {
@@ -316,10 +318,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val isTerminalOperation: Boolean get() = terminalOperationId != null
     private var terminalPublishScheduled = false
     private val publishTerminal = Runnable {
-        synchronized(logLock) {
+        val snapshot = synchronized(logLock) {
             terminalPublishScheduled = false
-            _terminalLines.value = transcript.snapshot()
+            transcript.snapshot()
         }
+        // LiveData invokes observers synchronously. Keep UI work outside the log lock.
+        _terminalLines.value = snapshot
     }
 
     internal fun <T> withTerminalCommand(action: () -> T): T {
@@ -352,6 +356,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val lines    = initialLines.toMutableList()
     private val logLock  = Any()
+    private val logTimestamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
     private val operationStepLock = Any()
     private var operationStepSnapshot: List<OperationStep> = emptyList()
     private var logFile: File? = null
@@ -479,31 +484,35 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val stamp = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US).format(Date())
-        val seedInitialLines = !logFileConfigured
         val store = try {
             DiagnosticLogStore(logsDir, stamp)
         } catch (e: Exception) {
             log("⚠️ " + text(R.string.rev11_log_store_failed, e.message ?: e.javaClass.simpleName))
             return
         }
-        logStore = store
-        configuredWorkspacePath = workspaceKey
-        logFileConfigured = true
-        appendRawToLogFile(
-            "# NekoFlash compact log\n# Created: $stamp\n" +
-                "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# Raw protocol traffic is stored in trace-*.txt\n\n"
-        )
-        appendRawToTraceFile(
-            "# NekoFlash protocol trace\n# Created: $stamp\n" +
-                "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# This file may contain high-volume USB/Fastboot timing details.\n\n"
-        )
-        if (seedInitialLines) {
-            synchronized(logLock) { lines.forEach { appendRawToLogFile(formatLogLine(it)) } }
+        val createdLog = synchronized(logLock) {
+            // A write failure adds an in-memory warning. Never iterate the live list
+            // while writing the initial journal or seed it twice after rotation.
+            val initial = if (logFileConfigured) emptyList() else lines.toList()
+            logFile = null
+            traceLogFile = null
+            sessionSummaryFile = null
+            logStorageFailureNotified = false
+            logStore = store
+            configuredWorkspacePath = workspaceKey
+            logFileConfigured = true
+            appendRawToLogFile(
+                "# NekoFlash compact log\n# Created: $stamp\n" +
+                    "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# Raw protocol traffic is stored in trace-*.txt\n\n"
+            )
+            appendRawToTraceFile(
+                "# NekoFlash protocol trace\n# Created: $stamp\n" +
+                    "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# This file may contain high-volume USB/Fastboot timing details.\n\n"
+            )
+            initial.forEach { appendRawToLogFile(formatLogLine(it)) }
+            persistSessionSummary()
+            logFile
         }
-        val createdLog = store.currentCompactFile()
-        logFile = createdLog
-        traceLogFile = store.currentTraceFile()
-        persistSessionSummary()
         createdLog?.let { log(text(R.string.notice_log_file, it.absolutePath)) }
         log("ℹ️ " + text(R.string.rev11_log_trace_location_info))
     }
@@ -590,8 +599,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private fun notifyLogStorageFailure(error: Exception) {
         if (logStorageFailureNotified) return
         logStorageFailureNotified = true
-        val message = "❌ Diagnostic storage error: ${error.javaClass.simpleName}. Check free space; saved logs may be incomplete."
+        val message = text(R.string.notice_storage_write_failed, error.javaClass.simpleName)
         lines.add(message)
+        while (lines.size > 600) lines.removeAt(0)
         appendTerminalLocked(message)
         scheduleCompactPublishLocked()
     }
@@ -621,7 +631,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun formatLogLine(message: String): String {
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val stamp = logTimestamp.format(java.time.LocalDateTime.now())
         return "[$stamp] $message\n"
     }
 

@@ -11,7 +11,14 @@ internal class TerminalTranscript {
         while (lines.size > CompactLogRenderPolicy.MAX_VISIBLE_LINES) lines.removeFirst()
     }
     var preview: String = ""
-    fun snapshot(): List<String> = if (preview.isEmpty()) lines.toList() else lines.toList() + preview
+    fun snapshot(): List<String> {
+        if (preview.isEmpty()) return lines.toList()
+        return buildList(lines.size + 1) {
+            addAll(lines)
+            add(preview)
+        }
+    }
+
     fun clear() {
         lines.clear()
         preview = ""
@@ -21,7 +28,9 @@ internal class TerminalTranscript {
         private val ansiControlSequence = Regex("\u001B\\[[0-?]*[ -/]*[@-~]")
 
         fun plainText(lines: List<String>): String =
-            lines.joinToString("\n") { ansiControlSequence.replace(it, "") }
+            lines.joinToString("\n") {
+                if ('\u001B' in it) ansiControlSequence.replace(it, "") else it
+            }
 
         fun select(message: String, declaredLevel: DiagnosticLogPolicy.Level?,
                    userInput: Boolean, protocol: Boolean, terminalOperation: Boolean): String? {

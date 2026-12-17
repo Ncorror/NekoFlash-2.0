@@ -94,6 +94,19 @@ class TerminalTranscriptTest {
         )
     }
 
+    @Test fun publishingANewPreviewDoesNotMutatePriorSnapshots() {
+        val transcript = TerminalTranscript()
+        transcript.append("first")
+        transcript.preview = "typing"
+        val before = transcript.snapshot()
+        transcript.preview = ""
+        transcript.append("done")
+        assertEquals(listOf("first", "typing"), before)
+        assertEquals(listOf("first", "done"), transcript.snapshot())
+        transcript.clear()
+        assertEquals(listOf("first", "typing"), before)
+    }
+
     @Test fun clipboardTextContainsEveryRetainedLineInOrderIncludingDuplicates() {
         val lines = listOf("first", "same", "same", "last")
         assertEquals("first\nsame\nsame\nlast", TerminalTranscript.plainText(lines))

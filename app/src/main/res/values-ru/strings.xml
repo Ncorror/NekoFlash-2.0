@@ -104,7 +104,7 @@
     <string name="terminal_text_size_value">%1$dsp</string>
     <string name="terminal_zoom_in">Увеличить размер текста терминала</string>
     <string name="terminal_zoom_out">Уменьшить размер текста терминала</string>
-    <string name="terminal_copy_short">Копировать</string>
+    <string name="terminal_copy_short">Копировать всё</string>
     <string name="terminal_script_confirm_title">Подтвердите операцию Fastboot из скрипта</string>
     <string name="terminal_script_confirm_continue">ПРОДОЛЖИТЬ</string>
     <string name="terminal_delete_title">Удалить файл?</string>
@@ -918,4 +918,6 @@
     <string name="rom_script_cancelled">⚠️ Операция Fastboot отменена или не подтверждена</string>
     <string name="rom_script_var_name">❌ Недопустимое имя переменной getvar — %1$s</string>
     <string name="rom_script_target_unresolved">❌ Не удалось определить целевые разделы Fastboot для %1$s</string>
+    <string name="notice_clipboard_failed">Не удалось скопировать текст. Проверь доступ к буферу обмена.</string>
+    <string name="notice_storage_write_failed">❌ Не удалось записать диагностику (%1$s). Проверь свободное место. Журналы могут быть неполными.</string>
 </resources>

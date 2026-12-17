@@ -50,6 +50,19 @@ Power/VBUS sensitivity is plausible field context but **not proven**, because vo
 
 Selecting a ZIP is non-mutating. Transfer starts only after explicit Start/confirmation. Transfer completion alone is not automatically an install-success verdict; Recovery evidence controls installation classification. Near-complete Recovery disconnects can correctly remain `VERIFY_PENDING`.
 
+## Beta 1 validation queue · PR #123
+
+**Pending.** DEV 961 predates these changes. Record the candidate SHA, build number, phone roles, OS versions and connection type. Use disposable files and a test workspace.
+
+| Area | Action | Expected result |
+| --- | --- | --- |
+| Wi-Fi | Rotate during pairing. Connect, background the app and return with the network intact. Then turn Wi-Fi off. | The code is cleared on recreation. Discovery stops in the background. A real network loss clears the active state. No command is replayed. |
+| Files | Transfer a small fixture over USB and Wi-Fi. Rotate while listing, reselect the same folder and compare SHA-256 on both phones. | One transfer per request. Selection stays within its session. The host copy is in `Download/NekoFlash`. |
+| Terminal | Check a fresh profile and a saved size. Rotate, close and reopen. Compare `local id` and `adb shell id` separately. Exit an interactive session and cancel a harmless long command. | 10 sp on first use. Saved zoom persists. Input goes to the indicated phone. Exit and cancellation restore the prompt. |
+| Diagnostics | Use fictitious IDs in RU and EN. Compare the share copy, raw ZIP, copied selection and Copy all. Simulate a write error with a test storage provider. | The share copy masks identifiers. Raw data stays intact. Clipboard text matches the requested range. Storage failure shows one localized notice without a crash. |
+| Recovery | Use a simulated 100% transfer checkpoint and an expired ZIP grant. In Quick Flash select an exact partition and switch back without writing. | One interruption notice, no replay. Expired access requires reselecting the ZIP. The slot choice returns on an ordinary partition. |
+| Resources | Profile the same long terminal session and large log share on DEV 961 and the candidate. Record peak heap and frame delays with the terminal open and closed. | Report measurements and investigate regressions. Confirm the retained lines and final log records match the fixture. |
+
 ## Qualification rule
 
 A PASS is scoped to the tested device, firmware, build and operation. Do not generalize one phone's result to every USB controller/bootloader. Do not rerun destructive scenarios merely to reproduce already accepted evidence unless code/hardware scope changes.

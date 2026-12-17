@@ -104,7 +104,7 @@
     <string name="terminal_text_size_value">%1$dsp</string>
     <string name="terminal_zoom_in">Increase terminal text size</string>
     <string name="terminal_zoom_out">Decrease terminal text size</string>
-    <string name="terminal_copy_short">Copy</string>
+    <string name="terminal_copy_short">Copy all</string>
     <string name="terminal_script_confirm_title">Confirm Fastboot script operation</string>
     <string name="terminal_script_confirm_continue">CONTINUE</string>
     <string name="terminal_delete_title">Delete file?</string>
@@ -912,4 +912,6 @@ This cannot be undone.</string>
     <string name="rom_script_cancelled">⚠️ Fastboot operation cancelled or not confirmed</string>
     <string name="rom_script_var_name">❌ Invalid getvar name — %1$s</string>
     <string name="rom_script_target_unresolved">❌ Fastboot could not determine the target partitions for %1$s</string>
+    <string name="notice_clipboard_failed">Could not copy the text. Check clipboard access.</string>
+    <string name="notice_storage_write_failed">❌ Could not write diagnostics (%1$s). Check free space. Logs may be incomplete.</string>
 </resources>
