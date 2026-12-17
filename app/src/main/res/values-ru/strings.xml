@@ -231,7 +231,7 @@
     <string name="terminal_pty_guide">sh открывает сессию на этом телефоне и сохраняет переменные до выхода. adb shell открывает сессию на втором телефоне. Ввод и клавиши идут прямо в сессию. Для смены телефона введи exit.</string>
     <string name="terminal_su_guide">su запрашивает root на этом телефоне. В обычной строке проверь local su -c id или adb shell su -c id. SU? означает запрос. Только uid=0 подтверждает root.</string>
     <string name="terminal_tools_guide">Лупа вставляет команду из истории, пример или локальный путь. Кнопка клавиатуры открывает стрелки, размер текста и клавиши сессии. Системная оболочка — sh. Для синтаксиса Bash нужен установленный Bash.</string>
-    <string name="terminal_keys_exit">Завершить ввод</string>
+    <string name="terminal_keys_exit">Выйти</string>
     <string name="terminal_session_title">Интерактивный режим</string>
     <string name="terminal_bare">После %1$s нужна команда. Нажми лупу, чтобы выбрать пример.</string>
     <string-array name="local_terminal_help">
@@ -347,7 +347,13 @@
     <string name="logs_current_json">Сводка сессии (JSON)</string>
     <string name="logs_history">Все файлы журналов</string>
     <string name="logs_open_folder">Открыть папку журналов</string>
-    <string name="logs_clear_console">Очистить консоль</string>
+    <string name="logs_zip_preview">Что попадёт в ZIP</string>
+    <string name="logs_preview_loading">Проверяю список файлов…</string>
+    <string name="logs_preview_summary">Файлов сейчас • %1$d · %2$s. Состав может измениться до сохранения.</string>
+    <string name="logs_preview_more">Ещё файлов • %1$d</string>
+    <string name="logs_preview_incomplete">Не удалось проверить весь список.</string>
+    <string name="logs_clear_console_detail">История команд и файлы журналов сохранятся.</string>
+    <string name="logs_clear_console">Очистить экран</string>
     <string name="logs_delete_old">Удалить старые журналы</string>
     <string name="logs_no_files">Файлы журналов ещё не созданы.</string>
     <string name="logs_preview">Просмотр</string>

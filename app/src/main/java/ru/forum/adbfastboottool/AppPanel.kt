@@ -125,7 +125,8 @@ internal class AppPanel(private val context: Context, title: Int, icon: Int) {
         setView(row)
     }
 
-    fun disclosure(label: Int, content: CharSequence) {
+    fun disclosure(label: Int, content: CharSequence, onFirstOpen: ((TextView) -> Unit)? = null) {
+        var opened = false
         val detail = textView(content, 14f, R.color.text_secondary).apply {
             visibility = View.GONE
             setPaddingRelative(dp(4), 0, dp(4), dp(6))
@@ -135,6 +136,10 @@ internal class AppPanel(private val context: Context, title: Int, icon: Int) {
         ViewCompat.setStateDescription(toggle, context.getText(R.string.panel_collapsed))
         toggle.setOnClickListener {
             val expand = detail.visibility != View.VISIBLE
+            if (expand && !opened) {
+                opened = true
+                onFirstOpen?.invoke(detail)
+            }
             detail.visibility = if (expand) View.VISIBLE else View.GONE
             toggle.setIconResource(if (expand) R.drawable.ic_expand_less else R.drawable.ic_expand_more)
             toggle.isSelected = expand

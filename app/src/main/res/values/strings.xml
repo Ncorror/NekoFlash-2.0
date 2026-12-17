@@ -231,7 +231,7 @@
     <string name="terminal_pty_guide">sh starts a local session and keeps variables until exit. adb shell opens a session on the other phone. Input and special keys go directly to that session. Exit before switching phones.</string>
     <string name="terminal_su_guide">su requests root on this phone. Use local su -c id or adb shell su -c id from the normal command line. SU? means a request. Only uid=0 confirms root.</string>
     <string name="terminal_tools_guide">Search inserts a command from history, an example or a local path. The keyboard button shows arrows, text size and session keys. The system shell is sh. Bash syntax requires a real Bash installation.</string>
-    <string name="terminal_keys_exit">End input</string>
+    <string name="terminal_keys_exit">Exit</string>
     <string name="terminal_session_title">Interactive mode</string>
     <string name="terminal_bare">Enter a command after %1$s. Use search to choose an example.</string>
     <string-array name="local_terminal_help">
@@ -343,7 +343,13 @@ This cannot be undone.</string>
     <string name="logs_current_json">Session summary JSON</string>
     <string name="logs_history">All log files</string>
     <string name="logs_open_folder">Open logs folder</string>
-    <string name="logs_clear_console">Clear Console screen</string>
+    <string name="logs_zip_preview">Preview ZIP contents</string>
+    <string name="logs_preview_loading">Checking file list…</string>
+    <string name="logs_preview_summary">Current files • %1$d · %2$s. Contents may change before saving.</string>
+    <string name="logs_preview_more">Additional files • %1$d</string>
+    <string name="logs_preview_incomplete">Could not check the entire list.</string>
+    <string name="logs_clear_console_detail">Keeps command history and saved logs.</string>
+    <string name="logs_clear_console">Clear screen</string>
     <string name="logs_delete_old">Delete old logs</string>
     <string name="logs_no_files">No log files have been created yet.</string>
     <string name="logs_preview">Preview</string>

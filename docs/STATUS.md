@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 16 December 2026
+**Updated:** 17 December 2026
 
 ## Signed release
 
@@ -17,7 +17,9 @@ Public assets are the signed APK, its SHA-256 file and the required filesystem c
 
 ## Development snapshot
 
-### Terminal follow-up · 16 December 2026
+### Terminal follow-up · 17 December 2026
+
+The existing Stop button becomes Exit during a live session. It interrupts the session without appending text to a partial line. Clear screen keeps command history and log files. Expand the ZIP preview before saving to see the current file count, total size and up to 20 entry names. The archive is created later and includes all eligible records, including the latest diagnostic flush.
 
 PR #123 remains open for phone testing. Baseline DEV 958 (1dcc90f). An ambiguous ADB OPEN no longer replays a shell command. Legacy timeout is an error. Interrupted redirection keeps the original file and stores nonempty fragments as separate .partial files. Explicit Stop still saves a streaming capture. Nonzero exit codes remain visible. A local command has closed stdin and a cancellable process group.
 

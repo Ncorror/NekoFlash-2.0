@@ -37,6 +37,7 @@ internal class TerminalControls(
     private val palette = screen.findViewById<View>(R.id.btnTerminalPalette)
     private val tools = screen.findViewById<HorizontalScrollView>(R.id.terminalTools)
     private val toggle = screen.findViewById<View>(R.id.btnTerminalTools)
+    private val stop = screen.findViewById<TextView>(R.id.btnTerminalStop)
     private val keys = screen.findViewById<LinearLayout>(R.id.terminalKeys)
     private var lastSession: String? = null
 
@@ -85,6 +86,11 @@ internal class TerminalControls(
         keys.isVisible = session != null
         if (session != lastSession) {
             lastSession = session
+            // Reuse Stop. Never type "exit" into an unfinished command or a running program.
+            stop.setText(if (session == null) R.string.terminal_stop_button else R.string.terminal_keys_exit)
+            stop.contentDescription = screen.getText(
+                if (session == null) R.string.layout_operation_cancel else R.string.terminal_keys_exit
+            )
             tools.scrollTo(0, 0)
             if (session == null) expand(false)
         }

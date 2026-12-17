@@ -1966,7 +1966,10 @@ class AdbProtocol private constructor(
         synchronized(interactiveShellLock) {
             val session = interactiveShellSession ?: return false
             session.stopRequested = true
-            session.stdinQueue.add("exit\n".toByteArray(Charsets.UTF_8))
+            session.stdinQueue.clear()
+            // The owner closes this ADB stream in finally. Do not send Enter or
+            // an EOF to a foreground program that might consume a partial line.
+            cancelled = true
         }
         onLog("⏹ Interactive adb shell close requested")
         return true
@@ -2083,11 +2086,6 @@ class AdbProtocol private constructor(
                 break
             }
             consumeInteractiveShellV2Packets(stream, stdoutDisplay, stderrDisplay, onExit)
-        }
-        if (shouldCloseInteractiveShell() && !isInteractiveShellCloseStdinSent()) {
-            if (writeShellPacket(stream, SHELL_ID_CLOSE_STDIN, EMPTY_PAYLOAD)) {
-                markInteractiveShellCloseStdinSent()
-            }
         }
     }
 
@@ -2220,19 +2218,7 @@ class AdbProtocol private constructor(
 
     private fun pollInteractiveShellInput(): ByteArray? = synchronized(interactiveShellLock) {
         val session = interactiveShellSession ?: return@synchronized null
-        if (session.stdinQueue.isEmpty()) null else session.stdinQueue.removeFirst()
-    }
-
-    private fun shouldCloseInteractiveShell(): Boolean = synchronized(interactiveShellLock) {
-        interactiveShellSession?.stopRequested == true
-    }
-
-    private fun isInteractiveShellCloseStdinSent(): Boolean = synchronized(interactiveShellLock) {
-        interactiveShellSession?.closeStdinSent == true
-    }
-
-    private fun markInteractiveShellCloseStdinSent() {
-        synchronized(interactiveShellLock) { interactiveShellSession?.closeStdinSent = true }
+        if (session.stopRequested || session.stdinQueue.isEmpty()) null else session.stdinQueue.removeFirst()
     }
 
     private fun clearInteractiveShellSession() {
@@ -2539,7 +2525,6 @@ class AdbProtocol private constructor(
     private class InteractiveShellSession {
         val stdinQueue: ArrayDeque<ByteArray> = ArrayDeque()
         var stopRequested: Boolean = false
-        var closeStdinSent: Boolean = false
     }
 
     private data class AdbStream(

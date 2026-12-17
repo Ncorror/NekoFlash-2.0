@@ -211,6 +211,12 @@ class TerminalAndImportAndroidTest {
                     command(activity, "sh")
                 }
                 waitUntil("interactive local session") { vm().interactiveTarget() == "LOCAL · sh" }
+                waitUi(scenario, "contextual shell controls") { activity ->
+                    activity.findViewById<View>(R.id.btnTerminalPalette).visibility == View.GONE &&
+                        activity.findViewById<View>(R.id.terminalKeys).visibility == View.VISIBLE &&
+                        activity.findViewById<TextView>(R.id.btnTerminalStop).text.toString() ==
+                            activity.getString(R.string.terminal_keys_exit)
+                }
                 assertTrue(vm().sendTerminalKeys("export NF_TEST=retained\n".toByteArray()))
                 assertTrue(vm().sendTerminalKeys("echo check-\$NF_TEST\n".toByteArray()))
                 waitUntil("local shell environment") { vm().terminalSnapshot().any { it.contains("check-retained") } }

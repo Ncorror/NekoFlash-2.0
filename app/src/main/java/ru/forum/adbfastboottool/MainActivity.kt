@@ -2830,6 +2830,26 @@ class MainActivity : AppCompatActivity() {
         AppPanel(this, R.string.logs_export_zip, R.drawable.ic_panel_archive).apply {
             text(getString(R.string.panel_transfer))
             info(getString(R.string.panel_export_warning), getString(R.string.logs_export_raw_warning), R.color.log_warning)
+            disclosure(R.string.logs_zip_preview, getString(R.string.logs_preview_loading)) { detail ->
+                lifecycleScope.launch {
+                    val snapshot = withContext(Dispatchers.IO) {
+                        runCatching { DiagnosticEvidenceArchive.preview(diagnosticEvidenceDirectories()) }.getOrNull()
+                    }
+                    if (!detail.isAttachedToWindow) return@launch
+                    detail.text = buildString {
+                        if (snapshot != null) {
+                            append(getString(R.string.logs_preview_summary, snapshot.count, HumanReadable.bytes(snapshot.bytes)))
+                            for (name in snapshot.names) append("\n").append(name)
+                            val more = snapshot.count - snapshot.names.size
+                            if (more > 0) append("\n").append(getString(R.string.logs_preview_more, more))
+                        }
+                        if (snapshot == null || snapshot.incomplete) {
+                            if (isNotEmpty()) append("\n")
+                            append(getString(R.string.logs_preview_incomplete))
+                        }
+                    }
+                }
+            }
             primary(R.string.logs_export_continue, R.drawable.ic_device_folder) {
                 val filename = "NekoFlash-diagnostics-${System.currentTimeMillis()}.zip"
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -2925,7 +2945,8 @@ class MainActivity : AppCompatActivity() {
             row(getString(R.string.logs_open_folder), R.drawable.ic_device_folder) { openLogsFolder() }
             section(R.string.panel_log_tools)
             row(getString(R.string.rev26_terminal_copy), R.drawable.ic_terminal_copy) { copyTerminalOutput() }
-            row(getString(R.string.logs_clear_console), R.drawable.ic_panel_terminal, destructive = true) {
+            row(getString(R.string.logs_clear_console), R.drawable.ic_panel_terminal,
+                detail = getString(R.string.logs_clear_console_detail), destructive = true) {
                 viewModel.clearTerminal()
             }
             if (oldCount > 0) {
