@@ -45,7 +45,7 @@ jobs:
           test -s gradle/wrapper/gradle-wrapper.jar
           test -s gradle/wrapper/gradle-wrapper.properties
           git ls-files --error-unmatch gradle/wrapper/gradle-wrapper.jar >/dev/null
-          sha256sum gradle/wrapper/gradle-wrapper.jar
+          echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check -
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
@@ -71,6 +71,17 @@ jobs:
           python3 tests/check_docs.py
           python3 tests/check_tester_kit.py
           python3 tests/check_diagnostic_zip_verifier.py
+
+      - name: Record resolved release dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/nekoflash-release-dependencies.txt"
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain | tee "$report"
+          if grep -Eq ' FAILED[[:space:]]*$' "$report"; then
+            echo "::error::Release runtime graph has unresolved dependencies"
+            exit 1
+          fi
 
       - name: Native transfer deadline regression tests
         run: |

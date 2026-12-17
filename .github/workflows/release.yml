@@ -237,7 +237,7 @@ jobs:
             gradle/wrapper/gradle-wrapper.jar \
             >/dev/null
 
-          sha256sum gradle/wrapper/gradle-wrapper.jar
+          echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check -
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6

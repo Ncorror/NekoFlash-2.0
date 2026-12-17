@@ -17,8 +17,8 @@ Public assets are the signed APK, its SHA-256 file and the required filesystem c
 
 ## Road to 6.0.0
 
-1. **Application polish and reliability (in progress).** Review Russian and English app messages, theme consistency, Flash and its queue, Sideload, Unlock, the terminal and device files. Address connection lifecycle, cancellation and recovery. Remove redundant UI code while preserving expert operations and raw device output.
-2. **Pre-release preparation.** Audit dependencies, resource use and security. Align the website, documentation, release notes and test scenarios with the candidate.
+1. **Application polish and reliability (implemented, validation pending).** Review Russian and English app messages, theme consistency, Flash and its queue, Sideload, Unlock, the terminal and device files. Address connection lifecycle, cancellation and recovery. Remove redundant UI code while preserving expert operations and raw device output.
+2. **Pre-release preparation (source review complete, validation pending).** Audit dependencies, resource use and security. Align the website, documentation, release notes and test scenarios with the candidate.
 3. **Validation and Beta 1.** Run automation and physical phone checks, resolve regressions, then merge PR #123 and prepare 6.0.0-beta1. Keep the PR open until phone validation.
 4. **Release.** Triage tester feedback, fix blockers, verify a release candidate and publish 6.0.0 when ready.
 
@@ -38,7 +38,19 @@ DEV signing stays unchanged. Test runs are deferred. The last tested baseline is
 - Terminal controls allow longer labels and retain the expanded tools row when the screen is recreated for the same session and target. The closed terminal no longer updates an invisible preview. ANSI colors are reused across rows.
 - 33 new RU/EN string pairs cover USB, Fastboot, Mi Unlock, Recovery, diagnostics and file selection. The operation center reads the leading severity marker. Conflicting `-s` selectors in a script stop that command before USB dispatch. Bootloader replies stay intact.
 
-**Validation pending.** Static checks cover Kotlin syntax, XML, resource references and matching translation arguments. Regression scenarios now include restart after interruption, a stale ZIP grant, reopening terminal output and restoring its controls. No Android build, tests or new APK for these changes. Next, review dependencies, resource use and security before updating the release documentation and site. Keep PR #123 open for the phone checks in stage 3.
+**Validation pending.** Static checks cover Kotlin syntax, XML, resource references and matching translation arguments. Regression scenarios now include restart after interruption, a stale ZIP grant, reopening terminal output and restoring its controls. No Android build, tests or new APK for these changes. Stage 1 ends at `2749694`.
+
+### Stage 2 · 17 December 2026
+
+[Application and documentation](https://github.com/Ncorror/NekoFlash-2.0/commit/59a57ae0dad139e1cadad1029c6dd26adbb2034e) in [PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123)
+
+- Sharing a log grants access to a temporary filtered copy only. Added RU/EN coverage for serial mismatches, USB and Wi-Fi details and Mi identifiers. Full ZIP exports and raw logs stay intact. Terminal Copy all and selection mark clipboard contents sensitive.
+- Log initialization snapshots the existing rows before attempting writes. A write failure can append a warning without invalidating the iteration. UI observers receive snapshots outside the writer lock. Terminal rendering avoids a duplicate bounded copy and sharing reuses the filter across lines.
+- Updated both READMEs, privacy and security notes, the unreleased changelog, [device checks](HARDWARE_VALIDATION.md) and the English and Russian help and ADB guides. The website changes await the Pages workflow after merge. The signed download remains Alpha 15.
+- Direct dependencies use fixed versions (12 runtime, 4 test). JitPack is restricted to the two wireless ADB modules. No library versions changed. The previous Wrapper JAR matched Gradle 8.4. The replacement and the distribution pin now both match [Gradle 8.13 checksums](https://gradle.org/release-checksums/). Build and release workflows check the Wrapper JAR before running Gradle. CI also prints the release runtime dependency graph and rejects unresolved entries.
+- Static review found matching argument lists for 854 EN/RU strings. The 18 Pages templates reproduced the existing published HTML before edits. With the new text, 156 internal page and fragment links resolved, 29 JSON-LD blocks parsed and the sitemap covered all 18 pages.
+
+**Next, stage 3.** Use the current PR head for the first new build. Review the resolved runtime graph and advisories, run repository checks, JVM tests, lint and installed-app checks on API 26/34. Measure memory and responsiveness, then complete the phone checks. DEV 961 remains the last tested baseline. No performance figures, new APK or hardware results are claimed for stages 1 and 2. Keep the PR open until phone validation.
 
 ## Development snapshot
 
