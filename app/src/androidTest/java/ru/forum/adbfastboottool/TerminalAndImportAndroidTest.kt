@@ -25,6 +25,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.descendants
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -205,6 +206,10 @@ class TerminalAndImportAndroidTest {
                 )
                 waitUntil("host command complete") { vm().localTerminalRunning.value != true }
                 scenario.onActivity { activity ->
+                    if (!expanded(activity)) activity.findViewById<View>(R.id.btnTerminalOpen).performClick()
+                }
+                waitUi(scenario, "terminal open before live input") { expanded(it) }
+                scenario.onActivity { activity ->
                     assertEquals(View.GONE, activity.findViewById<View>(R.id.terminalTools).visibility)
                     activity.findViewById<View>(R.id.btnTerminalTools).performClick()
                     assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.terminalTools).visibility)
@@ -220,6 +225,7 @@ class TerminalAndImportAndroidTest {
                 assertTrue(vm().sendTerminalKeys("export NF_TEST=retained\n".toByteArray()))
                 assertTrue(vm().sendTerminalKeys("echo check-\$NF_TEST\n".toByteArray()))
                 waitUntil("local shell environment") { vm().terminalSnapshot().any { it.contains("check-retained") } }
+                AndroidUiCapture.save(scenario, "terminal-live.png")
                 assertTrue(vm().sendTerminalKeys("exit 7\n".toByteArray()))
                 waitUntil("interactive exit status") {
                     vm().interactiveTarget() == null && vm().terminalSnapshot().contains("exit: 7")
@@ -753,6 +759,9 @@ class TerminalAndImportAndroidTest {
             scenario.onActivity { activity ->
                 val editor = activity.findViewById<PtyInputEditText>(R.id.etCommand)
                 val sent = mutableListOf<ByteArray>()
+                val originalReview = requireNotNull(editor.reviewPaste)
+                val reviews = mutableListOf<String>()
+                editor.reviewPaste = { reviews.add(it) }
                 editor.configurePty(
                     rawMode = { true },
                     sink = { bytes -> sent.add(bytes.copyOf()); true }
@@ -780,9 +789,19 @@ class TerminalAndImportAndroidTest {
                     // Test the actual Android context-menu paste route,
                     // not only IME commitText. Never read the user's clipboard.
                     val clipboard = activity.getSystemService(ClipboardManager::class.java)
-                    clipboard.setPrimaryClip(ClipData.newPlainText("REV38 fixture", "echo Байт\n"))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("REV38 fixture", "echo Байт"))
                     assertTrue(editor.onTextContextMenuItem(android.R.id.paste))
-                    assertArrayEquals("echo Байт\n".toByteArray(Charsets.UTF_8), sent.last())
+                    assertArrayEquals("echo Байт".toByteArray(Charsets.UTF_8), sent.last())
+                    assertTrue(reviews.isEmpty())
+                    val count = sent.size
+                    val trailingEnter = "echo Байт\n"
+                    val twoPhones = "adb shell id\r\nlocal id"
+                    clipboard.setPrimaryClip(ClipData.newPlainText("REV38 fixture", trailingEnter))
+                    assertTrue(editor.onTextContextMenuItem(android.R.id.paste))
+                    assertTrue(input.commitText(twoPhones, 1))
+                    assertTrue(input.setComposingText(twoPhones, 1))
+                    assertEquals(listOf(trailingEnter, twoPhones, twoPhones), reviews)
+                    assertEquals("Pasting Enter must not submit a command", count, sent.size)
                     if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
                     else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
 
@@ -807,12 +826,44 @@ class TerminalAndImportAndroidTest {
                     assertTrue(rejected.commitText("local", 1))
                     assertTrue(editor.text.toString().contains("local"))
                 } finally {
+                    editor.reviewPaste = originalReview
                     editor.configurePty(
-                        rawMode = { vm().isInteractiveAdbShellActive() },
-                        sink = { bytes -> vm().sendInteractiveAdbShellBytes(bytes) }
+                        rawMode = { vm().interactiveIdentity() != null },
+                        sink = { bytes -> vm().sendTerminalKeys(bytes) }
                     )
                     editor.text?.clear()
                 }
+            }
+
+            // Exercise the real chooser and palette as well as the raw IME boundary.
+            lateinit var dialog: AlertDialog
+            fun rows() = (dialog.window!!.decorView as android.view.ViewGroup).descendants
+                .filterIsInstance<android.widget.ListView>().first { it.adapter != null && it.isShown }
+            val before = vm().terminalSnapshot().count { it == "> adb shell id" }
+            scenario.onActivity { activity ->
+                val controls = field(activity, "terminalControls") as TerminalControls
+                dialog = requireNotNull(controls.review("adb shell id\nlocal pwd"))
+            }
+            AndroidUiCapture.save(scenario, "terminal-paste.png")
+            scenario.onActivity { activity ->
+                val list = rows()
+                assertEquals(2, list.count)
+                assertTrue(list.getItemAtPosition(0).toString().startsWith("ADB"))
+                assertTrue(list.getItemAtPosition(1).toString().startsWith("LOCAL"))
+                assertTrue(list.performItemClick(list.getChildAt(0), 0, 0L))
+                val editor = activity.findViewById<EditText>(R.id.etCommand)
+                assertEquals("adb shell id", editor.text.toString())
+                assertEquals("ADB", activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
+                editor.setText("adb shell")
+                dialog = (field(activity, "terminalControls") as TerminalControls).search()
+            }
+            AndroidUiCapture.save(scenario, "terminal-palette.png")
+            scenario.onActivity { activity ->
+                val list = rows()
+                val index = (0 until list.count).first { list.getItemAtPosition(it) == "adb shell id" }
+                assertTrue(list.performItemClick(list.getChildAt(index - list.firstVisiblePosition), index, index.toLong()))
+                assertEquals("adb shell id", activity.findViewById<EditText>(R.id.etCommand).text.toString())
+                assertEquals(before, vm().terminalSnapshot().count { it == "> adb shell id" })
             }
         }
     }

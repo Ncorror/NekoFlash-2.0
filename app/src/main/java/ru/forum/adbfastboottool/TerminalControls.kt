@@ -14,6 +14,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
@@ -45,7 +46,7 @@ internal class TerminalControls(
         toggle.setOnClickListener { expand(!tools.isVisible) }
         palette.setOnClickListener { if (vm.interactiveTarget() == null) search() }
         editor.doAfterTextChanged { render() }
-        editor.reviewPaste = ::review
+        editor.reviewPaste = { review(it) }
         for ((key, byte) in listOf("Ctrl+C" to 3, "Ctrl+D" to 4, "Tab" to 9, "Esc" to 27)) {
             keys.addView(TextView(screen).apply {
                 text = key
@@ -103,9 +104,9 @@ internal class TerminalControls(
         editor.requestFocus()
     }
 
-    fun review(input: String) {
+    fun review(input: String): AlertDialog? {
         val lines = TerminalInput.lines(input)
-        if (lines.isEmpty()) return
+        if (lines.isEmpty()) return null
         // Bind a deferred paste to the exact session that received it.
         val session = vm.interactiveIdentity()
         val label = vm.interactiveTarget()
@@ -127,6 +128,7 @@ internal class TerminalControls(
             else if (line.none { it.isISOControl() }) vm.sendTerminalKeys(line.toByteArray())
             else vm.appendLocalTerminalOutput(screen.getString(R.string.terminal_input_rejected))
         }
+        return dialog
     }
 
     private fun column() = LinearLayout(screen).apply {
@@ -134,7 +136,7 @@ internal class TerminalControls(
         setPaddingRelative(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(12))
     }
 
-    private fun search() {
+    internal fun search(): AlertDialog {
         val field = EditText(screen).apply {
             hint = screen.getText(R.string.terminal_search_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -184,6 +186,7 @@ internal class TerminalControls(
         dialog.setOnDismissListener { lookup?.cancel() }
         update()
         dialog.show()
+        return dialog
     }
 
     private class CommandRows(private val screen: AppCompatActivity) : BaseAdapter() {
