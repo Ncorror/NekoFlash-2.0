@@ -32,6 +32,19 @@ for workflow in (build, release):
     gate = f"echo '{jar_sha}  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check -"
     assert workflow.index(gate) < workflow.index("./gradlew "), "Verify wrapper before execution"
 
+# Lint reports these third-party classes at JAR granularity. Require a fresh
+# review if the caller or code path changes, even with the same BC binaries.
+app_build = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+assert "implementation('com.github.rhythmcache:adb-kt:1.0.13')" in app_build, (
+    "Review wireless TLS usage and lint.xml before changing adb-kt"
+)
+for source in (ROOT / "app/src/main").rglob("*"):
+    if source.suffix in (".java", ".kt"):
+        code = source.read_text(encoding="utf-8")
+        assert not re.search(r"org\.bouncycastle\.(?:est|jsse)\b|\bgetTrustAllTrustManager\b", code), (
+            f"{source}: review the Bouncy Castle trust manager exceptions in lint.xml"
+        )
+
 # The raw ZIP uses a document selected by the user. Only temporary copies use FileProvider.
 paths = ElementTree.parse(ROOT / "app/src/main/res/xml/file_paths.xml").getroot()
 assert [(node.tag, node.get("path")) for node in paths] == [("cache-path", "shared-logs/")]

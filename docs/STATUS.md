@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 17 December 2026
+**Updated:** 18 December 2026
 
 ## Signed release
 
@@ -17,14 +17,14 @@ Public assets are the signed APK, its SHA-256 file and the required filesystem c
 
 ## Road to 6.0.0
 
-1. **Application polish and reliability (implemented, validation pending).** Review Russian and English app messages, theme consistency, Flash and its queue, Sideload, Unlock, the terminal and device files. Address connection lifecycle, cancellation and recovery. Remove redundant UI code while preserving expert operations and raw device output.
-2. **Pre-release preparation (source review complete, validation pending).** Audit dependencies, resource use and security. Align the website, documentation, release notes and test scenarios with the candidate.
+1. **Application polish and reliability (implemented, hardware checks pending).** Review Russian and English app messages, theme consistency, Flash and its queue, Sideload, Unlock, the terminal and device files. Address connection lifecycle, cancellation and recovery. Remove redundant UI code while preserving expert operations and raw device output.
+2. **Pre-release preparation (source review complete, hardware checks pending).** Audit dependencies, resource use and security. Align the website, documentation, release notes and test scenarios with the candidate.
 3. **Validation and Beta 1.** Run automation and physical phone checks, resolve regressions, then merge PR #123 and prepare 6.0.0-beta1. Keep the PR open until phone validation.
 4. **Release.** Triage tester feedback, fix blockers, verify a release candidate and publish 6.0.0 when ready.
 
-DEV signing stays unchanged. Test runs are deferred. The last tested baseline is [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0`. The 10 sp default was committed in `6e2f1f9` after that build.
+DEV signing stays unchanged. The comparison baseline is [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0`. The 10 sp default was committed in `6e2f1f9` after that build.
 
-### Stage 1 changes awaiting validation
+### Stage 1 · 17 December 2026
 
 - Wi-Fi keeps the form and service hint through rotation, never the PIN. Manual entry supersedes pending automatic pairing. An obsolete discovery callback cannot restore a lost endpoint.
 - The file browser shares an in-flight LIST across rotation. It restores the selection and scroll anchor by name in the same folder and session. Uploads and downloads never restart automatically. Both connection changes are in `c1e40e2`.
@@ -38,7 +38,7 @@ DEV signing stays unchanged. Test runs are deferred. The last tested baseline is
 - Terminal controls allow longer labels and retain the expanded tools row when the screen is recreated for the same session and target. The closed terminal no longer updates an invisible preview. ANSI colors are reused across rows.
 - 33 new RU/EN string pairs cover USB, Fastboot, Mi Unlock, Recovery, diagnostics and file selection. The operation center reads the leading severity marker. Conflicting `-s` selectors in a script stop that command before USB dispatch. Bootloader replies stay intact.
 
-**Validation pending.** Static checks cover Kotlin syntax, XML, resource references and matching translation arguments. Regression scenarios now include restart after interruption, a stale ZIP grant, reopening terminal output and restoring its controls. No Android build, tests or new APK for these changes. Stage 1 ends at `2749694`.
+Stage 1 ends at `2749694`. Regression scenarios include restart after interruption, a stale ZIP grant, reopening terminal output and restoring its controls.
 
 ### Stage 2 · 17 December 2026
 
@@ -50,13 +50,20 @@ DEV signing stays unchanged. Test runs are deferred. The last tested baseline is
 - Direct dependencies use fixed versions (12 runtime, 4 test). JitPack is restricted to the two wireless ADB modules. No library versions changed. The previous Wrapper JAR matched Gradle 8.4. The replacement and the distribution pin now both match [Gradle 8.13 checksums](https://gradle.org/release-checksums/). Build and release workflows check the Wrapper JAR before running Gradle. CI also prints the release runtime dependency graph and rejects unresolved entries.
 - Static review found matching argument lists for 854 EN/RU strings. The 18 Pages templates reproduced the existing published HTML before edits. With the new text, 156 internal page and fragment links resolved, 29 JSON-LD blocks parsed and the sitemap covered all 18 pages.
 
-**Next, stage 3.** Use the current PR head for the first new build. Review the resolved runtime graph and advisories, run repository checks, JVM tests, lint and installed-app checks on API 26/34. Measure memory and responsiveness, then complete the phone checks. DEV 961 remains the last tested baseline. No performance figures, new APK or hardware results are claimed for stages 1 and 2. Keep the PR open until phone validation.
+### Stage 3 · 18 December 2026
+
+[PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) tracks the tested APK, latest Android CI result and outstanding phone checks. Keep this PR open until [hardware validation](HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) is complete.
+
+- [DEV 962](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50159990533) passed 570 JVM tests. Lint found eleven typography issues. The fix preserves literal command-line flags and corrects three ellipses.
+- [DEV 963](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50371627204) at `971dc2e` passed 572 JVM tests. The release dependency report confirmed all four Bouncy Castle modules at 1.87. Five Lint findings in two new JARs blocked that build before the emulator jobs. Review of BC [EST](https://github.com/bcgit/bc-java/blob/r1rv87/pkix/src/main/java/org/bouncycastle/est/jcajce/JcaJceUtils.java) and [BCJSSE](https://github.com/bcgit/bc-java/blob/r1rv87/tls/src/main/java/org/bouncycastle/jsse/BCX509ExtendedTrustManager.java) identified an unused EST helper and four abstract method declarations. [adb-kt 1.0.13](https://github.com/rhythmcache/adb-kt/blob/v1.0.13/lib/src/main/kotlin/io/github/rhythmcache/adb/pairing/PairingTlsSocket.kt) uses lightweight TLS. The existing Lint exceptions now match only the two reviewed Gradle cache paths, including their artifact hashes. Source checks flag direct EST and BCJSSE use. Wireless pairing and device authentication are unchanged.
+- Terminal snapshots with a live prompt use a single detached array. Log sharing skips regex passes when required delimiters are absent. A local JDK 21 comparison with DEV 961 used two warmups and seven samples. Median thread allocations fell from 48.12 to 12.05 MB for 1,000 snapshots with 3,000 rows and a prompt, 88.61 to 30.99 MB for 150 plain-text conversions and 75.00 to 57.50 MB for one filtered 8,192-line export. These are cumulative allocations for the synthetic workloads. Phone memory and UI timings require separate measurements.
+- The installed-app suite sends 3,200 rows each with the terminal closed and open, checks the most recent 3,000 and verifies all 8,192 lines of a filtered copy. The instrumentation log records heap samples, process PSS and available frame timings. Check the latest successful run in the PR before installing. Physical device results are still pending.
 
 ## Development snapshot
 
 ### Terminal follow-up · 17 December 2026
 
-The terminal now defaults to 10 sp when no zoom preference is stored. The output and transcript share the selected size. Existing manual choices and the 9–20 sp range are unchanged. This change follows [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0` and awaits testing.
+The terminal now defaults to 10 sp when no zoom preference is stored. The output and transcript share the selected size. Existing manual choices and the 9–20 sp range are unchanged. This change follows [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0` and awaits phone testing.
 
 On Android 16 (API 36, arm64), a phone screenshot confirms that `local su -c id` returned `uid=0(root)` in a KernelSU context. The ADB command was rejected with no device connected. Remote root and interactive sessions remain unverified on hardware. That build still showed the disconnected ADB notice in English in the Russian UI.
 
