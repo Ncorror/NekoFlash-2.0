@@ -461,9 +461,14 @@ class TerminalAndImportAndroidTest {
                 assertTrue(vm().terminalSnapshot().any { line -> line == "> adb shell id" })
                 assertTrue(rejected in vm().terminalSnapshot())
                 vm().log("Routine connection inventory fixture")
-                DeviceViewModel::class.java.getDeclaredMethod("notifyLogStorageFailure", Exception::class.java)
-                    .apply { isAccessible = true }.invoke(vm(), java.io.IOException("fixture full disk"))
-                assertTrue(vm().terminalSnapshot().any { line -> line.startsWith("❌ Diagnostic storage error:") })
+                val notifyFailure = DeviceViewModel::class.java
+                    .getDeclaredMethod("notifyLogStorageFailure", Exception::class.java)
+                    .apply { isAccessible = true }
+                val failure = java.io.IOException("fixture full disk")
+                val warning = strings.getString(R.string.notice_storage_write_failed, failure.javaClass.simpleName)
+                repeat(2) { notifyFailure.invoke(vm(), failure) }
+                assertEquals(1, vm().terminalSnapshot().count { line -> line == warning })
+                assertEquals(1, vm().logSnapshot().count { line -> line == warning })
             }
             assertFalse(vm().terminalSnapshot().contains("Routine connection inventory fixture"))
             assertTrue(vm().logSnapshot().contains("Routine connection inventory fixture"))
@@ -634,6 +639,22 @@ class TerminalAndImportAndroidTest {
     }
 
     @Test fun commandsAfterRotationRenderInTheBodyAndKeepTheExpandedHeader() {
+        val key = "terminal_text_size_sp"
+        val previous = if (prefs.contains(key)) prefs.getFloat(key, 0f) else null
+        prefs.edit().remove(key).commit()
+        try {
+            verifyTerminalRotationAndZoom()
+        } finally {
+            if (previous == null) prefs.edit().remove(key).commit()
+            else prefs.edit().putFloat(key, previous).commit()
+        }
+    }
+
+    private fun verifyTerminalRotationAndZoom() {
+        fun assertSize(activity: MainActivity, sp: Int) {
+            assertEquals(activity.getString(R.string.terminal_text_size_value, sp),
+                activity.findViewById<TextView>(R.id.tvTerminalTextSize).text.toString())
+        }
         // Use a parser-level Fastboot error. Unknown Fastboot commands are
         // forwarded as raw wire commands and correctly require a USB device,
         // while this UI test intentionally runs without one.
@@ -668,10 +689,18 @@ class TerminalAndImportAndroidTest {
             showCommandIme(scenario)
             scenario.onActivity { command(it, "fastboot -S invalid_портрет49 getvar product") }
             checkRenderedCommand(scenario, "портрет49")
-            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalTools).performClick() }
+            scenario.onActivity {
+                it.findViewById<View>(R.id.btnTerminalTools).performClick()
+                assertSize(it, 10)
+                it.findViewById<View>(R.id.btnTerminalZoomIn).performClick()
+                assertSize(it, 11)
+            }
             scenario.recreate()
             scenario.onActivity {
                 assertEquals(View.VISIBLE, it.findViewById<View>(R.id.terminalTools).visibility)
+                assertSize(it, 11)
+                it.findViewById<View>(R.id.btnTerminalZoomOut).performClick()
+                assertSize(it, 10)
                 it.findViewById<View>(R.id.btnTerminalTools).performClick()
             }
             scenario.onActivity { command(it, "fastboot -S invalid_пересоздание49 getvar product") }
