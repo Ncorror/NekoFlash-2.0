@@ -774,15 +774,15 @@
     <string name="notice_shell_already_open">ℹ️ Оболочка ADB уже открыта. Введи команду или adb shell-stop для выхода.</string>
     <string name="notice_adb_offline">Ошибка: нет подключения по ADB. Команда не отправлена.</string>
     <string name="notice_format">❌ Формат: %1$s</string>
-    <string name="notice_slot_empty">❌ Укажи значение для --slot.</string>
+    <string name="notice_slot_empty" tools:ignore="TypographyDashes">❌ Укажи значение для --slot.</string>
     <string name="notice_slot_invalid">❌ Неизвестный слот %1$s. Укажи a, b, all или other.</string>
     <string name="notice_option_value">❌ Укажи значение для %1$s.</string>
     <string name="notice_option_ignored">ℹ️ При выполнении одной команды через USB параметр %1$s не используется.</string>
     <string name="notice_fastboot_incomplete">❌ Не указана команда Fastboot или слот.</string>
-    <string name="notice_local_flags">❌ Для локальных команд status и reports нельзя использовать -w, --force, --set-active и -S.</string>
+    <string name="notice_local_flags" tools:ignore="TypographyDashes">❌ Для локальных команд status и reports нельзя использовать -w, --force, --set-active и -S.</string>
     <string name="notice_fastboot_invalid">❌ Неверная команда Fastboot: %1$s</string>
     <string name="notice_sparse_option">❌ Параметр -S доступен для flash, format и wipe. Убери его из boot, download или raw.</string>
-    <string name="notice_fetch_single">⚠️ fastboot fetch сохраняет один слот в файл. Выбери --slot=a или --slot=b.</string>
+    <string name="notice_fetch_single" tools:ignore="TypographyDashes">⚠️ fastboot fetch сохраняет один слот в файл. Выбери --slot=a или --slot=b.</string>
     <string name="notice_desktop_batch">⚠️ Для fastboot %1$s нужен Fastboot на ПК. Используй отдельные команды flash или ADB Sideload.</string>
     <string name="notice_quoting">❌ Проверь кавычки и обратную косую черту в конце команды.</string>
     <string name="notice_adb_option">❌ Параметр ADB %1$s не поддерживается. Выбери устройство на панели подключения.</string>
@@ -886,7 +886,7 @@
     <string name="rom_script_earlier_error">⚠️ Ранее Fastboot сообщил об ошибке (%1$s). Скрипт вернул код 0 и мог обработать ошибку. Проверь журнал.</string>
     <string name="rom_script_completed">Скрипт прошивки выполнен (код 0)</string>
     <string name="notice_sparse_limit">❌ Неверный размер для -S (%1$s). Укажи байты или добавь K, M, G. Например, 256M.</string>
-    <string name="notice_fs_options">❌ Неверное значение --fs-options (%1$s). Допустимы projid, casefold и compress через запятую.</string>
+    <string name="notice_fs_options" tools:ignore="TypographyDashes">❌ Неверное значение --fs-options (%1$s). Допустимы projid, casefold и compress через запятую.</string>
     <string name="notice_serial_conflict">❌ Указаны разные устройства. Для всех параметров %1$s нужен один серийный номер.</string>
     <string name="notice_usb_after_welcome">Проверяю USB-подключение после экрана приветствия.</string>
     <string name="notice_usb_access">Запрашиваю доступ к %1$s · VID=%2$d, PID=%3$d · %4$s · интерфейс %5$d · %6$s</string>

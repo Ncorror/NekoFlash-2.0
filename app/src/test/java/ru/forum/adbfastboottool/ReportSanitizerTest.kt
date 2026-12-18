@@ -60,6 +60,24 @@ class ReportSanitizerTest {
     }
 
     @Test
+    fun mixedPlainTextAndJsonKeepTheirOwnFilters() {
+        val filter = ReportSanitizer.lineFilter(ReportSanitizer.Scope())
+        val plain = "progress 1/5"
+        assertTrue(filter(plain) == plain)
+        val json = """{"serial":"s42","userId":"u42","model":"m42","android_id":"a42"}"""
+        val result = filter(json)
+        for (secret in listOf("s42", "u42", "m42", "a42")) assertFalse(secret in result)
+        assertTrue(ReportSanitizer.REDACTED_SERIAL in result)
+        assertTrue(ReportSanitizer.REDACTED_ACCOUNT_ID in result)
+        assertTrue(ReportSanitizer.REDACTED_HOST in result)
+        assertTrue(ReportSanitizer.REDACTED_DEVICE_ID in result)
+        assertTrue(ReportSanitizer.REDACTED_USB_NAME in filter("Fastboot — Demo Phone"))
+        assertTrue(ReportSanitizer.REDACTED_USB_NAME in filter("Устройство: Demo Phone"))
+        assertFalse("private.txt" in filter("/sdcard/Download/private.txt"))
+        assertTrue(filter(plain) == plain)
+    }
+
+    @Test
     fun ordinarySerialFieldsRemainRedacted() {
         val sanitized = ReportSanitizer.sanitizeText("serial=ABC123 serialno:XYZ987")
         assertFalse(sanitized.contains("ABC123"))

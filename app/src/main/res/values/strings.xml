@@ -768,15 +768,15 @@ This cannot be undone.</string>
     <string name="notice_shell_already_open">ℹ️ Interactive adb shell is already open. Enter a command or adb shell-stop to exit.</string>
     <string name="notice_adb_offline">ERROR: ADB device is not connected. Command was not sent.</string>
     <string name="notice_format">❌ Format: %1$s</string>
-    <string name="notice_slot_empty">❌ Empty --slot value</string>
+    <string name="notice_slot_empty" tools:ignore="TypographyDashes">❌ Empty --slot value</string>
     <string name="notice_slot_invalid">❌ Invalid slot: %1$s. Use a, b, all or other.</string>
     <string name="notice_option_value">❌ %1$s requires a value</string>
     <string name="notice_option_ignored">ℹ️ Option %1$s is not used by the terminal handler for a single USB command.</string>
     <string name="notice_fastboot_incomplete">❌ Missing Fastboot command or slot</string>
-    <string name="notice_local_flags">❌ Local status/reports cannot be combined with -w, --force, --set-active or -S</string>
+    <string name="notice_local_flags" tools:ignore="TypographyDashes">❌ Local status/reports cannot be combined with -w, --force, --set-active or -S</string>
     <string name="notice_fastboot_invalid">❌ Invalid Fastboot command: %1$s</string>
     <string name="notice_sparse_option">❌ -S applies to flash/format/wipe images, not boot/download/raw commands</string>
-    <string name="notice_fetch_single">⚠️ fastboot fetch --slot=all is not used: one output file must not mix both slots. Specify --slot=a or --slot=b.</string>
+    <string name="notice_fetch_single" tools:ignore="TypographyDashes">⚠️ fastboot fetch --slot=all is not used: one output file must not mix both slots. Specify --slot=a or --slot=b.</string>
     <string name="notice_desktop_batch">⚠️ fastboot %1$s requires desktop-fastboot batch logic and is not emulated here. Use separate flash commands or ADB Sideload.</string>
     <string name="notice_quoting">❌ Unclosed quote or trailing escape</string>
     <string name="notice_adb_option">❌ Unsupported ADB option %1$s. Select the device in the connection panel.</string>
@@ -787,7 +787,7 @@ This cannot be undone.</string>
     <string name="notice_splits_example">💡 Example: adb install-multiple -r base.apk split_config.arm64_v8a.apk split_config.xxhdpi.apk</string>
     <string name="notice_base_missing">⚠️ base.apk was not found among the files. If the base APK is missing, split APK installation usually fails.</string>
     <string name="notice_size_empty">❌ Size is not specified</string>
-    <string name="notice_size_invalid">❌ Invalid size: %1$s. Use bytes, 512M, 2G or 0x...</string>
+    <string name="notice_size_invalid">❌ Invalid size %1$s. Use a byte count, 512M, 2G or a value starting with 0x.</string>
     <string name="notice_size_overflow">❌ Size is too large: %1$s</string>
     <string name="notice_size_zero">❌ Size must be greater than zero</string>
     <string name="notice_path_empty">❌ Local path is not specified</string>
@@ -800,7 +800,7 @@ This cannot be undone.</string>
     <string name="notice_mi_cancelled">Mi Account sign-in cancelled by user</string>
     <string name="notice_mi_failed">❌ Mi Account sign-in did not complete: %1$s</string>
     <string name="notice_mi_missing">❌ Mi Account sign-in: authorization data was not received</string>
-    <string name="notice_mi_auth">🔑 Signed in. Getting unlockApi session...</string>
+    <string name="notice_mi_auth">🔑 Signed in. Getting unlockApi session…</string>
     <string name="notice_mi_token">❌ Token retrieval error: %1$s</string>
     <string name="notice_mi_vpn">💡 If you use a VPN, disable it and try again.</string>
     <string name="notice_mi_start">🔑 Opened the official Xiaomi sign-in page for unlockApi</string>
@@ -832,7 +832,7 @@ This cannot be undone.</string>
     <string name="notice_mi_connect">Device is not in Fastboot mode. Put it into Fastboot and connect it over OTG.</string>
     <string name="notice_mi_product">Could not read device product</string>
     <string name="notice_mi_token_missing">Could not read device token</string>
-    <string name="notice_mi_read">🔍 Reading device data...</string>
+    <string name="notice_mi_read">🔍 Reading device data…</string>
     <string name="notice_mi_received">✅ Server returned unlock data</string>
     <string name="notice_mi_detail">💡 See the exact reason above. Check the official Mi Unlock device status.</string>
     <string name="notice_mi_unspecified">💡 Server did not provide a specific reason. Check the network, disable VPN/Private DNS, and repeat the safe step.</string>
@@ -880,7 +880,7 @@ This cannot be undone.</string>
     <string name="rom_script_earlier_error">⚠️ Fastboot previously reported an error (%1$s). The script returned code 0 and may have handled the error. Check the log.</string>
     <string name="rom_script_completed">ROM script completed (exit 0)</string>
     <string name="notice_sparse_limit">❌ Invalid size for -S (%1$s). Use bytes or K, M, G, for example 256M.</string>
-    <string name="notice_fs_options">❌ Unknown --fs-options value (%1$s). Use projid, casefold or compress, separated by commas.</string>
+    <string name="notice_fs_options" tools:ignore="TypographyDashes">❌ Unknown --fs-options value (%1$s). Use projid, casefold or compress, separated by commas.</string>
     <string name="notice_serial_conflict">❌ Conflicting serial numbers. Use the same device for each %1$s option.</string>
     <string name="notice_usb_after_welcome">Checking the USB connection after the welcome screen.</string>
     <string name="notice_usb_access">Requesting access to %1$s · VID=%2$d, PID=%3$d · %4$s · interface %5$d · %6$s</string>

@@ -13,10 +13,11 @@ internal class TerminalTranscript {
     var preview: String = ""
     fun snapshot(): List<String> {
         if (preview.isEmpty()) return lines.toList()
-        return buildList(lines.size + 1) {
-            addAll(lines)
-            add(preview)
-        }
+        // A single, detached array. ArrayDeque fills the prefix and writes a
+        // null terminator into the extra slot, which becomes the live row.
+        val rows = lines.toArray(arrayOfNulls<String>(lines.size + 1))
+        rows[rows.lastIndex] = preview
+        return rows.requireNoNulls().asList()
     }
 
     fun clear() {

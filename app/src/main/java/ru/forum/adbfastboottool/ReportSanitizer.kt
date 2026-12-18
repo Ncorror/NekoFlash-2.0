@@ -100,12 +100,16 @@ object ReportSanitizer {
     fun sanitizeText(text: String, scope: Scope = emptyScope): String =
         sanitizeText(text, replacementPlan(scope))
 
+    // Every JSON rule needs a literal quote. Most journal lines are plain text.
+    private fun String.replaceJson(regex: Regex, replacement: String): String =
+        if ('"' in this) replace(regex, replacement) else this
+
     private fun sanitizeText(text: String, plan: ReplacementPlan): String {
         if (text.isEmpty()) return text
         var out = text
 
-        plan.knownPaths.forEach { (path, token) ->
-            out = out.replace(path, token)
+        if ('/' in out) {
+            plan.knownPaths.forEach { (path, token) -> out = out.replace(path, token) }
         }
 
         out = out
@@ -116,10 +120,13 @@ object ReportSanitizer {
             .replace(serialTextRegex) { m ->
                 m.groupValues[1] + m.groupValues[2] + REDACTED_SERIAL
             }
-            .replace(serialJsonRegex, "$1$REDACTED_SERIAL\"")
-            .replace(deviceCommandRegex) { command ->
+            .replaceJson(serialJsonRegex, "$1$REDACTED_SERIAL\"")
+        if ("-s" in out) {
+            out = out.replace(deviceCommandRegex) { command ->
                 serialSelectorRegex.replace(command.value, "$1$REDACTED_SERIAL")
             }
+        }
+        out = out
             .replace(selectedSerialRegex, "$1$REDACTED_SERIAL")
             .replace(miAccountRegex, "$1$REDACTED_ACCOUNT_ID")
             .replace(usbBusPathRegex, REDACTED_USB_PATH)
@@ -128,28 +135,40 @@ object ReportSanitizer {
             .replace(accountIdTextRegex) { m ->
                 m.groupValues[1] + m.groupValues[2] + REDACTED_ACCOUNT_ID
             }
-            .replace(accountIdJsonRegex, "$1$REDACTED_ACCOUNT_ID\"")
-            .replace(miLoginIdRegex, "$1$REDACTED_ACCOUNT_ID")
-            .replace(miAuthorizedIdRegex, "$1$REDACTED_ACCOUNT_ID")
-            .replace(usbDevicePathRegex, "$1$REDACTED_USB_PATH")
-            .replace(deviceTextRegex, "$1$REDACTED_USB_NAME")
-            .replace(fastbootDeviceTextRegex, "$1$REDACTED_USB_NAME")
-            .replace(adbDeviceTextRegex, "$1$REDACTED_USB_NAME")
-            .replace(russianDeviceTextRegex, "$1$REDACTED_USB_NAME ")
-            .replace(manufacturerTextRegex, "$1$REDACTED_HOST")
-            .replace(modelTextRegex, "$1$REDACTED_HOST")
-            .replace(alreadyRedactedDeviceRegex, "$1$REDACTED_USB_NAME")
-            .replace(hostAndroidReleaseRegex, "$1<redacted:host-release>")
-            .replace(manufacturerJsonRegex, "$1\"$REDACTED_HOST\"")
-            .replace(modelJsonRegex, "$1\"$REDACTED_HOST\"")
-            .replace(deviceJsonRegex, "$1\"$REDACTED_HOST\"")
-            .replace(releaseJsonRegex, "$1\"<redacted:host-release>\"")
-            .replace(sensitivePropertyBracketRegex, "$1$REDACTED_DEVICE_ID$2")
+            .replaceJson(accountIdJsonRegex, "$1$REDACTED_ACCOUNT_ID\"")
+        if (':' in out) {
+            out = out
+                .replace(miLoginIdRegex, "$1$REDACTED_ACCOUNT_ID")
+                .replace(miAuthorizedIdRegex, "$1$REDACTED_ACCOUNT_ID")
+                .replace(usbDevicePathRegex, "$1$REDACTED_USB_PATH")
+                .replace(deviceTextRegex, "$1$REDACTED_USB_NAME")
+        }
+        if ('—' in out) {
+            out = out
+                .replace(fastbootDeviceTextRegex, "$1$REDACTED_USB_NAME")
+                .replace(adbDeviceTextRegex, "$1$REDACTED_USB_NAME")
+        }
+        if (':' in out) {
+            out = out
+                .replace(russianDeviceTextRegex, "$1$REDACTED_USB_NAME ")
+                .replace(manufacturerTextRegex, "$1$REDACTED_HOST")
+                .replace(modelTextRegex, "$1$REDACTED_HOST")
+                .replace(alreadyRedactedDeviceRegex, "$1$REDACTED_USB_NAME")
+                .replace(hostAndroidReleaseRegex, "$1<redacted:host-release>")
+                .replaceJson(manufacturerJsonRegex, "$1\"$REDACTED_HOST\"")
+                .replaceJson(modelJsonRegex, "$1\"$REDACTED_HOST\"")
+                .replaceJson(deviceJsonRegex, "$1\"$REDACTED_HOST\"")
+                .replaceJson(releaseJsonRegex, "$1\"<redacted:host-release>\"")
+                .replace(sensitivePropertyBracketRegex, "$1$REDACTED_DEVICE_ID$2")
+        }
+        out = out
             .replace(sensitivePropertyTextRegex, "$1$REDACTED_DEVICE_ID")
-            .replace(sensitivePropertyJsonRegex, "$1$REDACTED_DEVICE_ID$2")
+            .replaceJson(sensitivePropertyJsonRegex, "$1$REDACTED_DEVICE_ID$2")
 
-        out = sanitizeDeviceStoragePaths(out)
-        out = sanitizePrivateAppPaths(out)
+        if ('/' in out) {
+            out = sanitizeDeviceStoragePaths(out)
+            out = sanitizePrivateAppPaths(out)
+        }
         out = sanitizeLongHexIdentifiers(out)
         return out
     }

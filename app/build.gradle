@@ -177,6 +177,13 @@ dependencies {
     implementation('com.google.android.material:material:1.14.0')
     implementation('com.github.rhythmcache:adb-kt:1.0.13')
 
+    // Keep the four wireless ADB runtime components on the same patched release.
+    constraints {
+        ['bcprov', 'bcpkix', 'bcutil', 'bctls'].each { module ->
+            implementation("org.bouncycastle:${module}-jdk18on:1.87")
+        }
+    }
+
     // ViewModel + LiveData
     implementation('androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0')
     implementation('androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.0')
