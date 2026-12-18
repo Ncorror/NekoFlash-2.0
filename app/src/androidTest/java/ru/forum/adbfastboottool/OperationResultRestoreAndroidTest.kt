@@ -33,11 +33,15 @@ class OperationResultRestoreAndroidTest {
     private fun vm() = DeviceSessionStore.get(context.applicationContext as Application)
     private fun sessionId() = vm().currentDiagnosticSessionSummary().sessionId
 
+    // Closing a scenario ends its Welcome session. Simulate tapping Continue
+    // for every new task without deleting the checkpoint being recovered.
+    private fun startNewSession() = instrumentation.runOnMainSync {
+        DeviceSessionStore.viewModelStore.clear()
+        OnboardingGate.complete()
+    }
+
     @Before fun prepareSession() {
-        instrumentation.runOnMainSync {
-            DeviceSessionStore.viewModelStore.clear()
-            OnboardingGate.complete()
-        }
+        startNewSession()
         state.deleteRecursively()
     }
 
@@ -105,14 +109,14 @@ class OperationResultRestoreAndroidTest {
             scenario.onActivity { assertEquals(View.GONE, it.findViewById<View>(R.id.cardOperationStrip).visibility) }
         }
         val interruptedBytes = checkpoint.readBytes()
-        instrumentation.runOnMainSync { DeviceSessionStore.viewModelStore.clear() }
+        startNewSession()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitUi(scenario) { vm().operationProgress.value?.finished == true }
             scenario.onActivity { assertEquals(View.GONE, it.findViewById<View>(R.id.cardOperationStrip).visibility) }
             assertArrayEquals(interruptedBytes, checkpoint.readBytes())
         }
 
-        instrumentation.runOnMainSync { DeviceSessionStore.viewModelStore.clear() }
+        startNewSession()
         journal.writeOperation(pending)
         val originalBytes = checkpoint.readBytes()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
