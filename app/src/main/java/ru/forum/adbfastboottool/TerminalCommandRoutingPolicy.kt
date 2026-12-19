@@ -31,15 +31,15 @@ internal object TerminalCommandRoutingPolicy {
         val firstCommand = clean.takeWhile { !it.isWhitespace() }
         val explicitHostShell = firstCommand.equals("sh", ignoreCase = true) ||
             firstCommand.equals("bash", ignoreCase = true)
-        val explicitAdb = clean.startsWith("adb ", ignoreCase = true)
-        val explicitFastboot = clean.startsWith("fastboot ", ignoreCase = true)
+        val explicitAdb = firstCommand.equals("adb", ignoreCase = true)
+        val explicitFastboot = firstCommand.equals("fastboot", ignoreCase = true)
         val explicitType = when {
             explicitAdb -> "adb"
             explicitFastboot -> "fastboot"
             else -> currentContext
         }
         val explicitCommand = if (explicitAdb || explicitFastboot) {
-            clean.substringAfter(' ').trim()
+            clean.drop(firstCommand.length).trimStart()
         } else {
             clean
         }

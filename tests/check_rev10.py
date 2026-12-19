@@ -22,7 +22,9 @@ def by_id(tree, name):
 grant = by_id(wel,'tvStorageChip')
 assert grant.attrib[a+'layout_width'] == 'match_parent'
 assert grant.attrib[a+'clickable'] == 'true'
-assert grant.attrib[a+'singleLine'] == 'true'
+assert grant.attrib[a+'layout_height'] == 'wrap_content'
+assert grant.attrib.get(a+'singleLine') != 'true' and a+'ellipsize' not in grant.attrib
+assert int(grant.attrib[a+'minHeight'].removesuffix('dp')) >= 48
 assert grant.attrib[a+'text'] == '@string/onboarding_storage_grant'
 legacy_ids = {'tvNotificationsChip','tvBatteryChip','riskRow','tvWelcomeStatus','checkboxAgree'}
 all_welcome_ids = {x.attrib.get(a+'id') for x in wel.iter()}

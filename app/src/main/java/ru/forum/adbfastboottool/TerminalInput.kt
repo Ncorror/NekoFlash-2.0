@@ -1,0 +1,81 @@
+package ru.forum.adbfastboottool
+
+import java.io.File
+
+/** Command palette and target preview never invoke a shell or probe a connected phone. */
+internal object TerminalInput {
+    private val whitespace = Regex("\\s+")
+    private val starters = listOf(
+        "sh", "su", "local id", "local su -c id", "adb shell", "adb shell id", "adb shell su -c id",
+        "adb devices", "adb shell getprop ro.product.model", "adb logcat", "adb push ", "adb pull ",
+        "adb install ", "adb shell ls /sdcard/Download/", "fastboot devices", "fastboot getvar product",
+        "fastboot getvar current-slot", "fastboot getvar all", "pwd", "ls -la", "cd ", "cat ", "grep ",
+        "find ", "sha256sum ", "clear", "local help"
+    )
+
+    fun balanced(line: String): Boolean {
+        var quote: Char? = null
+        var escape = false
+        for (c in line) when {
+            escape -> escape = false
+            quote == '\'' -> if (c == '\'') quote = null
+            c == '\\' -> escape = true
+            quote != null -> if (c == quote) quote = null
+            c == '\'' || c == '"' -> quote = c
+        }
+        return !escape && quote == null
+    }
+
+    fun target(line: String): String {
+        val words = line.trim().split(whitespace, limit = 4)
+        val adb = words.first().equals("adb", true)
+        val first = when {
+            adb && words.getOrNull(1).equals("shell", true) -> 2
+            adb || words.first() == "local" -> 1
+            else -> 0
+        }
+        val destination = when {
+            adb -> "ADB"
+            words.first().equals("fastboot", true) -> "FASTBOOT"
+            else -> "LOCAL"
+        }
+        return if (words.getOrNull(first) == "su") "$destination · SU?" else destination
+    }
+
+    fun lines(input: String) = input.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+
+    fun suggestions(query: String, history: List<String>): List<String> {
+        val q = query.trim()
+        val previous = history.asReversed().distinct().filter { it.contains(q, true) }
+        val choices = starters.filter { it.contains(q, true) }
+        return (previous + choices).distinct().sortedBy { !it.startsWith(q, true) }
+    }
+
+    // Only host paths. Do not mix local names with paths in a remote ADB command.
+    fun paths(input: String, cwd: File, home: File): List<String> {
+        val start = input.lastIndexOf(' ') + 1
+        if (start == 0) return emptyList()
+        val prefix = input.take(start)
+        val words = prefix.trim().split(whitespace)
+        if (words.first().equals("adb", true) && words != listOf("adb", "push")) return emptyList()
+        if (prefix.any { it in ";&|<>$\u0060\n\r" }) return emptyList()
+        val path = input.drop(start)
+        val parent = path.substringBeforeLast('/', "").let { if ('/' in path) "$it/" else "" }
+        val directory = when {
+            parent.startsWith("/") -> File(parent)
+            parent.startsWith("~/") -> File(home, parent.drop(2))
+            else -> File(cwd, parent)
+        }
+        val name = path.substringAfterLast('/')
+        return directory.listFiles().orEmpty().asSequence()
+            .filter { it.name.startsWith(name, true) && (name.startsWith('.') || !it.name.startsWith('.')) }
+            .filter { it.name.none { c -> c.isISOControl() } }
+            .take(20).sortedBy { it.name.lowercase() }
+            .map {
+                val value = parent + it.name + if (it.isDirectory) "/" else ""
+                val expanded = if (value.startsWith("~/")) File(home, value.drop(2)).path else value
+                prefix + if (expanded.all { c -> c.isLetterOrDigit() || c in "_-./" }) expanded
+                    else "'" + expanded.replace("'", "'\\''") + "'"
+            }.toList()
+    }
+}

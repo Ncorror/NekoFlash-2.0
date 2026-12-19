@@ -75,7 +75,31 @@ native_device_shell_vm_blob = '3365c6ef56bcc35e2e3b67c300f7376757904856'
 # Includes the wireless result callback and session-bound browser navigation.
 terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
     # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
-    '28fdb36c55273d63bd1426e663e9d4f60dcd7098')
+    '28fdb36c55273d63bd1426e663e9d4f60dcd7098',
+    # App-localized terminal clear notice on Android 8–12. Verify the one-line delta too.
+    '5ba21289cfd81415ef3a6e83231e37dc169913f5',
+    # Localized preview limit notice. No execution or transport change in the ViewModel.
+    '763ba93f4c06a4dc9a1b9270e9c3dda980ab103d',
+    # PTY session, live row and one-shot exit status. Keep all workspace/admission checks.
+    'a1acad9bfa2fd6f71a90da71bd3886f717d8abbd',
+    # Share an in-flight directory read only within one live ADB protocol and path.
+    '40795775f049a1ea1d910a9cfc51793a5fa8d5eb',
+    # Bilingual session messages. Preserve USB admission and issued command payloads.
+    '30418df8ece27cf4717c79c9f140b8f3a1866801',
+    # Clear script ownership on every completion and localize script confirmations.
+    '8d9235f03c39c352b5663949d89f88d665099874',
+    # One-shot restart notice, shared serial selection and localized diagnostics.
+    '8fbfd7a68a9a682d388d6dd30f737493d16b37d8',
+    # Copy the startup journal once and deliver UI snapshots outside the writer lock.
+    '13491e14c06eb24a1c753e43b97bc904b9e78d93')
+if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
+    before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
+                            b'', 1)
+    assert git_blob_sha(before) == '5ba21289cfd81415ef3a6e83231e37dc169913f5'
+    before = before.replace(b'appendTerminalLocked(TerminalWelcomeMessage.cleared(getApplication<Application>()))',
+                            b'appendTerminalLocked(text(R.string.log_cleared))', 1)
+    assert git_blob_sha(before) == '28fdb36c55273d63bd1426e663e9d4f60dcd7098'
+
 workflow_followups_vm_blobs = (workflow_followups_vm_blob, merged_workflows_terminal_vm_blob, localized_transport_error_vm_blob, reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, native_device_shell_vm_blob)
 mass_flash_slots_vm_blobs = (mass_flash_slots_vm_blob, integrated_workflows_vm_blob)
 terminal_exit_vm_blobs = tuple(blob for blob in (reviewed_terminal_exit_vm_blob, integrated_workflows_vm_blob, *workflow_followups_vm_blobs) if blob != native_device_shell_vm_blob)
@@ -112,7 +136,13 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         admission = vm.split('private fun startOperation(')[1].split('val gen = operationGeneration.incrementAndGet()')[0]
         assert 'UsbOperationAdmission.allowed(' in admission
         assert 'FlashOperationService.submit' not in admission
-        assert 'No connected ADB/Fastboot device' in admission
+        # A missing transport must stop the operation locally, in either app language.
+        rejected = admission.split('if (!UsbOperationAdmission.allowed(', 1)[1]
+        assert 'RequiredTransport.FASTBOOT -> text(R.string.error_no_fastboot)' in rejected
+        assert 'RequiredTransport.ADB -> text(R.string.error_no_adb)' in rejected
+        assert 'RequiredTransport.ANY_USB -> text(R.string.notice_no_transport)' in ' '.join(rejected.split())
+        assert 'log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected,' in rejected
+        assert rejected.rstrip().endswith('return null\n            }')
         assert 'requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT' in vm
         if vm_blob in (rev52_explicit_transport_vm_blob, rev55_recovery_transition_vm_blob, rev56_android_release_vm_blob, rev57_sideload_verdict_vm_blob, mi_unlock_diagnostics_vm_blob, mi_unlock_terminal_vm_blob, *shell_redirect_vm_blobs):
             expected_fastboot_calls = 13 if vm_blob in terminal_shell_v2_vm_blobs else 12
@@ -329,8 +359,10 @@ original_flash = b''.join(normalized_lines)
 # The approved Mass Flash selector now stays above the scrolling queue.
 # Keep the full new file pinned while retaining normalized older snapshots.
 approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
+# PR 123 restyles the workflow controls without changing their IDs, initial states or order.
+workflow_panel_flash_blob = '0b415720f6dd63304b6a736c7a39c61c75d2f9fd'
 assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
-    git_blob_sha(raw_flash) == approved_sticky_slot_flash_blob
+    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob)
 ), 'Unexpected Fastboot layout change'
 flash = ET.parse(flash_path).getroot()
 flash_ids = [node.attrib.get(a+'id','') for node in flash.iter()]

@@ -19,9 +19,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven {
-            url = uri('https://jitpack.io')
-            content {
+        // Resolve only the two wireless ADB modules here, regardless of repository order.
+        exclusiveContent {
+            forRepository {
+                maven { url = uri('https://jitpack.io') }
+            }
+            filter {
                 includeModule('com.github.rhythmcache', 'adb-kt')
                 includeModule('com.github.rhythmcache', 'spake2-kt')
             }

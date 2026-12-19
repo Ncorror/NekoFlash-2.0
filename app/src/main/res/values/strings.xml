@@ -30,10 +30,10 @@
     <string name="status_fastboot_unknown">● FASTBOOT • UNKNOWN</string>
     <string name="status_error">● Error</string>
     <string name="language_changed">Language changed. Interface restarted.</string>
-    <string name="copy_upper">COPY</string>
-    <string name="delete_upper">DELETE</string>
+    <string name="copy_upper">Copy</string>
+    <string name="delete_upper">Delete</string>
     <string name="cancel_upper">Cancel</string>
-    <string name="close_upper">CLOSE</string>
+    <string name="close_upper">Close</string>
     <string name="adb_device_files">Device files</string>
     <string name="adb_device_files_location">On device · %1$s</string>
     <string name="adb_device_files_up">Up</string>
@@ -65,55 +65,51 @@
     <string name="adb_wifi_pair_failed">Pairing failed. Check the address, pairing port and active code, then try again.</string>
     <string name="adb_wifi_restart_transport">Restart NekoFlash to finish closing the previous transport before connecting.</string>
     <string name="adb_wifi_endpoint">ADB over Wi-Fi · %1$s</string>
-    <string name="ok_understood_upper">OK</string>
-    <string name="open_upper">OPEN</string>
-    <string name="later_upper">LATER</string>
     <string name="dialog_usb_choose_title">Choose USB device</string>
     <string name="dialog_file_choose_title">Choose file</string>
     <string name="dialog_battery_title">Battery optimization</string>
-    <string name="language_dialog_message">Choose the app interface language. System default follows Android language settings.</string>
     <string name="share_file_chooser">Send file</string>
     <string name="share_file_text">File: %1$s</string>
     <string name="battery_optimization_already_disabled">✅ Battery optimization is already disabled for the app</string>
     <string name="battery_optimization_message">For long flashing, it is better to disable battery restrictions for this app. This lowers the risk that Android stops the process during file transfer.</string>
     <string name="battery_optimization_open_error">ERROR: could not open battery settings: %1$s</string>
-    <string name="terminal_welcome_title">Welcome to NekoFlash-2.0</string>
-    <string name="terminal_welcome_subtitle">HOST + DEVICE TERMINAL</string>
-    <string name="terminal_welcome_environment">ENVIRONMENT</string>
-    <string name="terminal_welcome_host_label">HOST</string>
+    <string name="terminal_welcome_title">Terminal reference</string>
+    <string name="terminal_welcome_subtitle">Where commands run</string>
+    <string name="terminal_welcome_environment">Environment</string>
+    <string name="terminal_welcome_host_label">Phone</string>
     <string name="terminal_welcome_host_value">Android %1$s · API %2$d</string>
     <string name="terminal_welcome_abi_label">ABI</string>
-    <string name="terminal_welcome_workspace_label">WORKSPACE</string>
-    <string name="terminal_welcome_workspace_value">Private HOME · Download/NekoFlash link (All files access)</string>
-    <string name="terminal_welcome_binary_label">SYSTEM SHELL</string>
-    <string name="terminal_welcome_binary_enabled">ENABLED · DEFAULT</string>
-    <string name="terminal_welcome_time_label">TIME</string>
-    <string name="terminal_welcome_date_label">DATE</string>
-    <string name="terminal_welcome_command_source">COMMAND ROUTING</string>
-    <string name="terminal_welcome_host_route">HOST = Android /system/bin/sh</string>
-    <string name="terminal_welcome_adb_route">ADB = adb shell &lt;command&gt;</string>
-    <string name="terminal_welcome_fastboot_route">FASTBOOT = fastboot &lt;command&gt;</string>
-    <string name="terminal_welcome_local_alias">local &lt;command&gt; = force host routing</string>
-    <string name="terminal_welcome_mixed_fastboot">FASTBOOT chain = authenticated bridge</string>
-    <string name="terminal_welcome_system_shell">Commands run with the NekoFlash app UID</string>
+    <string name="terminal_welcome_workspace_label">Workspace</string>
+    <string name="terminal_welcome_workspace_value">Private HOME with a link to Download/NekoFlash when file access is granted</string>
+    <string name="terminal_welcome_binary_label">System shell</string>
+    <string name="terminal_welcome_binary_enabled">On by default</string>
+    <string name="terminal_welcome_time_label">Time</string>
+    <string name="terminal_welcome_date_label">Date</string>
+    <string name="terminal_welcome_command_source">Command syntax</string>
+    <string name="terminal_welcome_host_route">Bare input runs on this phone by default. In an interactive adb shell it goes to the connected device.</string>
+    <string name="terminal_welcome_adb_route">adb shell &lt;command&gt; → device</string>
+    <string name="terminal_welcome_fastboot_route">fastboot &lt;command&gt; → USB</string>
+    <string name="terminal_welcome_local_alias">local &lt;command&gt; → this phone</string>
+    <string name="terminal_welcome_mixed_fastboot">Fastboot scripts use the authenticated USB bridge.</string>
+    <string name="terminal_welcome_system_shell">Local commands run with the NekoFlash app UID</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
     <string name="terminal_welcome_shell_path">PATH = Android system directories</string>
-    <string name="terminal_welcome_access_label">ACCESS</string>
+    <string name="terminal_welcome_access_label">Access</string>
     <string name="terminal_welcome_access_value">App UID · not root</string>
-    <string name="terminal_welcome_help">QUICK HELP</string>
-    <string name="terminal_welcome_help_hint">For syntax and examples, execute:</string>
-    <string name="terminal_welcome_transport">ADB interactive = device-side; local = host</string>
+    <string name="terminal_welcome_help">More commands</string>
+    <string name="terminal_welcome_help_hint">Command examples</string>
+    <string name="terminal_welcome_transport">local → phone · adb shell → device</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
     <string name="terminal_text_size_value">%1$dsp</string>
-    <string name="terminal_text_label">TEXT</string>
     <string name="terminal_zoom_in">Increase terminal text size</string>
     <string name="terminal_zoom_out">Decrease terminal text size</string>
-    <string name="terminal_copy_short">Copy</string>
+    <string name="terminal_copy_short">Copy all</string>
     <string name="terminal_script_confirm_title">Confirm Fastboot script operation</string>
     <string name="terminal_script_confirm_continue">CONTINUE</string>
     <string name="terminal_delete_title">Delete file?</string>
     <string name="terminal_delete_message">Delete %1$s? This action cannot be undone.</string>
+    <string name="terminal_truncated">! Only part of the output is shown. The local terminal reached its display limit.</string>
     <string name="log_cleared">[Log cleared]</string>
     <string name="connection_status_header">=== CONNECTION STATUS ===</string>
     <string name="state_label">State: %1$s</string>
@@ -139,30 +135,14 @@
     <string name="service_channel_name">ADB Fastboot operations</string>
     <string name="service_channel_description">Notification shown during flashing or ADB Sideload</string>
     <string name="dialog_permissions_title">Permissions</string>
-    <string name="permissions_dialog_message">Current status:
-
-All files access: %1$s
-Notifications: %2$s
-Battery optimization exception: %3$s
-Overlay protection: %4$s
-
-Used permissions:
-• All files access — reads user-selected firmware, ZIP/APK and diagnostic files from /sdcard/Download/NekoFlash.
-• Notifications — shows a foreground operation notification.
-• Wake lock — keeps CPU awake only during flashing or sideload and is released after the operation.
-• Hide overlay windows — on Android 12+ blocks other apps from drawing over this app during sensitive actions.
-• Internet/network state — used only by the Mi Account / Mi Unlock flow to communicate with official Xiaomi HTTPS endpoints.
-
-Not requested:
-• Draw over other apps / SYSTEM_ALERT_WINDOW.
-• Contacts, SMS, microphone, camera, phone, or location.</string>
+    <string name="permissions_dialog_message">Files are used for imports, images and diagnostics in Download/NekoFlash. Notifications show active operations.\n\nDuring a transfer the app can keep the CPU awake. On Android 12 and later, overlay protection hides other apps over sensitive screens.\n\nNetwork access is used for wireless ADB and Xiaomi services. NekoFlash does not need contacts, SMS, the camera, microphone, location or permission to draw over other apps.</string>
     <string name="permission_status_granted">granted</string>
     <string name="permission_status_not_granted">not granted</string>
-    <string name="permission_status_optional">optional / recommended for long operations</string>
+    <string name="permission_status_optional">Optional for long operations</string>
     <string name="permission_status_not_required">not required on this Android version</string>
     <string name="permission_status_enabled">enabled</string>
     <string name="permission_status_not_supported">not supported on this Android version</string>
-    <string name="open_app_settings_upper">APP SETTINGS</string>
+    <string name="open_app_settings_upper">App settings</string>
     <string name="app_settings_open_error">ERROR: could not open app settings: %1$s</string>
     <string name="overlay_protection_enabled">✅ Overlay protection enabled: other apps cannot cover this app window.</string>
     <string name="overlay_protection_error">⚠️ Overlay protection could not be enabled: %1$s</string>
@@ -171,7 +151,7 @@ Not requested:
     <string name="wake_lock_released">✅ WakeLock released.</string>
     <string name="wake_lock_error">⚠️ WakeLock could not be acquired: %1$s</string>
     <string name="wake_lock_release_error">⚠️ WakeLock release error: %1$s</string>
-    <string name="log_init_v20">Alpha10 interface: ADB/Fastboot terminal ready. SYSTEM_ALERT_WINDOW is not requested.</string>
+    <string name="log_init_v20">NekoFlash %1$s · ADB/Fastboot terminal ready. SYSTEM_ALERT_WINDOW is not requested.</string>
 
     <!-- UX v3 full-window redesign -->
     <string name="flash_queue_empty_log">ERROR: flash queue is empty</string>
@@ -210,7 +190,7 @@ Not requested:
     <string name="layout_partition_init_boot">init_boot</string>
     <string name="layout_partition_vendor_boot">vendor_boot</string>
     <string name="layout_partition_dtbo">dtbo</string>
-    <string name="layout_adb_sideload_title">ADB SIDELOAD</string>
+    <string name="layout_adb_sideload_title">Prepare the device</string>
     <string name="layout_sideload_recovery_hint">Recovery → Apply update → Apply from ADB</string>
     <string name="layout_choose_zip_sideload">▶  Choose .zip for Sideload</string>
     <string name="layout_console_title">TERMINAL</string>
@@ -218,7 +198,7 @@ Not requested:
     <string name="layout_icon_up">▲</string>
     <string name="layout_icon_down">▼</string>
     <string name="layout_command_hint">Command or help</string>
-    <string name="continue_upper">CONTINUE</string>
+    <string name="continue_upper">Continue</string>
 
     <!-- 2.5.1 Classic Recovery UI -->
 
@@ -239,7 +219,25 @@ Not requested:
     <string name="local_terminal_running">Running local command…</string>
     <string name="local_terminal_interactive_adb_hint">ADB Shell · input goes to the connected device</string>
     <string name="local_terminal_copy_progress">Copying %1$s of %2$s</string>
+    <string name="terminal_palette">Commands and history</string>
+    <string name="terminal_tools">History, font size and session keys</string>
+    <string name="terminal_search_hint">Command or local path</string>
+    <string name="terminal_insert">Select a line to edit before sending.</string>
+    <string name="terminal_paste">Review pasted lines</string>
+    <string name="terminal_paste_raw">Input goes directly to %1$s. Choose one line. Enter is not sent.</string>
+    <string name="terminal_input_rejected">Input not sent. Check the session and input length.</string>
+    <string name="terminal_local_live">Interactive shell on this phone</string>
+    <string name="terminal_no_command">No matches</string>
+    <string name="terminal_pty_guide">sh starts a local session and keeps variables until exit. adb shell opens a session on the other phone. Input and special keys go directly to that session. Exit before switching phones.</string>
+    <string name="terminal_su_guide">su requests root on this phone. Use local su -c id or adb shell su -c id from the normal command line. SU? means a request. Only uid=0 confirms root.</string>
+    <string name="terminal_tools_guide">Search inserts a command from history, an example or a local path. The keyboard button shows arrows, text size and session keys. The system shell is sh. Bash syntax requires a real Bash installation.</string>
+    <string name="terminal_keys_exit">Exit</string>
+    <string name="terminal_session_title">Interactive mode</string>
+    <string name="terminal_bare">Enter a command after %1$s. Use search to choose an example.</string>
     <string-array name="local_terminal_help">
+        <item>@string/terminal_pty_guide</item>
+        <item>@string/terminal_su_guide</item>
+        <item>@string/terminal_tools_guide</item>
         <item>Commands run on the Android host through /system/bin/sh and the device PATH.</item>
         <item>Use the Android binaries available to the app; working directory starts in the NekoFlash workspace.</item>
         <item>Examples: pwd, ls, cd, getprop, id, uname, df, ps, toybox.</item>
@@ -269,26 +267,25 @@ Not requested:
     </plurals>
 
 
-    <string name="layout_reboot_menu">⟳ Reboot</string>
+    <string name="layout_reboot_menu">Reboot</string>
     <string name="layout_reboot_fastbootd">Fastbootd</string>
     <string name="layout_reports_menu">Reports</string>
-    <string name="reports_sheet_title">📋 Reports &amp; Logs</string>
-    <string name="reports_open_folder">📂  Open reports folder</string>
-    <string name="reports_log_actions">📄  Logs and sessions</string>
-    <string name="settings_open_language">🌐  Language</string>
-    <string name="settings_open_permissions">🔐  Permissions</string>
-    <string name="settings_open_battery">🔋  Battery optimization</string>
+    <string name="reports_sheet_title">Reports and logs</string>
+    <string name="reports_open_folder">Open reports folder</string>
+    <string name="reports_log_actions">Logs and sessions</string>
+    <string name="settings_open_language">Language</string>
+    <string name="settings_open_permissions">Permissions</string>
+    <string name="settings_open_battery">Battery optimization</string>
     <string name="terminal_batch_syntax_hint">💡 This looks like PC batch/shell script syntax ("%1$s"), not a fastboot/adb command — the device has no such wire command. Open the .bat/.sh file and run its fastboot/adb commands one at a time, skipping control lines like echo/if/for/set/pause/labels.</string>
     <string name="layout_sideload_import">Import file</string>
-    <string name="settings_section_ui">UI</string>
     <string name="settings_theme">App theme</string>
-    <string name="settings_theme_dialog_title">Choose app theme</string>
+    <string name="settings_theme_auto">Auto</string>
     <string name="settings_theme_follow_system">Follow system</string>
     <string name="settings_theme_dark">Dark</string>
-    <string name="settings_theme_white">White</string>
-    <string name="settings_section_system">SYSTEM</string>
-    <string name="settings_section_service">SERVICE</string>
-    <string name="settings_section_links">LINKS</string>
+    <string name="settings_theme_white">Light</string>
+    <string name="settings_section_system">System</string>
+    <string name="settings_section_service">Tools</string>
+    <string name="settings_section_links">Links</string>
     <string name="settings_github">GitHub</string>
     <string name="settings_github_sub">Source code, releases and project issues</string>
     <string name="settings_telegram">Telegram</string>
@@ -296,7 +293,7 @@ Not requested:
     <string name="settings_link_open_error">Could not open link: %1$s</string>
     <string name="settings_import_workspace">Import file to workspace</string>
     <string name="settings_import_workspace_sub">Copy a document into Download/NekoFlash</string>
-    <string name="settings_clear_workspace">🗑 Clear workspace folder</string>
+    <string name="settings_clear_workspace">Clear workspace folder</string>
     <string name="settings_clear_workspace_sub">Delete imported files from the working folder</string>
     <string name="settings_clear_workspace_confirm">Delete all files in:
 %1$s
@@ -307,16 +304,9 @@ This cannot be undone.</string>
         <item quantity="one">🗑 Workspace cleared: %1$d file deleted</item>
         <item quantity="other">🗑 Workspace cleared: %1$d files deleted</item>
     </plurals>
-    <string name="settings_about">ℹ️ About NekoFlash</string>
+    <string name="settings_about">About NekoFlash</string>
     <string name="settings_about_sub">Version %1$s</string>
-    <string name="settings_about_body">NekoFlash v%1$s
-
-Android USB-host flashing tool (ADB/Fastboot).
-Flash without a PC — phone flashes phone.
-
-Use at your own risk. Flashing can brick a device.
-
-Android robot attribution: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.</string>
+    <string name="settings_about_body">Connect two Android devices via USB or Wi-Fi. Work with ADB and Fastboot without a computer.</string>
     <string name="layout_icon_settings_tab">Settings</string>
     <string name="layout_flash_reboot_mode">Reboot</string>
     <string name="flash_progress_writing">Writing…</string>
@@ -341,19 +331,25 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="mi_login_missing_cookies">Xiaomi completed the sign-in, but the required unlockApi session cookies were not returned. Try again or sign out of Xiaomi Account in the browser first.</string>
     <string name="mi_login_cancelled_by_user">Login was cancelled by the user.</string>
     <string name="logs_export_zip">Export raw diagnostics ZIP</string>
-    <string name="logs_export_raw_warning">This export contains original, unredacted diagnostic files and may include device IDs or sensitive command output. Save the ZIP and share only with the trusted testing team. Original logs will not be changed or removed.</string>
+    <string name="logs_export_raw_warning">The ZIP contains unfiltered logs, including possible device IDs and command output. Share it only with trusted testers.</string>
     <string name="logs_export_continue">Choose ZIP destination</string>
     <string name="logs_export_done">Diagnostic ZIP saved. Files included: %1$d. Attach it to the test report.</string>
     <string name="logs_export_failed">Could not export diagnostics: %1$s</string>
     <string name="logs_export_incomplete">ZIP created, but diagnostic evidence is incomplete or still changing. Files included: %1$d. Warnings: %2$d. Read EXPORT-MANIFEST.txt; do not treat this as a complete report.</string>
-    <string name="logs_sheet_title">LOGS &amp; SESSIONS</string>
+    <string name="logs_sheet_title">Logs and sessions</string>
     <string name="logs_current_summary">Current session</string>
     <string name="logs_current_compact">Compact log</string>
     <string name="logs_current_trace">Protocol trace</string>
     <string name="logs_current_json">Session summary JSON</string>
     <string name="logs_history">All log files</string>
     <string name="logs_open_folder">Open logs folder</string>
-    <string name="logs_clear_console">Clear Console screen</string>
+    <string name="logs_zip_preview">Preview ZIP contents</string>
+    <string name="logs_preview_loading">Checking file list…</string>
+    <string name="logs_preview_summary">Current files • %1$d · %2$s. Contents may change before saving.</string>
+    <string name="logs_preview_more">Additional files • %1$d</string>
+    <string name="logs_preview_incomplete">Could not check the entire list.</string>
+    <string name="logs_clear_console_detail">Keeps command history and saved logs.</string>
+    <string name="logs_clear_console">Clear screen</string>
     <string name="logs_delete_old">Delete old logs</string>
     <string name="logs_no_files">No log files have been created yet.</string>
     <string name="logs_preview">Preview</string>
@@ -370,7 +366,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="logs_history_count">%1$s (%2$d)</string>
     <string name="logs_entry_summary">%1$s\n%2$s\n%3$s</string>
     <string name="logs_preview_content">%1$s\n\n%2$s</string>
-    <string name="mi_unlock_sign_in_button">🔑 Sign in to Mi Account</string>
+    <string name="mi_unlock_sign_in_button">Sign in to Mi Account</string>
     <string name="mi_unlock_change_zone_button">🌍 Change dataCenterZone</string>
     <string name="device_mode_value">Mode: %1$s</string>
     <string name="device_slot_value">Slot: %1$s</string>
@@ -379,7 +375,6 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="console_resize_handle_desc">Drag up to open Terminal and logs, or drag down to collapse.</string>
 
     <string name="device_transport_value">%1$s\nSession: %2$s</string>
-    <string name="console_peek_hint">Drag up: terminal and live logs</string>
     <string name="device_bool_yes">yes</string>
     <string name="device_bool_no">no</string>
     <string name="device_bool_unknown">unknown</string>
@@ -408,11 +403,11 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="quick_flash_all_slots" tools:ignore="TypographyDashes">All slots (--slot=all)</string>
 
     <!-- Mi Unlock page -->
-    <string name="mi_unlock_page_title">🔓 BOOTLOADER UNLOCK</string>
-    <string name="mi_unlock_page_subtitle">Xiaomi account authorization and bootloader unlock</string>
-    <string name="mi_unlock_data_warning">⚠ Unlocking erases user data. Back up important files before you continue.</string>
-    <string name="mi_unlock_account_section">MI ACCOUNT</string>
-    <string name="mi_unlock_sign_in_hint">Sign in to continue with Xiaomi authorization.</string>
+    <string name="mi_unlock_page_title">Bootloader unlock</string>
+    <string name="mi_unlock_page_subtitle">Unlock a Xiaomi device using your Mi Account.</string>
+    <string name="mi_unlock_data_warning">Unlocking erases the data on the connected device. Back up important files first.</string>
+    <string name="mi_unlock_account_section">Mi Account</string>
+    <string name="mi_unlock_sign_in_hint">Use the account linked to the connected device.</string>
     <string name="mi_unlock_exchange_loading">Checking Xiaomi authorization…</string>
     <string name="mi_unlock_exchange_failed">Could not complete Xiaomi authorization. Please sign in again.</string>
     <string name="mi_unlock_signed_in">✅ Signed in to Mi Account · ID %1$s</string>
@@ -427,20 +422,20 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="mi_unlock_hint_other">Open the operation log for more details from Xiaomi.</string>
     <string name="mi_unlock_region_zone">Region: %1$s · dataCenterZone: %2$s (%3$s)</string>
     <string name="mi_unlock_zone_title">Xiaomi data center</string>
-    <string name="mi_unlock_sign_out_switch">Sign out of Mi Account?</string>
+    <string name="mi_unlock_sign_out_switch">Sign out of Mi Account</string>
     <string name="mi_unlock_sign_out_title">Sign out</string>
     <string name="mi_unlock_sign_out_message">The saved Xiaomi authorization for ID %1$s (region %2$s) will be removed from NekoFlash.</string>
     <string name="mi_unlock_sign_out">SIGN OUT</string>
-    <string name="mi_unlock_bootloader_section">BOOTLOADER</string>
+    <string name="mi_unlock_bootloader_section">Bootloader</string>
     <string name="mi_unlock_bootloader_unlocked">✅ Bootloader is already unlocked</string>
     <string name="mi_unlock_repeat_not_needed">No unlock operation is needed.</string>
     <string name="mi_unlock_fastboot_requirement">Connect the target device in Fastboot mode before starting unlock.</string>
     <string name="mi_unlock_data_warning_short">Unlock will erase user data on the target device.</string>
-    <string name="mi_unlock_operation_running">Unlock operation is already running.</string>
+    <string name="operation_wait_until_finished">Wait for the current operation to finish</string>
     <string name="mi_unlock_connect_fastboot">Connect a device in Fastboot mode first.</string>
-    <string name="mi_unlock_action">UNLOCK BOOTLOADER</string>
+    <string name="mi_unlock_action">Unlock bootloader</string>
     <string name="mi_unlock_session_expired">Mi Account session expired. Sign in again.</string>
-    <string name="mi_unlock_status_summary">product: %1$s • slot: %2$s • unlocked: %3$s • secure: %4$s</string>
+    <string name="mi_unlock_status_summary">Product · %1$s\nSlot · %2$s\nUnlocked · %3$s\nSecure · %4$s</string>
 
     <!-- Logs and reports -->
     <string name="reports_copy_short_summary">Copy short summary</string>
@@ -490,7 +485,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <!-- NekoFlash 2.0 / approved Sideload REV3 -->
     <string name="layout_sideload_page_title">Sideload</string>
     <string name="layout_sideload_no_file">ZIP file not selected</string>
-    <string name="layout_sideload_clear_selection">Clear</string>
+    <string name="layout_sideload_clear_selection">Clear ZIP selection</string>
     <string name="layout_sideload_selection_cleared">Sideload ZIP selection cleared; the file was not changed.</string>
     <string name="layout_sideload_selected_file">File: %1$s</string>
     <string name="layout_sideload_selected_details">Selected ZIP: %1$s\nSize: %2$s</string>
@@ -538,7 +533,7 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="flash_rev7_device_control">Device control</string>
     <string name="flash_rev7_reboot">Reboot (manual)</string>
     <string name="flash_rev7_add_image">Add / replace image</string>
-    <string name="mass_flash_pick_multiple">Android files · multiple images</string>
+    <string name="mass_flash_pick_multiple">Multiple images</string>
     <string name="mass_flash_assign_partitions">Partitions for selected images</string>
     <string name="mass_flash_loading_images">Loading file names…</string>
     <string name="mass_flash_add_to_queue">Add to queue</string>
@@ -584,9 +579,9 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="flash_rev7_invalid_target">Invalid partition name. Use the exact partition identifier.</string>
     <string name="flash_rev7_no_file_error">Select an image first.</string>
     <string name="mi_unlock_advanced_options">Additional parameters</string>
-    <string name="mi_unlock_status_unverified">Bootloader state is not verified; reconnect in Fastboot and refresh diagnostics</string>
-    <string name="onboarding_storage_grant">File access · Grant ›</string>
-    <string name="onboarding_storage_granted">File access · Granted ✓</string>
+    <string name="mi_unlock_status_unverified">Check the bootloader status in Fastboot</string>
+    <string name="onboarding_storage_grant">Allow file access</string>
+    <string name="onboarding_storage_granted">File access granted</string>
     <string name="onboarding_storage_action">Manage file access</string>
     <string name="shell_usb_compact_idle">OTG · no device</string>
     <string name="shell_usb_compact_active">OTG · connected</string>
@@ -633,8 +628,8 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="rev13_unnamed_image">selected-image.img</string>
     <string name="rev13_image_selected">Fastboot image selected: %1$s (direct Android document source).</string>
     <string name="rev13_image_source_title">Choose image source</string>
-    <string name="rev13_image_source_android">Android files · direct SAF</string>
-    <string name="rev13_image_source_workspace">NekoFlash workspace · local image</string>
+    <string name="rev13_image_source_android">Android files</string>
+    <string name="rev13_image_source_workspace">NekoFlash folder</string>
     <string name="rev15_shell_not_open">Interactive ADB shell is not open.</string>
     <string name="rev15_shell_already_closed">Interactive ADB shell is already closed.</string>
 
@@ -676,9 +671,9 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="rev26_terminal_close">Close terminal</string>
     <string name="rev26_terminal_completed">Completed.</string>
     <string name="rev26_terminal_copy">Copy terminal output</string>
-    <string name="terminal_copy_description">Copy all terminal output. Long-press to select the full transcript.</string>
+    <string name="terminal_copy_description">Copy the terminal buffer. Hold to select part of the output.</string>
     <string name="terminal_transcript_title">Terminal transcript</string>
-    <string name="terminal_transcript_select_hint">Long-press the text and choose Select all to select the complete terminal output.</string>
+    <string name="terminal_transcript_select_hint">Touch and hold the text to select a fragment.</string>
     <string name="rev26_terminal_copied">Terminal output copied</string>
     <string name="rev26_import_busy">Wait for the current workspace operation to finish before importing.</string>
     <string name="rev26_import_cancelled">Import cancelled. Temporary file removed.</string>
@@ -686,8 +681,8 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="rev26_import_progress_known">Copied %1$s of %2$s</string>
     <string name="rev26_import_progress_unknown">Copied %1$s · source size unknown</string>
     <string name="rev26_import_space">Not enough free space. Required: %1$s; available: %2$s.</string>
-    <string name="operation_hint_running">Keep USB/OTG connected. You can minimize this window while the operation continues.</string>
-    <string name="operation_hint_success">The operation reported success. Details and logs are available below.</string>
+    <string name="operation_hint_running">Keep the connection active. You can minimize this window.</string>
+    <string name="operation_hint_success">Open the terminal for details or save a report.</string>
     <string name="operation_hint_pending">The result is not confirmed yet. Check the target device or Recovery screen before continuing. Transfer progress alone does not confirm installation.</string>
     <string name="operation_hint_cancelled">The operation was cancelled. Changes already written are not rolled back; check the device before continuing.</string>
     <string name="operation_hint_failed">Review the details and device state before retrying. The logs are available below.</string>
@@ -732,4 +727,191 @@ Android robot attribution: The Android robot is reproduced or modified from work
     <string name="adb_device_files_received">Saved here · Download/NekoFlash/%1$s</string>
     <string name="battery_long_operation_hint">For long transfers, check battery limits in Settings.</string>
     <string name="adb_wifi_failed_short">Wi-Fi connection failed</string>
+    <string name="panel_expanded">Expanded</string>
+    <string name="panel_collapsed">Collapsed</string>
+    <string name="panel_storage">All files access</string>
+    <string name="panel_notifications">Notifications</string>
+    <string name="panel_overlay">Overlay protection</string>
+    <string name="panel_power">Battery exemption</string>
+    <string name="panel_access_detail">Why these permissions?</string>
+    <string name="panel_risk">Before flashing</string>
+    <string name="panel_about_warning">Check the model and back up your data. An incompatible image can leave the phone unable to boot. Proceed at your own risk.</string>
+    <string name="panel_licenses">Android attribution</string>
+    <string name="panel_attribution">Android robot attribution: The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.</string>
+    <string name="panel_session_ids">Build and session IDs</string>
+    <string name="panel_operation">Operations</string>
+    <string name="panel_messages">Messages</string>
+    <string name="panel_warning">Last warning</string>
+    <string name="panel_error">Last error</string>
+    <string name="panel_export_warning">Private information</string>
+    <string name="panel_source_one">Select one image without importing it</string>
+    <string name="panel_source_workspace">Use a file in Download/NekoFlash</string>
+    <string name="panel_source_many">Choose files and assign partitions</string>
+    <string name="panel_log_list">Log files</string>
+    <string name="panel_log_tools">Actions</string>
+    <string name="panel_transfer">Save the original logs to a folder you choose. This leaves the files on this phone unchanged.</string>
+    <string name="panel_battery_button">Battery settings</string>
+    <string name="panel_storage_settings">Manage file access</string>
+    <string name="panel_flash_image">Image file</string>
+    <string name="panel_session_stats">Completed %1$d of %2$d · Errors %3$d\nCancelled %4$d · Awaiting review %5$d</string>
+    <string name="panel_message_stats">Info %1$d · Success %2$d\nWarnings %3$d · Errors %4$d</string>
+    <string name="terminal_wrap">Wrap long lines</string>
+    <string name="terminal_clipboard_error">Could not copy the output. Hold the copy button and select a shorter fragment.</string>
+    <string name="adb_device_files_retry">Retry</string>
+    <string name="notice_usb_access_denied">ERROR: USB access denied by user</string>
+    <string name="notice_usb_unrecognized">ERROR: Device was not recognized as ADB/Fastboot</string>
+    <string name="notice_usb_wait_permission">ERROR: no response to the USB permission request within 30 seconds. Reconnect the OTG cable and tap Search again.</string>
+    <string name="notice_usb_scan_denied">USB enumeration denied by Android: %1$s</string>
+    <string name="notice_usb_no_compatible">ERROR: no compatible ADB/Fastboot USB devices found</string>
+    <string name="notice_usb_generic_fastboot">⚠️ Generic Fastboot candidate was selected manually by the user</string>
+    <string name="notice_usb_none_visible">USB inventory: Android does not see any USB devices. Check OTG and the data cable.</string>
+    <string name="notice_shell_already_open">ℹ️ Interactive adb shell is already open. Enter a command or adb shell-stop to exit.</string>
+    <string name="notice_adb_offline">ERROR: ADB device is not connected. Command was not sent.</string>
+    <string name="notice_format">❌ Format: %1$s</string>
+    <string name="notice_slot_empty" tools:ignore="TypographyDashes">❌ Empty --slot value</string>
+    <string name="notice_slot_invalid">❌ Invalid slot: %1$s. Use a, b, all or other.</string>
+    <string name="notice_option_value">❌ %1$s requires a value</string>
+    <string name="notice_option_ignored">ℹ️ Option %1$s is not used by the terminal handler for a single USB command.</string>
+    <string name="notice_fastboot_incomplete">❌ Missing Fastboot command or slot</string>
+    <string name="notice_local_flags" tools:ignore="TypographyDashes">❌ Local status/reports cannot be combined with -w, --force, --set-active or -S</string>
+    <string name="notice_fastboot_invalid">❌ Invalid Fastboot command: %1$s</string>
+    <string name="notice_sparse_option">❌ -S applies to flash/format/wipe images, not boot/download/raw commands</string>
+    <string name="notice_fetch_single" tools:ignore="TypographyDashes">⚠️ fastboot fetch --slot=all is not used: one output file must not mix both slots. Specify --slot=a or --slot=b.</string>
+    <string name="notice_desktop_batch">⚠️ fastboot %1$s requires desktop-fastboot batch logic and is not emulated here. Use separate flash commands or ADB Sideload.</string>
+    <string name="notice_quoting">❌ Unclosed quote or trailing escape</string>
+    <string name="notice_adb_option">❌ Unsupported ADB option %1$s. Select the device in the connection panel.</string>
+    <string name="notice_package_type">⚠️ File does not look like APK/APKS/XAPK: %1$s</string>
+    <string name="notice_sync_hint">ℹ️ adb sync is not implemented. Use adb push or adb pull to transfer files and folders.</string>
+    <string name="notice_sideload_hint">ℹ️ For sideload, use the ADB Sideload button: it sends the ZIP via sideload-host with progress.</string>
+    <string name="notice_splits_missing">❌ install-multiple requires at least 2 APKs: base.apk and one or more split/config APKs</string>
+    <string name="notice_splits_example">💡 Example: adb install-multiple -r base.apk split_config.arm64_v8a.apk split_config.xxhdpi.apk</string>
+    <string name="notice_base_missing">⚠️ base.apk was not found among the files. If the base APK is missing, split APK installation usually fails.</string>
+    <string name="notice_size_empty">❌ Size is not specified</string>
+    <string name="notice_size_invalid">❌ Invalid size %1$s. Use a byte count, 512M, 2G or a value starting with 0x.</string>
+    <string name="notice_size_overflow">❌ Size is too large: %1$s</string>
+    <string name="notice_size_zero">❌ Size must be greater than zero</string>
+    <string name="notice_path_empty">❌ Local path is not specified</string>
+    <string name="notice_path_missing">❌ Local path was not found or is unavailable: %1$s</string>
+    <string name="notice_relative_path">💡 For a relative path, put the file/folder in /sdcard/Download/%1$s or import a file with the Import button.</string>
+    <string name="notice_file_expected">❌ Expected a file, but a directory was specified: %1$s</string>
+    <string name="notice_folder_failed">❌ Could not create folder for the file: %1$s</string>
+    <string name="notice_import_cancelled">File import cancelled</string>
+    <string name="notice_no_uri">ERROR: system file picker did not return a URI</string>
+    <string name="notice_mi_cancelled">Mi Account sign-in cancelled by user</string>
+    <string name="notice_mi_failed">❌ Mi Account sign-in did not complete: %1$s</string>
+    <string name="notice_mi_missing">❌ Mi Account sign-in: authorization data was not received</string>
+    <string name="notice_mi_auth">🔑 Signed in. Getting unlockApi session…</string>
+    <string name="notice_mi_token">❌ Token retrieval error: %1$s</string>
+    <string name="notice_mi_vpn">💡 If you use a VPN, disable it and try again.</string>
+    <string name="notice_mi_start">🔑 Opened the official Xiaomi sign-in page for unlockApi</string>
+    <string name="notice_mi_zone">🌍 dataCenterZone changed manually: %1$s</string>
+    <string name="notice_no_storage">ERROR: No storage read permission</string>
+    <string name="notice_notifications_off">⚠️ Notifications are disabled. ForegroundService will still start, but Android may hide the notification.</string>
+    <string name="notice_no_reboot">ERROR: No Fastboot connection for reboot</string>
+    <string name="notice_zip_warn">⚠️ Diagnostic ZIP has unverified evidence: %1$s</string>
+    <string name="notice_zip_failed">ERROR: diagnostic ZIP export failed: %1$s</string>
+    <string name="notice_log_create">ERROR: could not create folder logs: %1$s</string>
+    <string name="notice_log_open">ERROR: could not open DocumentsUI for logs: %1$s</string>
+    <string name="notice_log_delete">⚠️ Could not delete log: %1$s</string>
+    <string name="notice_part_cleaned">⚠️ Workspace folder was partially cleared: %1$s</string>
+    <string name="notice_partition_invalid">❌ Invalid Fastboot partition name: %1$s</string>
+    <string name="notice_report_create">ERROR: could not create folder reports: %1$s</string>
+    <string name="notice_report_open">ERROR: could not open DocumentsUI for reports: %1$s</string>
+    <string name="notice_file_send">ERROR: could not send file: %1$s</string>
+    <string name="notice_log_sanitize">ERROR: could not prepare a sanitized log copy: %1$s</string>
+    <string name="notice_usb_snapshot">⚠️ USB session snapshot was not saved: %1$s</string>
+    <string name="notice_usb_locked">⛔ USB transport is locked after unconfirmed cleanup. Fully restart NekoFlash before a new connection.</string>
+    <string name="notice_fastboot_handshake">ERROR: Fastboot handshake was not confirmed. Reconnection is allowed.</string>
+    <string name="notice_fastboot_unconfirmed">ERROR: USB interface opened, but a valid Fastboot exchange was not confirmed</string>
+    <string name="notice_adb_stopped">⛔ ADB transport stopped [%1$s]: %2$s. Auto-retry is forbidden until manual reconnection.</string>
+    <string name="notice_usb_shutdown">⛔ Safe USB shutdown was not confirmed within %1$s ms. UsbDeviceConnection will not be closed; new connections are blocked until NekoFlash is fully restarted.</string>
+    <string name="notice_usb_active">⛔ Native USBFS still reports an active transfer after waiting. USB close is blocked until the app is restarted.</string>
+    <string name="notice_fastboot_shutdown">⛔ FastbootProtocol refused to close USB before confirmed drain. New connections are blocked until NekoFlash is restarted.</string>
+    <string name="notice_fastboot_lost">Fastboot session lost synchronization while refreshing data. Reconnect the device.</string>
+    <string name="notice_fastboot_unready">Fastboot session is not ready for a new operation. Reconnect the device.</string>
+    <string name="notice_mi_connect">Device is not in Fastboot mode. Put it into Fastboot and connect it over OTG.</string>
+    <string name="notice_mi_product">Could not read device product</string>
+    <string name="notice_mi_token_missing">Could not read device token</string>
+    <string name="notice_mi_read">🔍 Reading device data…</string>
+    <string name="notice_mi_received">✅ Server returned unlock data</string>
+    <string name="notice_mi_detail">💡 See the exact reason above. Check the official Mi Unlock device status.</string>
+    <string name="notice_mi_unspecified">💡 Server did not provide a specific reason. Check the network, disable VPN/Private DNS, and repeat the safe step.</string>
+    <string name="notice_apply_slot">Could not apply Fastboot slot for %1$s</string>
+    <string name="notice_fetch_separate">Fastboot fetch for multiple slots requires separate output files</string>
+    <string name="notice_fetch_partition">Fastboot fetch: no suitable partition for %1$s</string>
+    <string name="notice_fetch_failed">Fastboot fetch failed: %1$s</string>
+    <string name="notice_fastboot_command">Fastboot %1$s failed: %2$s</string>
+    <string name="notice_adb_service">ADB service failed: %1$s</string>
+    <string name="notice_adb_shell">ADB shell failed: %1$s</string>
+    <string name="notice_adb_push">ADB push failed</string>
+    <string name="notice_adb_changed">ADB connection changed before starting the transfer</string>
+    <string name="notice_adb_pull">ADB pull failed</string>
+    <string name="notice_install_apk">APK installation failed</string>
+    <string name="notice_install_many">install-multiple failed</string>
+    <string name="notice_add_queue">❌ Could not add file to the queue: %1$s</string>
+    <string name="notice_update_queue">❌ Could not update queue: %1$s</string>
+    <string name="notice_save_sideload">⚠️ Could not save ADB Sideload attempt marker.</string>
+    <string name="notice_finish_sideload">⚠️ Could not persist Sideload transfer completion.</string>
+    <string name="notice_timeout_sideload">⚠️ ADB Sideload result wait timed out; check the install result on the Recovery screen.</string>
+    <string name="notice_recovery_ok">✅ Recovery reports successful installation: %1$s</string>
+    <string name="notice_recovery_error">❌ Recovery reports an install error: %1$s</string>
+    <string name="notice_verify_timeout">⚠️ Verification timed out for %1$s. Check the device state before retrying.</string>
+    <string name="notice_usb_finishing">⚠️ New operation rejected: USB session is finishing safe shutdown.</string>
+    <string name="notice_usb_blocked">⛔ New operation is blocked: USB transport requires a full NekoFlash restart after unconfirmed cleanup.</string>
+    <string name="notice_usb_changing">⚠️ USB connect or disconnect is still in progress. Wait for a stable device status.</string>
+    <string name="notice_usb_busy">⚠️ Another USB operation is still active. Wait for it to finish first or perform a safe cancel.</string>
+    <string name="notice_no_transport">No ADB or Fastboot connection. Connect the device.</string>
+    <string name="notice_desktop_option">⚠️ %1$s needs desktop Fastboot. NekoFlash requires a prepared vbmeta image.</string>
+    <string name="notice_desktop_action">⚠️ fastboot %1$s runs on a PC. Use flash, boot or fetch here. Use raw only for an actual wire command.</string>
+    <string name="notice_command_rejected">%1$s. Command was not sent.</string>
+    <string name="mi_unlock_hide_options">Hide advanced options</string>
+    <string name="quick_exact_target">Write target · %1$s\nExact partition name. No slot selection needed.</string>
+    <string name="sideload_ready">Recovery is ready to receive the ZIP.</string>
+    <string name="sideload_waiting_for_recovery">Waiting for the other phone to connect in ADB Sideload mode.</string>
+    <string name="rom_script_title">Local ROM script</string>
+    <string name="rom_script_running">Running %1$s via Fastboot in NekoFlash</string>
+    <string name="rom_script_wipe">The script requested -w. This resets the device to factory settings and deletes user data.</string>
+    <string name="rom_script_erase">The script requested erase %1$s. This deletes the contents of the partition.</string>
+    <string name="rom_script_no_partition">&lt;missing partition&gt;</string>
+    <string name="rom_script_bootloader">The script requested %1$s. This can change the bootloader lock state and permanently prevent an unsigned or custom ROM from booting.</string>
+    <string name="rom_script_disconnected">Fastboot session disconnected</string>
+    <string name="rom_script_session_changed">The Fastboot session changed while the script was running.</string>
+    <string name="rom_script_failed">The ROM script exited with code %1$d.</string>
+    <string name="rom_script_earlier_error">⚠️ Fastboot previously reported an error (%1$s). The script returned code 0 and may have handled the error. Check the log.</string>
+    <string name="rom_script_completed">ROM script completed (exit 0)</string>
+    <string name="notice_sparse_limit">❌ Invalid size for -S (%1$s). Use bytes or K, M, G, for example 256M.</string>
+    <string name="notice_fs_options" tools:ignore="TypographyDashes">❌ Unknown --fs-options value (%1$s). Use projid, casefold or compress, separated by commas.</string>
+    <string name="notice_serial_conflict">❌ Conflicting serial numbers. Use the same device for each %1$s option.</string>
+    <string name="notice_usb_after_welcome">Checking the USB connection after the welcome screen.</string>
+    <string name="notice_usb_access">Requesting access to %1$s · VID=%2$d, PID=%3$d · %4$s · interface %5$d · %6$s</string>
+    <string name="notice_usb_interface">ℹ️ USB · %1$s · class=%2$d, subclass=%3$d, protocol=%4$d, interface=%5$d</string>
+    <string name="notice_usb_startup">USB scan found a %1$s device on interface %2$d.</string>
+    <string name="notice_usb_found">Found %1$s · %2$s</string>
+    <string name="notice_usb_selected">Selected %1$s · %2$s</string>
+    <string name="notice_usb_non_adb">USB device %1$s has no ADB or Fastboot interface · VID=%2$d, PID=%3$d · interfaces=%4$d</string>
+    <string name="notice_notification_granted">Notifications allowed</string>
+    <string name="notice_zip_exported">Diagnostic ZIP saved with SHA-256 checksums · files %1$d</string>
+    <string name="notice_log_deleted">Deleted old log %1$s</string>
+    <string name="notice_log_file">Log file · %1$s</string>
+    <string name="notice_peer_mode">ADB device mode · %1$s</string>
+    <string name="notice_inventory_partial">⚠️ getvar:all returned no partition list. Individual Fastboot diagnostics were saved.</string>
+    <string name="notice_mi_expired">The Mi session expired or was revoked (HTTP 401). Sign in again.</string>
+    <string name="notice_mi_error">❌ Unlock failed. %1$s</string>
+    <string name="notice_mi_check_zone">💡 Xiaomi 20045 · dataCenterZone = %1$s. Check the account region before choosing another data center or trying again.</string>
+    <string name="notice_package">Package · %1$s (%2$d B)</string>
+    <string name="notice_recovery_source">Recovery source · %1$s</string>
+    <string name="notice_recovery_evidence">Recovery log entry · %1$s</string>
+    <string name="notice_interactive_shell">Interactive shell</string>
+    <string name="sideload_reselect">Access to the previous ZIP has expired. Select the file again.</string>
+    <string name="rom_script_usage">❌ Check the command syntax. Use fastboot %1$s</string>
+    <string name="rom_script_invalid_args">❌ Invalid arguments for fastboot %1$s</string>
+    <string name="rom_script_unknown_option">❌ Unsupported Fastboot option %1$s</string>
+    <string name="rom_script_option_device">❌ %1$s cannot switch USB devices in this session. Choose the device in the connection panel.</string>
+    <string name="rom_script_unknown_command">❌ Unsupported Fastboot command in script — %1$s</string>
+    <string name="rom_script_reboot_target">❌ Unsupported reboot target — %1$s</string>
+    <string name="rom_script_cancelled">⚠️ Fastboot operation cancelled or not confirmed</string>
+    <string name="rom_script_var_name">❌ Invalid getvar name — %1$s</string>
+    <string name="rom_script_target_unresolved">❌ Fastboot could not determine the target partitions for %1$s</string>
+    <string name="notice_clipboard_failed">Could not copy the text. Check clipboard access.</string>
+    <string name="notice_storage_write_failed">❌ Could not write diagnostics (%1$s). Check free space. Logs may be incomplete.</string>
 </resources>

@@ -33,11 +33,15 @@ class OperationResultRestoreAndroidTest {
     private fun vm() = DeviceSessionStore.get(context.applicationContext as Application)
     private fun sessionId() = vm().currentDiagnosticSessionSummary().sessionId
 
+    // Closing a scenario ends its Welcome session. Simulate tapping Continue
+    // for every new task without deleting the checkpoint being recovered.
+    private fun startNewSession() = instrumentation.runOnMainSync {
+        DeviceSessionStore.viewModelStore.clear()
+        OnboardingGate.complete()
+    }
+
     @Before fun prepareSession() {
-        instrumentation.runOnMainSync {
-            DeviceSessionStore.viewModelStore.clear()
-            OnboardingGate.complete()
-        }
+        startNewSession()
         state.deleteRecursively()
     }
 
@@ -88,7 +92,31 @@ class OperationResultRestoreAndroidTest {
         waitUi(scenario) { it.findViewById<View>(R.id.btnOperationStripDismiss).visibility == View.VISIBLE }
     }
 
-    @Test fun coldLaunchHidesPendingStripWithoutChangingCheckpoint() {
+    @Test fun coldLaunchDistinguishesNewInterruptionFromOldResults() {
+        journal.writeOperation(pending.copy(phase = PersistedOperationPhase.RUNNING))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitUi(scenario) { it.findViewById<View>(R.id.cardOperationStrip).visibility == View.VISIBLE }
+            assertEquals(PersistedOperationPhase.INTERRUPTED, journal.readOperation()?.phase)
+            scenario.recreate()
+            scenario.onActivity {
+                assertFalse(vm().operationActive.value!!)
+                assertFalse(vm().operationProgress.value!!.success)
+                assertEquals(DeviceViewModel.OperationOutcomeKind.INTERRUPTED, vm().operationProgress.value?.outcome)
+                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.cardOperationStrip).visibility)
+                it.findViewById<View>(R.id.btnOperationStripDismiss).performClick()
+            }
+            scenario.recreate()
+            scenario.onActivity { assertEquals(View.GONE, it.findViewById<View>(R.id.cardOperationStrip).visibility) }
+        }
+        val interruptedBytes = checkpoint.readBytes()
+        startNewSession()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitUi(scenario) { vm().operationProgress.value?.finished == true }
+            scenario.onActivity { assertEquals(View.GONE, it.findViewById<View>(R.id.cardOperationStrip).visibility) }
+            assertArrayEquals(interruptedBytes, checkpoint.readBytes())
+        }
+
+        startNewSession()
         journal.writeOperation(pending)
         val originalBytes = checkpoint.readBytes()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

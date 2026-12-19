@@ -20,6 +20,10 @@ class DiagnosticEvidenceArchiveTest {
             val summary = logs.resolve("session-summary-test.json").apply { writeText("{\"status\":\"OK\"}") }
             logs.resolve("firmware-system.img").writeBytes(byteArrayOf(1, 2, 3))
             val out = ByteArrayOutputStream()
+            val preview = DiagnosticEvidenceArchive.preview(listOf(logs, logs))
+            assertEquals(2, preview.count)
+            assertFalse(preview.incomplete)
+            assertEquals(source.length() + summary.length(), preview.bytes)
             assertEquals(2, DiagnosticEvidenceArchive.write(out, listOf(logs, logs)))
             val exported = mutableMapOf<String, ByteArray>()
             ZipInputStream(out.toByteArray().inputStream()).use { zip ->
@@ -32,6 +36,7 @@ class DiagnosticEvidenceArchiveTest {
             assertArrayEquals(bytes, exported["logs/1/${source.name}"])
             assertArrayEquals(summary.readBytes(), exported["logs/1/${summary.name}"])
             assertFalse(exported.keys.any { "firmware-system.img" in it })
+            assertEquals(exported.keys - "EXPORT-MANIFEST.txt", preview.names.toSet())
             assertEquals(3, exported.size)
             val manifest = exported["EXPORT-MANIFEST.txt"]!!.toString(Charsets.UTF_8)
             assertTrue(manifest.contains("status=CONSISTENT_SNAPSHOT"))
@@ -43,6 +48,19 @@ class DiagnosticEvidenceArchiveTest {
             assertTrue(summary.isFile)
         } finally {
             folder.deleteRecursively()
+        }
+    }
+
+    @Test fun archivePreviewCapsRowsButCountsAllFiles() {
+        val logs = Files.createTempDirectory("nekoflash-preview-").toFile()
+        try {
+            repeat(28) { logs.resolve("trace-$it.bin").writeText("x") }
+            val preview = DiagnosticEvidenceArchive.preview(listOf(logs))
+            assertEquals(20, preview.names.size)
+            assertEquals(28, preview.count)
+            assertEquals(28L, preview.bytes)
+        } finally {
+            logs.deleteRecursively()
         }
     }
 

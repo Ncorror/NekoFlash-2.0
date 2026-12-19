@@ -41,15 +41,18 @@ internal class ConnectionUi(private val context: Context) {
             setOnClickListener { click() }
         }
 
-    fun header(title: Int, icon: Int, close: () -> Unit) = LinearLayout(context).apply {
+    fun header(title: Int, icon: Int, close: () -> Unit): LinearLayout = header(context.getText(title), icon, close)
+
+    fun header(title: CharSequence, icon: Int, close: () -> Unit) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(TextView(context).apply {
-            setText(title)
+            text = title
             setTextColor(context.getColor(R.color.text_primary))
             textSize = 18f
             setTypeface(typeface, Typeface.BOLD)
             setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
             compoundDrawablePadding = dp(10)
+            compoundDrawableTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
             ViewCompat.setAccessibilityHeading(this, true)
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addView(iconButton(R.drawable.ic_close, R.string.close_upper, close).apply {

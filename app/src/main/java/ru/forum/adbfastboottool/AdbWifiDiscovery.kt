@@ -33,7 +33,8 @@ internal class AdbWifiDiscovery(
     private val lock = (appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
         .createMulticastLock("NekoFlash-ADB-discovery").apply { setReferenceCounted(false) }
     private val listeners = mutableListOf<NsdManager.DiscoveryListener>()
-    private val seen = mutableSetOf<String>()
+    // Service names can reappear with a different port before an old lookup resolves.
+    private val seen = mutableMapOf<String, NsdServiceInfo>()
     private val endpoints = linkedMapOf<String, Endpoint>()
     private val pending = ArrayDeque<Pair<NsdServiceInfo, Kind>>()
     private var resolving = false
@@ -69,7 +70,10 @@ internal class AdbWifiDiscovery(
                 main.post {
                     if (!running) return@post
                     val key = "${kind.name}:${serviceInfo.serviceName}"
-                    seen.add(key)
+                    if (seen.put(key, serviceInfo) != null) {
+                        pending.removeAll { (info, type) -> type == kind && info.serviceName == serviceInfo.serviceName }
+                        if (endpoints.remove(key) != null) publish()
+                    }
                     pending.addLast(serviceInfo to kind)
                     resolveNext()
                 }
@@ -77,7 +81,9 @@ internal class AdbWifiDiscovery(
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 main.post {
                     val key = "${kind.name}:${serviceInfo.serviceName}"
+                    if (!running) return@post
                     seen.remove(key)
+                    pending.removeAll { (info, type) -> type == kind && info.serviceName == serviceInfo.serviceName }
                     endpoints.remove(key)
                     publish()
                 }
@@ -108,7 +114,7 @@ internal class AdbWifiDiscovery(
                 main.post {
                     resolving = false
                     val host = serviceInfo.host?.hostAddress
-                    if (running && key in seen && !host.isNullOrBlank() && serviceInfo.port in 1..65535) {
+                    if (running && seen[key] === service && !host.isNullOrBlank() && serviceInfo.port in 1..65535) {
                         endpoints[key] = Endpoint(service.serviceName, host, serviceInfo.port, kind)
                         publish()
                     }
@@ -133,6 +139,7 @@ internal class AdbWifiDiscovery(
         listeners.forEach { runCatching { manager.stopServiceDiscovery(it) } }
         listeners.clear()
         pending.clear()
+        seen.clear()
         endpoints.clear()
         runCatching { if (lock.isHeld) lock.release() }
     }

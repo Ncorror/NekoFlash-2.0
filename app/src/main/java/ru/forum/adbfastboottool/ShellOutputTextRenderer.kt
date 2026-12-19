@@ -27,6 +27,15 @@ internal class ShellOutputTextRenderer(
     private val currentLine = StringBuilder()
     private var pendingUtf8 = ByteArray(0)
     private var finished = false
+    // A PTY prompt/echo is editable until newline. Repaint just the pending row.
+    var preview: ((String) -> Unit)? = null
+    private var lastPreview = ""
+    private fun updatePreview(value: String) {
+        if (value != lastPreview) {
+            lastPreview = value
+            preview?.invoke(value)
+        }
+    }
 
     fun accept(bytes: ByteArray) {
         check(!finished) { "Shell output renderer is already finished" }
@@ -46,7 +55,8 @@ internal class ShellOutputTextRenderer(
      */
     fun flushVisibleFragment() {
         check(!finished) { "Shell output renderer is already finished" }
-        emitLine(trimCr = false)
+        if (preview == null) emitLine(trimCr = false)
+        else updatePreview(currentLine.toString())
     }
 
     fun finish() {
@@ -79,6 +89,9 @@ internal class ShellOutputTextRenderer(
             val char = characters.get()
             when (char) {
                 '\u0000' -> Unit // Keep exact NUL in the raw record, not in terminal text.
+                '\b' -> if (preview != null && currentLine.isNotEmpty()) {
+                    currentLine.setLength(Character.offsetByCodePoints(currentLine, currentLine.length, -1))
+                } else if (preview == null) currentLine.append(char)
                 '\r' -> emitLine(trimCr = false) // Progress updates may use CR without LF.
                 '\n' -> emitLine(trimCr = true)
                 else -> {
@@ -96,6 +109,7 @@ internal class ShellOutputTextRenderer(
     }
 
     private fun emitLine(trimCr: Boolean) {
+        updatePreview("")
         if (currentLine.isEmpty()) return
         val rendered = if (trimCr) currentLine.toString().trimEnd('\r') else currentLine.toString()
         if (rendered.isNotEmpty()) emit(prefix + rendered)

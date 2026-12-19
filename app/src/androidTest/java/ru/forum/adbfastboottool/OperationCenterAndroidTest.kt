@@ -34,6 +34,7 @@ class OperationCenterAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val prefs get() = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private var previousTheme: String? = null
     private var oldLanguage: String? = null
     private var oldPlatformLanguage = ""
     private fun vm() = DeviceSessionStore.get(context.applicationContext as Application)
@@ -45,6 +46,7 @@ class OperationCenterAndroidTest {
     }
 
     @Before fun prepare() {
+        previousTheme = AppTheme.selectedMode(context)
         oldLanguage = prefs.getString("language_tag", null)
         if (Build.VERSION.SDK_INT >= 33) {
             oldPlatformLanguage = context.getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags()
@@ -52,6 +54,7 @@ class OperationCenterAndroidTest {
         prefs.edit().putString("language_tag", "ru").commit()
         instrumentation.runOnMainSync {
             DeviceSessionStore.viewModelStore.clear()
+            AppTheme.setMode(context, if (Build.VERSION.SDK_INT == 26) AppTheme.MODE_DARK else AppTheme.MODE_WHITE)
             OnboardingGate.complete()
             locale("ru")
         }
@@ -61,6 +64,7 @@ class OperationCenterAndroidTest {
     @After fun clean() {
         instrumentation.runOnMainSync {
             DeviceSessionStore.viewModelStore.clear()
+            previousTheme?.let { AppTheme.setMode(context, it) }
             locale(if (Build.VERSION.SDK_INT >= 33) oldPlatformLanguage else oldLanguage.orEmpty())
         }
         prefs.edit().putString("language_tag", oldLanguage).commit()

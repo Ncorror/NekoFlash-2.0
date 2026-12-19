@@ -16,6 +16,10 @@ import java.io.RandomAccessFile
 internal object AdbShellRedirectPublisher {
     data class Result(val copiedBytes: Long, val targetBytes: Long)
 
+    fun destination(target: File, end: AdbShellRedirectPolicy.End): File =
+        if (AdbShellRedirectPolicy.succeeded(end)) target
+        else File(target.absoluteFile.parentFile, "capture-${java.util.UUID.randomUUID()}.partial")
+
     fun publish(
         source: File,
         target: File,

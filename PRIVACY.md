@@ -34,7 +34,11 @@ The project intentionally preserves full raw technical evidence for professional
 
 Sanitized export is a separate copy. It masks structured device/account identifiers, sensitive device properties, known private/shared paths and explicit `adb -s SERIAL` / `fastboot -s SERIAL` selectors.
 
-Sanitization is defense-in-depth, not a promise that arbitrary command output can never contain a sensitive value. Review material before public sharing.
+In the Beta 1 development branch, the log share action grants read access to a filtered copy in the app cache. The full diagnostic ZIP still contains raw files and is saved to a destination you select. Review any copy before sending it. Arbitrary command output may contain personal data even after filtering.
+
+## Clipboard
+
+The development build marks terminal copies and diagnostic text copied through the app’s copy controls as sensitive. The copied text remains readable when pasted and may include identifiers or secrets. NekoFlash does not schedule clipboard deletion.
 
 The signed alpha11 APK predates the post-release selector-specific sanitizer hardening; alpha11 users should manually review even sanitized output.
 

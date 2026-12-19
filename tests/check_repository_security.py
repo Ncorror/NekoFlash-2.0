@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Static gates for signing provenance. Repository Settings are checked separately."""
+from hashlib import sha256
 from pathlib import Path
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -16,7 +18,39 @@ for workflow_name, workflow in (("build.yml", build), ("release.yml", release)):
     assert "Expected certificate:" in workflow
 
 
-# Third-party actions in build/release must be immutable full-SHA pins.
+# Verify both Gradle 8.13 artifacts against https://gradle.org/release-checksums/.
+wrapper = ROOT / "gradle/wrapper"
+jar_sha = "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f"
+dist_sha = "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78"
+assert sha256((wrapper / "gradle-wrapper.jar").read_bytes()).hexdigest() == jar_sha
+props = (wrapper / "gradle-wrapper.properties").read_text(encoding="utf-8").splitlines()
+assert [line for line in props if line.startswith("distributionSha256Sum=")] == ["distributionSha256Sum=" + dist_sha]
+assert [line for line in props if line.startswith("distributionUrl=")] == [
+    r"distributionUrl=https\://services.gradle.org/distributions/gradle-8.13-bin.zip"
+]
+for workflow in (build, release):
+    gate = f"echo '{jar_sha}  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check -"
+    assert workflow.index(gate) < workflow.index("./gradlew "), "Verify wrapper before execution"
+
+# Lint reports these third-party classes at JAR granularity. Require a fresh
+# review if the caller or code path changes, even with the same BC binaries.
+app_build = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+assert "implementation('com.github.rhythmcache:adb-kt:1.0.13')" in app_build, (
+    "Review wireless TLS usage and lint.xml before changing adb-kt"
+)
+for source in (ROOT / "app/src/main").rglob("*"):
+    if source.suffix in (".java", ".kt"):
+        code = source.read_text(encoding="utf-8")
+        assert not re.search(r"org\.bouncycastle\.(?:est|jsse)\b|\bgetTrustAllTrustManager\b", code), (
+            f"{source}: review the Bouncy Castle trust manager exceptions in lint.xml"
+        )
+
+# The raw ZIP uses a document selected by the user. Only temporary copies use FileProvider.
+paths = ElementTree.parse(ROOT / "app/src/main/res/xml/file_paths.xml").getroot()
+assert [(node.tag, node.get("path")) for node in paths] == [("cache-path", "shared-logs/")]
+
+# Third-party actions in build, release and Pages must be immutable full-SHA pins.
+pages = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
 expected_actions = {
     "actions/checkout": "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
     "actions/setup-java": "b6effb05e454b25005698d916606bdc6ffcbf961",
@@ -26,7 +60,7 @@ expected_actions = {
     "reactivecircus/android-emulator-runner": "a421e43855164a8197daf9d8d40fe71c6996bb0d",
 }
 seen = {}
-for workflow_name, workflow in (("build.yml", build), ("release.yml", release)):
+for workflow_name, workflow in (("build.yml", build), ("release.yml", release), ("pages.yml", pages)):
     for action, ref in re.findall(r"uses:\s+([^@\s]+)@([0-9A-Za-z._/-]+)", workflow):
         assert re.fullmatch(r"[0-9a-f]{40}", ref), (
             f"{workflow_name}: action must use a full commit SHA: {action}@{ref}"

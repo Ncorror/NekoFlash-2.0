@@ -1,0 +1,82 @@
+package ru.forum.adbfastboottool
+
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assert.*
+import org.junit.Test
+
+class TerminalInputTest {
+    @Test fun destinationsAreExplicitAndAnSuRequestIsNotAGrant() {
+        assertEquals("LOCAL · SU?", TerminalInput.target("su -c id"))
+        assertEquals("LOCAL · SU?", TerminalInput.target("local su -c id"))
+        assertEquals("ADB · SU?", TerminalInput.target("adb shell su -c id"))
+        assertEquals("ADB", TerminalInput.target("adb\tshell id"))
+        assertEquals("FASTBOOT", TerminalInput.target("fastboot getvar product"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Adb("shell id"),
+            TerminalCommandRoutingPolicy.resolve("adb\tshell id", "home", false))
+    }
+
+    @Test fun separateTargetsInClipboardAndRecentHistory() {
+        val lines = listOf("adb shell id", "local id")
+        assertEquals(lines, TerminalInput.lines("adb shell id\r\n\nlocal id\n"))
+        val found = TerminalInput.suggestions("id", lines + "local id")
+        assertEquals(lines.reversed(), found.take(2))
+        assertEquals(found.distinct(), found)
+    }
+
+    @Test fun unsafeRedirectsAreRejectedBeforeOpeningAnyFile() {
+        for (command in listOf("id > 'broken", "id > f\\", "id > \"truncated")) {
+            assertTrue(AdbShellRedirectPolicy.parse(command) is AdbShellRedirectPolicy.Parsed.Invalid)
+        }
+        assertEquals(AdbShellRedirectPolicy.Parsed.None, AdbShellRedirectPolicy.parse("su -c 'id > file'"))
+    }
+
+    @Test fun unexpectedDisconnectKeepsPreviousFileAndPublishesFragmentSeparately() {
+        val dir = Files.createTempDirectory("capture").toFile()
+        try {
+            val file = File(dir, "hostfile").apply { writeText("ORIGINAL") }
+            val raw = File(dir, "stdout").apply { writeText("part") }
+            for (end in listOf(AdbShellRedirectPolicy.End.INTERRUPTED, AdbShellRedirectPolicy.End.NONZERO_EXIT)) {
+                val partial = AdbShellRedirectPublisher.destination(file, end)
+                assertFalse(AdbShellRedirectPolicy.shouldPublish(end, 0))
+                assertEquals("partial", partial.extension)
+                AdbShellRedirectPublisher.publish(raw, partial, false) { Long.MAX_VALUE }
+                assertEquals("part", partial.readText())
+                assertEquals("ORIGINAL", file.readText())
+            }
+            assertEquals(file, AdbShellRedirectPublisher.destination(file, AdbShellRedirectPolicy.End.STOPPED_BY_USER))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun adbdRootErrorsCannotLookSuccessful() {
+        assertFalse(AdbServiceCompletionPolicy.rootAccepted("root:", "adbd cannot run as root in production builds"))
+        assertFalse(AdbServiceCompletionPolicy.rootAccepted("root:", ""))
+        assertTrue(AdbServiceCompletionPolicy.rootAccepted("root:", "restarting adbd as root\n"))
+        assertTrue(AdbServiceCompletionPolicy.rootAccepted("unroot:", "adbd not running as root\n"))
+    }
+
+    @Test fun pendingPromptIsEditedInsteadOfLoggingOneLineForEachKey() {
+        val lines = mutableListOf<String>()
+        var shown = ""
+        val renderer = ShellOutputTextRenderer(false) { lines.add(it) }.apply { this.preview = { shown = it } }
+        for (part in listOf("host$ ", "m", "🚀", "\b", "y")) {
+            renderer.accept(part.toByteArray())
+            renderer.flushVisibleFragment()
+        }
+        assertEquals("host$ my", shown)
+        assertTrue(lines.isEmpty())
+        renderer.accept("\r\n".toByteArray())
+        renderer.finish()
+        assertEquals("", shown)
+        assertEquals(listOf("│ host$ my"), lines)
+    }
+
+    @Test fun completeLocalPathsWithoutSendingAnythingToTheDevice() {
+        val home = Files.createTempDirectory("suggestions").toFile()
+        try {
+            File(home, "a b.img").createNewFile()
+            assertEquals(listOf("cat 'a b.img'"), TerminalInput.paths("cat a", home, home))
+            assertTrue(TerminalInput.paths("adb shell cat a", home, home).isEmpty())
+        } finally { home.deleteRecursively() }
+    }
+}

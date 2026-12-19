@@ -10,14 +10,28 @@ internal class TerminalTranscript {
         // This bounds only the live viewport. The full diagnostic files remain available.
         while (lines.size > CompactLogRenderPolicy.MAX_VISIBLE_LINES) lines.removeFirst()
     }
-    fun snapshot(): List<String> = lines.toList()
-    fun clear() = lines.clear()
+    var preview: String = ""
+    fun snapshot(): List<String> {
+        if (preview.isEmpty()) return lines.toList()
+        // A single, detached array. ArrayDeque fills the prefix and writes a
+        // null terminator into the extra slot, which becomes the live row.
+        val rows = lines.toArray(arrayOfNulls<String>(lines.size + 1))
+        rows[rows.lastIndex] = preview
+        return rows.requireNoNulls().asList()
+    }
+
+    fun clear() {
+        lines.clear()
+        preview = ""
+    }
 
     companion object {
         private val ansiControlSequence = Regex("\u001B\\[[0-?]*[ -/]*[@-~]")
 
         fun plainText(lines: List<String>): String =
-            lines.joinToString("\n") { ansiControlSequence.replace(it, "") }
+            lines.joinToString("\n") {
+                if ('\u001B' in it) ansiControlSequence.replace(it, "") else it
+            }
 
         fun select(message: String, declaredLevel: DiagnosticLogPolicy.Level?,
                    userInput: Boolean, protocol: Boolean, terminalOperation: Boolean): String? {

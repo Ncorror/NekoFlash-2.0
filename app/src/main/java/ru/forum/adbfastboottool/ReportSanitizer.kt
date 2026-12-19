@@ -23,6 +23,7 @@ object ReportSanitizer {
     const val REDACTED_PATH = "<redacted:path>"
     const val REDACTED_HOST = "<redacted:host>"
     const val REDACTED_USB_NAME = "<redacted:usb-device-name>"
+    const val REDACTED_WIFI_ENDPOINT = "<redacted:wifi-endpoint>"
     const val REDACTED_USB_PATH = "<redacted:usb-device-path>"
     const val REDACTED_ADB_KEY_PATH = "<redacted:adb-key-path>"
     const val REDACTED_ACCOUNT_ID = "<redacted:account-id>"
@@ -36,8 +37,21 @@ object ReportSanitizer {
     private val adbKeyDirFieldRegex = Regex("(?i)(adbKeyDir\"?\\s*[:=]\\s*\"?)[^\"\\s,}]+")
     private val serialTextRegex = Regex("(?i)(serialno|serial|ro\\.serialno|ro\\.boot\\.serialno)(\\s*[:=]\\s*)[^\\s,;|\"]+")
     private val serialJsonRegex = Regex("(?i)(\"(?:serialno|serial|ro\\.serialno|ro\\.boot\\.serialno)\"\\s*:\\s*\")[^\"]*\"")
-    private val commandSerialSelectorRegex = Regex(
-        "(?i)(\\b(?:adb|fastboot)(?:\\.exe)?\\b[^\\r\\n]*?\\s-s\\s+)(?:\\\"[^\\\"]*\\\"|[^\\s]+)"
+    // Match the executable without folding -S (sparse size) into -s (serial).
+    private val deviceCommandRegex = Regex("""(?i)\b(?:adb|fastboot)(?:\.exe)?\b[^\r\n]*""")
+    private val serialSelectorRegex = Regex("""(?<!\S)(-s[ \t]*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s]+)""")
+    private val selectedSerialRegex = Regex(
+        """(selected device serial is\s+|серийный номер выбранного устройства\s*—\s*)[^\r\n]+?(?=\.\s|$)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val miAccountRegex = Regex(
+        """((?:logged in as|вход выполнен,|выполнен вход,|Mi Account ·|Mi-аккаунт выполнен ·|Xiaomi для|Xiaomi authorization for)\s+ID:?\s+)[^\s,;)]+""",
+        RegexOption.IGNORE_CASE
+    )
+    private val usbBusPathRegex = Regex("""/dev/bus/usb/\d+/\d+""")
+    private val wifiEndpointRegex = Regex("""(ADB (?:over|по) Wi-Fi · )[^\s|,;]+""")
+    private val usbAccessRegex = Regex(
+        """((?:Requesting access to|Запрашиваю доступ к|USB device|Устройство USB) )[^\r\n]+?(?= (?:has no ADB|без интерфейса ADB|· VID=))"""
     )
     private val accountIdTextRegex = Regex("(?i)(userId|cUserId|uid)(\\s*[:=]\\s*)[^\\s,;|\"]+")
     private val accountIdJsonRegex = Regex("(?i)(\"(?:userId|cUserId|uid)\"\\s*:\\s*\")[^\"]*\"")
@@ -47,7 +61,7 @@ object ReportSanitizer {
     private val deviceTextRegex = Regex("(?i)(Device:\\s*)(?!<redacted)[^\\n\"]+")
     private val fastbootDeviceTextRegex = Regex("(?i)(Fastboot —\\s*)(?!<redacted)[^\\n\"]+")
     private val adbDeviceTextRegex = Regex("(?i)(ADB —\\s*)(?!<redacted)[^\\n\"]+")
-    private val russianDeviceTextRegex = Regex("(?i)(Device:\\s*)([^|\\n\"]+)")
+    private val russianDeviceTextRegex = Regex("""(Устройство:\s*)[^|\r\n"]+""", RegexOption.IGNORE_CASE)
     private val manufacturerTextRegex = Regex("(?i)(Manufacturer:\\s*)[^\\n\"]+")
     private val modelTextRegex = Regex("(?i)(Model:\\s*)[^\\n\"]+")
     private val alreadyRedactedDeviceRegex = Regex("(?i)(Device:\\s*)$REDACTED_USB_NAME")
@@ -71,6 +85,12 @@ object ReportSanitizer {
 
     private data class ReplacementPlan(val knownPaths: List<Pair<String, String>>)
 
+    /** Compile scope-specific replacements once per streamed export. */
+    internal fun lineFilter(scope: Scope): (String) -> String {
+        val plan = replacementPlan(scope)
+        return { line -> sanitizeText(line, plan) }
+    }
+
     fun sanitizeLines(lines: List<String>, scope: Scope = emptyScope): List<String> {
         if (lines.isEmpty()) return lines
         val plan = replacementPlan(scope)
@@ -80,12 +100,16 @@ object ReportSanitizer {
     fun sanitizeText(text: String, scope: Scope = emptyScope): String =
         sanitizeText(text, replacementPlan(scope))
 
+    // Every JSON rule needs a literal quote. Most journal lines are plain text.
+    private fun String.replaceJson(regex: Regex, replacement: String): String =
+        if ('"' in this) replace(regex, replacement) else this
+
     private fun sanitizeText(text: String, plan: ReplacementPlan): String {
         if (text.isEmpty()) return text
         var out = text
 
-        plan.knownPaths.forEach { (path, token) ->
-            out = out.replace(path, token)
+        if ('/' in out) {
+            plan.knownPaths.forEach { (path, token) -> out = out.replace(path, token) }
         }
 
         out = out
@@ -96,33 +120,55 @@ object ReportSanitizer {
             .replace(serialTextRegex) { m ->
                 m.groupValues[1] + m.groupValues[2] + REDACTED_SERIAL
             }
-            .replace(serialJsonRegex, "$1$REDACTED_SERIAL\"")
-            .replace(commandSerialSelectorRegex, "$1$REDACTED_SERIAL")
+            .replaceJson(serialJsonRegex, "$1$REDACTED_SERIAL\"")
+        if ("-s" in out) {
+            out = out.replace(deviceCommandRegex) { command ->
+                serialSelectorRegex.replace(command.value, "$1$REDACTED_SERIAL")
+            }
+        }
+        out = out
+            .replace(selectedSerialRegex, "$1$REDACTED_SERIAL")
+            .replace(miAccountRegex, "$1$REDACTED_ACCOUNT_ID")
+            .replace(usbBusPathRegex, REDACTED_USB_PATH)
+            .replace(wifiEndpointRegex, "$1$REDACTED_WIFI_ENDPOINT")
+            .replace(usbAccessRegex, "$1$REDACTED_USB_NAME")
             .replace(accountIdTextRegex) { m ->
                 m.groupValues[1] + m.groupValues[2] + REDACTED_ACCOUNT_ID
             }
-            .replace(accountIdJsonRegex, "$1$REDACTED_ACCOUNT_ID\"")
-            .replace(miLoginIdRegex, "$1$REDACTED_ACCOUNT_ID")
-            .replace(miAuthorizedIdRegex, "$1$REDACTED_ACCOUNT_ID")
-            .replace(usbDevicePathRegex, "$1$REDACTED_USB_PATH")
-            .replace(deviceTextRegex, "$1$REDACTED_USB_NAME")
-            .replace(fastbootDeviceTextRegex, "$1$REDACTED_USB_NAME")
-            .replace(adbDeviceTextRegex, "$1$REDACTED_USB_NAME")
-            .replace(russianDeviceTextRegex, "$1$REDACTED_USB_NAME ")
-            .replace(manufacturerTextRegex, "$1$REDACTED_HOST")
-            .replace(modelTextRegex, "$1$REDACTED_HOST")
-            .replace(alreadyRedactedDeviceRegex, "$1$REDACTED_USB_NAME")
-            .replace(hostAndroidReleaseRegex, "$1<redacted:host-release>")
-            .replace(manufacturerJsonRegex, "$1\"$REDACTED_HOST\"")
-            .replace(modelJsonRegex, "$1\"$REDACTED_HOST\"")
-            .replace(deviceJsonRegex, "$1\"$REDACTED_HOST\"")
-            .replace(releaseJsonRegex, "$1\"<redacted:host-release>\"")
-            .replace(sensitivePropertyBracketRegex, "$1$REDACTED_DEVICE_ID$2")
+            .replaceJson(accountIdJsonRegex, "$1$REDACTED_ACCOUNT_ID\"")
+        if (':' in out) {
+            out = out
+                .replace(miLoginIdRegex, "$1$REDACTED_ACCOUNT_ID")
+                .replace(miAuthorizedIdRegex, "$1$REDACTED_ACCOUNT_ID")
+                .replace(usbDevicePathRegex, "$1$REDACTED_USB_PATH")
+                .replace(deviceTextRegex, "$1$REDACTED_USB_NAME")
+        }
+        if ('—' in out) {
+            out = out
+                .replace(fastbootDeviceTextRegex, "$1$REDACTED_USB_NAME")
+                .replace(adbDeviceTextRegex, "$1$REDACTED_USB_NAME")
+        }
+        if (':' in out) {
+            out = out
+                .replace(russianDeviceTextRegex, "$1$REDACTED_USB_NAME ")
+                .replace(manufacturerTextRegex, "$1$REDACTED_HOST")
+                .replace(modelTextRegex, "$1$REDACTED_HOST")
+                .replace(alreadyRedactedDeviceRegex, "$1$REDACTED_USB_NAME")
+                .replace(hostAndroidReleaseRegex, "$1<redacted:host-release>")
+                .replaceJson(manufacturerJsonRegex, "$1\"$REDACTED_HOST\"")
+                .replaceJson(modelJsonRegex, "$1\"$REDACTED_HOST\"")
+                .replaceJson(deviceJsonRegex, "$1\"$REDACTED_HOST\"")
+                .replaceJson(releaseJsonRegex, "$1\"<redacted:host-release>\"")
+                .replace(sensitivePropertyBracketRegex, "$1$REDACTED_DEVICE_ID$2")
+        }
+        out = out
             .replace(sensitivePropertyTextRegex, "$1$REDACTED_DEVICE_ID")
-            .replace(sensitivePropertyJsonRegex, "$1$REDACTED_DEVICE_ID$2")
+            .replaceJson(sensitivePropertyJsonRegex, "$1$REDACTED_DEVICE_ID$2")
 
-        out = sanitizeDeviceStoragePaths(out)
-        out = sanitizePrivateAppPaths(out)
+        if ('/' in out) {
+            out = sanitizeDeviceStoragePaths(out)
+            out = sanitizePrivateAppPaths(out)
+        }
         out = sanitizeLongHexIdentifiers(out)
         return out
     }

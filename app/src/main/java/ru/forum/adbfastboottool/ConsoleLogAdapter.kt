@@ -7,13 +7,11 @@ import android.text.style.StyleSpan
 import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.text.Spanned
-import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.annotation.ColorRes
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 
 /**
@@ -23,7 +21,10 @@ import androidx.recyclerview.widget.RecyclerView
  * the visible portion of a long session. The adapter keeps stable IDs and
  * exposes narrow mutation methods used by MainActivity's batched renderer.
  */
-internal class ConsoleLogAdapter(initialTextSizeSp: Float) : RecyclerView.Adapter<ConsoleLogAdapter.LineViewHolder>() {
+internal class ConsoleLogAdapter(
+    initialTextSizeSp: Float,
+    private val welcomeText: String,
+) : RecyclerView.Adapter<ConsoleLogAdapter.LineViewHolder>() {
     internal data class Item(
         val id: Long,
         val text: String,
@@ -94,10 +95,34 @@ internal class ConsoleLogAdapter(initialTextSizeSp: Float) : RecyclerView.Adapte
         )
     }
 
+    private object AnsiPalette {
+        val light = intArrayOf(
+            Color.rgb(40, 44, 52), Color.rgb(181, 47, 58), Color.rgb(35, 122, 67),
+            Color.rgb(133, 90, 0), Color.rgb(44, 96, 146), Color.rgb(128, 84, 154),
+            Color.rgb(23, 109, 130), Color.rgb(71, 85, 105),
+        )
+        val dark = intArrayOf(
+            Color.rgb(155, 165, 181), Color.rgb(240, 110, 110), Color.rgb(80, 190, 120),
+            Color.rgb(220, 180, 80), Color.rgb(90, 145, 230), Color.rgb(190, 110, 210),
+            Color.rgb(80, 190, 205), Color.rgb(225, 230, 235),
+        )
+        val lightBright = intArrayOf(
+            Color.rgb(98, 111, 128), Color.rgb(159, 36, 48), Color.rgb(27, 107, 59),
+            Color.rgb(116, 80, 0), Color.rgb(36, 81, 122), Color.rgb(112, 65, 126),
+            Color.rgb(21, 92, 105), Color.rgb(23, 33, 47),
+        )
+        val darkBright = intArrayOf(
+            Color.rgb(176, 187, 200), Color.rgb(255, 105, 105), Color.rgb(120, 235, 155),
+            Color.rgb(255, 220, 115), Color.rgb(125, 175, 255), Color.rgb(225, 145, 240),
+            Color.rgb(115, 225, 240), Color.WHITE,
+        )
+    }
+
+    private val ansiPattern = Regex("\\u001B\\[([0-9;]*)m")
+
     private fun renderAnsi(value: String, defaultColor: Int, lightMode: Boolean): CharSequence {
-        val pattern = Regex("\\u001B\\[([0-9;]*)m")
-        val matches = pattern.findAll(value).toList()
-        if (matches.isEmpty()) return value
+        if ('\u001B' !in value) return value
+        val matches = ansiPattern.findAll(value)
         val result = SpannableStringBuilder()
         var cursor = 0
         var activeColor = defaultColor
@@ -117,30 +142,12 @@ internal class ConsoleLogAdapter(initialTextSizeSp: Float) : RecyclerView.Adapte
             cursor = end
         }
 
-        fun ansiColor(code: Int): Int? {
-            val base = if (lightMode) arrayOf(
-                Color.rgb(40, 44, 52), Color.rgb(181, 47, 58), Color.rgb(35, 122, 67),
-                Color.rgb(133, 90, 0), Color.rgb(44, 96, 146), Color.rgb(128, 84, 154),
-                Color.rgb(23, 109, 130), Color.rgb(71, 85, 105),
-            ) else arrayOf(
-                Color.rgb(40, 44, 52), Color.rgb(224, 88, 88), Color.rgb(80, 190, 120),
-                Color.rgb(220, 180, 80), Color.rgb(90, 145, 230), Color.rgb(190, 110, 210),
-                Color.rgb(80, 190, 205), Color.rgb(225, 230, 235),
-            )
-            val bright = if (lightMode) arrayOf(
-                Color.rgb(98, 111, 128), Color.rgb(159, 36, 48), Color.rgb(27, 107, 59),
-                Color.rgb(116, 80, 0), Color.rgb(36, 81, 122), Color.rgb(112, 65, 126),
-                Color.rgb(21, 92, 105), Color.rgb(23, 33, 47),
-            ) else arrayOf(
-                Color.rgb(105, 110, 120), Color.rgb(255, 105, 105), Color.rgb(120, 235, 155),
-                Color.rgb(255, 220, 115), Color.rgb(125, 175, 255), Color.rgb(225, 145, 240),
-                Color.rgb(115, 225, 240), Color.WHITE,
-            )
-            return when (code) {
-                in 30..37 -> base[code - 30]
-                in 90..97 -> bright[code - 90]
-                else -> null
-            }
+        val base = if (lightMode) AnsiPalette.light else AnsiPalette.dark
+        val bright = if (lightMode) AnsiPalette.lightBright else AnsiPalette.darkBright
+        fun ansiColor(code: Int): Int? = when (code) {
+            in 30..37 -> base[code - 30]
+            in 90..97 -> bright[code - 90]
+            else -> null
         }
 
         matches.forEach { match ->
@@ -164,76 +171,40 @@ internal class ConsoleLogAdapter(initialTextSizeSp: Float) : RecyclerView.Adapte
     internal inner class LineViewHolder(
         private val textView: TextView,
     ) : RecyclerView.ViewHolder(textView) {
-        fun bind(item: Item, textSizeSp: Float) {
-            val isWelcome = TerminalWelcomeMessage.isWelcomeLine(item.text)
-            textView.setTextSize(
-                TypedValue.COMPLEX_UNIT_SP,
-                if (isWelcome) TerminalWelcomeMessage.TEXT_SIZE_SP else textSizeSp,
-            )
-            textView.setLineSpacing(0f, 1f)
-            textView.setSingleLine(isWelcome)
-            textView.maxLines = if (isWelcome) 1 else Int.MAX_VALUE
-            textView.ellipsize = if (isWelcome) TextUtils.TruncateAt.END else null
-            val defaultColor = ContextCompat.getColor(textView.context, item.tone.colorResource())
-            if (!isWelcome) {
-                val lightMode = (
-                    textView.resources.configuration.uiMode and
-                        android.content.res.Configuration.UI_MODE_NIGHT_MASK
-                    ) == android.content.res.Configuration.UI_MODE_NIGHT_NO
-                textView.text = renderAnsi(item.text, defaultColor, lightMode)
-                textView.setTextColor(defaultColor)
-                return
-            }
+        private val density = textView.resources.displayMetrics.density
+        private fun dp(value: Int) = (value * density + 0.5f).toInt()
+        private val lightMode = (textView.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_NO
 
-            val line = item.text
-            val styled = SpannableString(line)
-            fun color(start: Int, end: Int, colorRes: Int) {
-                if (start < end) styled.setSpan(
-                    ForegroundColorSpan(ContextCompat.getColor(textView.context, colorRes)),
-                    start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
-            }
-
-            val frame = R.color.terminal_welcome_frame
-            color(0, line.length, R.color.terminal_welcome_text)
-            when {
-                line.startsWith("╔") || line.startsWith("╚") || line.startsWith("╰") || line.startsWith("=") ->
-                    color(0, line.length, frame)
-                line.startsWith("╟") -> color(0, line.length, R.color.terminal_welcome_section)
-                line.startsWith("║ ") -> {
-                    color(0, 1, frame)
-                    color(line.length - 1, line.length, frame)
-                    val bodyStart = 2
-                    val bodyEnd = (line.length - 2).coerceAtLeast(bodyStart)
-                    val body = line.substring(bodyStart, bodyEnd).trimEnd()
-                    val value = body.trimStart()
-                    val bodyColor = when {
-                        value.contains("Welcome to NekoFlash-2.0") -> R.color.terminal_welcome_title
-                        value.contains("HOST + DEVICE TERMINAL") || value.contains("ХОСТ + УСТРОЙСТВО") -> R.color.terminal_welcome_cyan
-                        value.startsWith("💡") || value == "help" -> R.color.terminal_welcome_help
-                        value.startsWith("🟢") || value.startsWith("↗") -> R.color.terminal_welcome_enabled
-                        value.startsWith("🔴") -> R.color.terminal_welcome_reset
-                        value.startsWith("↩") || value.startsWith("🔗") -> R.color.terminal_welcome_source
-                        value.startsWith("📱") || value.startsWith("🧩") || value.startsWith("📁") ||
-                            value.startsWith("🕒") || value.startsWith("📅") || value.startsWith("⌂") ||
-                            value.startsWith("⚙") || value.startsWith("▣") -> R.color.terminal_welcome_source
-                        value.startsWith("🔐") -> R.color.terminal_welcome_note
-                        value.startsWith("🔄") -> R.color.terminal_welcome_cyan
-                        else -> R.color.terminal_welcome_text
-                    }
-                    color(bodyStart, bodyEnd, bodyColor)
-                    val separator = line.indexOf(" = ", bodyStart)
-                    if (separator in (bodyStart + 1) until bodyEnd) {
-                        color(bodyStart, separator + 1, R.color.terminal_welcome_label)
-                    }
-                    if (body.contains("Welcome to NekoFlash-2.0")) {
-                        val brand = line.indexOf("NekoFlash-2.0", bodyStart)
-                        if (brand >= 0) color(brand, brand + "NekoFlash-2.0".length, R.color.terminal_welcome_cyan)
-                    }
+        fun bind(item: Item, textSizeSp: Float) = with(textView) {
+            val intro = item.text == welcomeText
+            val command = item.tone == CompactLogRenderPolicy.Tone.COMMAND
+            val panel = intro || command
+            // Restore every style on reuse. A command view may next display a single byte of stdout.
+            setBackgroundResource(if (panel) R.drawable.bg_panel_inset else 0)
+            val horizontal = dp(if (panel) 10 else 4)
+            val vertical = dp(if (panel) 7 else 2)
+            setPaddingRelative(horizontal, vertical, horizontal, vertical)
+            val params = layoutParams as RecyclerView.LayoutParams
+            params.topMargin = dp(if (command) 6 else 0)
+            params.bottomMargin = dp(if (panel) 3 else 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
+            setLineSpacing(dp(if (intro) 4 else 2).toFloat(), 1f)
+            val ink = context.getColor(if (intro) R.color.text_secondary else item.tone.colorResource())
+            setTextColor(ink)
+            text = if (intro) {
+                SpannableString(item.text).apply {
+                    val firstEnd = item.text.indexOf('\n')
+                    setSpan(StyleSpan(Typeface.BOLD), 0, firstEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(context.getColor(R.color.text_primary)), 0, firstEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val help = item.text.lastIndexOf('\n') + 1
+                    setSpan(ForegroundColorSpan(context.getColor(R.color.log_command)), help,
+                        help + TerminalWelcomeMessage.HELP_COMMAND.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-            }
-            textView.text = styled
-            textView.setTextColor(defaultColor)
+            } else renderAnsi(item.text, ink, lightMode)
         }
     }
 }

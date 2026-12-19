@@ -1,76 +1,36 @@
 package ru.forum.adbfastboottool
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.forum.adbfastboottool.CompactLogRenderPolicy.Tone
 
 class TerminalWelcomeMessageTest {
-    private fun details() = TerminalWelcomeMessage.Details(
-        title = "Welcome to NekoFlash-2.0",
-        subtitle = "HOST + DEVICE TERMINAL",
-        environment = "ENVIRONMENT",
-        hostLabel = "HOST", host = "Android 16 · API 36",
-        abiLabel = "ABI", abi = "arm64-v8a",
-        workspaceLabel = "HOME", workspace = "Private HOME + public shared link",
-        shellLabel = "SYSTEM SHELL", shellStatus = "ENABLED · DEFAULT",
-        timeLabel = "TIME", time = "21:56",
-        dateLabel = "DATE", date = "22 Nov 2026",
-        commandSource = "COMMAND ROUTING",
-        hostRoute = "HOST = Android /system/bin/sh",
-        adbRoute = "ADB = adb shell <command>",
-        fastbootRoute = "FASTBOOT = fastboot <command>",
-        localAlias = "local <command> = force host routing",
-        mixedFastboot = "FASTBOOT chain = authenticated bridge",
-        systemShell = "Commands run with the app UID",
-        shellExecutable = "SHELL = /system/bin/sh",
-        shellPath = "PATH = Android system directories",
-        accessLabel = "ACCESS", access = "App UID; not root",
-        help = "QUICK HELP", helpHint = "For syntax and examples, execute:",
-        transport = "Interactive ADB shell stays on device; local forces host",
-    )
-
-    @Test fun everyWelcomeRowFitsTheFixedTerminalWidth() {
-        val lines = TerminalWelcomeMessage.layout(details())
-        assertEquals(32, lines.size)
-        assertTrue(lines.all { TerminalWelcomeMessage.displayWidth(it) == 48 })
+    @Test fun summaryKeepsLongTranslatedTextAndCopiesAllThreeLines() {
+        val route = "local → этот телефон · adb shell → подключённое устройство"
+        val help = "Примеры команд для локального терминала и подключённого устройства"
+        val summary = TerminalWelcomeMessage.summary("Android 16 · API 36", "arm64-v8a", route, help)
+        assertEquals(listOf("Android 16 · API 36 · arm64-v8a", route, "local help  $help"), summary.lines())
+        val terminal = TerminalTranscript().apply { append(summary); append("> local pwd") }
+        assertEquals("$summary\n> local pwd", TerminalTranscript.plainText(terminal.snapshot()))
     }
 
-    @Test fun welcomeTitleAndHelpAreProminentWithoutListingEveryCommand() {
-        val lines = TerminalWelcomeMessage.layout(details())
-        assertTrue(lines[1].contains("Welcome to NekoFlash-2.0"))
-        assertTrue(lines.any { it.contains("help") })
-        assertTrue(lines.any { it.contains("HOST = Android /system/bin/sh") })
-        assertTrue(lines.any { it.contains("ADB = adb shell") })
-        assertTrue(lines.any { it.contains("FASTBOOT = fastboot") })
-        assertTrue(lines.any { it.contains("authenticated bridge") })
-        assertTrue(lines.any { it.contains("Android 16 · API 36") })
-        assertTrue(lines.any { it.contains("arm64-v8a") })
-        assertTrue(lines.any { it.contains("Private HOME + public shared link") })
-        assertTrue(lines.any { it.contains("TIME = 21:56") })
-        assertTrue(lines.any { it.contains("DATE = 22 Nov 2026") })
-        assertTrue(lines.any { it.contains("SYSTEM SHELL") && it.contains("ENABLED · DEFAULT") })
-        assertTrue(lines.any { it.contains("/system/bin/sh") })
-        assertTrue(lines.any { it.contains("Android system directories") })
-        assertFalse(lines.any { it.contains("export") || it.contains("NEKO_USE_DEVICE_BINARIES") })
-        assertFalse(lines.any { it.contains("local ls") || it.contains("local cat") || it.contains("local grep") })
-    }
-
-    @Test fun framedRowsRestoreEmojiAndKeepBordersAligned() {
-        val lines = TerminalWelcomeMessage.layout(details())
-        val framed = lines.filter { it.startsWith("║ ") }
-        assertTrue(framed.isNotEmpty())
-        assertTrue(framed.all { it.first() == '║' && it.last() == '║' })
-        assertTrue(framed.all { TerminalWelcomeMessage.displayWidth(it) == 48 })
-        listOf("✨", "📱", "🧩", "📁", "🟢", "🕒", "📅", "⌂", "↗", "⚙", "↩", "🔗", "▣", "🔐", "💡", "🔄")
-            .forEach { emoji -> assertTrue("Missing $emoji", lines.any { it.contains(emoji) }) }
-        assertFalse(framed.any { it.contains("@ ") || it.contains("# ") || it.contains("-> ") })
-    }
-
-    @Test fun visualRowsAreRecognizedForSemanticColouring() {
-        val lines = TerminalWelcomeMessage.layout(details())
-        assertTrue(lines.all(TerminalWelcomeMessage::isWelcomeLine))
-        assertFalse(TerminalWelcomeMessage.isWelcomeLine("[Local] command completed"))
-        assertFalse(TerminalWelcomeMessage.isWelcomeLine("===="))
+    @Test fun commandAndStatusColorsDoNotRewriteThePayload() {
+        val examples = mapOf(
+            "> local ls" to Tone.COMMAND,
+            "> [Local] error.log" to Tone.LOCAL_OUTPUT,
+            "> [Local] 0 warnings" to Tone.LOCAL_OUTPUT,
+            "> [Local] ERROR: read failed" to Tone.ERROR,
+            "> ✓ ready" to Tone.SUCCESS,
+            "> ✕ read failed" to Tone.ERROR,
+            "> ! cancelled" to Tone.WARNING,
+            "stderr: progress" to Tone.WARNING,
+            "exit: 0" to Tone.SUCCESS,
+            "exit: 17" to Tone.ERROR,
+        )
+        for ((text, expected) in examples) {
+            val result = CompactLogRenderPolicy.format(text)
+            assertEquals(text, result.text)
+            assertEquals(text, expected, result.tone)
+        }
     }
 }

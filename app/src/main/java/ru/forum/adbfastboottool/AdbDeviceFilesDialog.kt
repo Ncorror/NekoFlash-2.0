@@ -59,7 +59,11 @@ internal class AdbDeviceFilesDialog(
         selectedFile?.let { download(AdbDeviceDirectory.child(directory, it)) }
     }.apply { id = R.id.transferDownload }
     private val alternative = ui.action(R.string.adb_device_files_pull_directory) {
-        if (selectedFile == null) confirmFolderDownload() else select(null)
+        when {
+            entries == null -> open(directory)
+            selectedFile == null -> confirmFolderDownload()
+            else -> select(null)
+        }
     }.apply { id = R.id.transferAlternative }
 
     private val adapter = object : ArrayAdapter<String>(activity, android.R.layout.simple_list_item_1) {
@@ -79,7 +83,7 @@ internal class AdbDeviceFilesDialog(
                 compoundDrawablePadding = dp(10)
                 isSelected = chosen
                 setTextColor(activity.getColor(when {
-                    chosen -> R.color.accent
+                    chosen -> R.color.accent_soft
                     entry == null -> R.color.text_secondary
                     else -> R.color.text_primary
                 }))
@@ -126,7 +130,15 @@ internal class AdbDeviceFilesDialog(
     }
     private val dialog = ui.dialog().setView(root).create()
 
-    fun show(): AlertDialog {
+    // Match names, not offsets in a directory that can change while the UI is recreated.
+    private var restoring: android.os.Bundle? = null
+    fun savePosition() = restoring ?: android.os.Bundle().apply {
+        putString("directory", directory)
+        putString("selected", selectedFile)
+        putString("anchor", entries?.getOrNull(rows.firstVisiblePosition)?.name)
+    }
+
+    fun show(position: android.os.Bundle? = null): AlertDialog {
         root.addView(ui.header(R.string.adb_device_files, R.drawable.ic_device_folder, ::dismiss))
         val config = activity.resources.configuration
         val short = config.screenHeightDp < 480 && config.screenWidthDp >= 480
@@ -165,6 +177,7 @@ internal class AdbDeviceFilesDialog(
         dialog.show()
         dialog.window?.setLayout(dp(config.screenWidthDp.coerceAtMost(720)),
             dp((config.screenHeightDp * 0.94f).toInt().coerceAtMost(850)))
+        restoring = position?.takeIf { it.getString("directory") == directory }
         open(directory)
         return dialog
     }
@@ -189,14 +202,13 @@ internal class AdbDeviceFilesDialog(
     }
 
     private fun confirmFolderDownload() {
-        if (entries == null || confirmation?.isShowing == true) return
+        if (entries.isNullOrEmpty() || confirmation?.isShowing == true) return
         val path = directory.trimEnd('/') + "/"
         confirmation = ui.dialog()
-            .setTitle(R.string.adb_device_files_pull_directory)
             .setMessage(activity.getString(R.string.adb_device_files_confirm, path))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.adb_device_files_pull_directory) { _, _ -> download(path) }
-            .show()
+            .showPanel(activity.getString(R.string.adb_device_files_pull_directory), R.drawable.ic_device_folder)
     }
 
     private fun open(path: String) {
@@ -210,6 +222,8 @@ internal class AdbDeviceFilesDialog(
         location.contentDescription = activity.getString(R.string.adb_device_files_location, path)
         location.tooltipText = path
         up.isEnabled = false
+        destination.isVisible = false
+        alternative.isVisible = false
         alternative.isEnabled = false
         sendButton.isEnabled = false
         replaceRows(listOf(activity.getString(R.string.adb_device_files_loading)))
@@ -224,8 +238,21 @@ internal class AdbDeviceFilesDialog(
             })
             up.isEnabled = AdbDeviceDirectory.parent(path) != null
             up.alpha = if (up.isEnabled) 1f else 0.4f
-            alternative.isEnabled = listing != null
+            destination.isVisible = !listing.isNullOrEmpty()
+            if (listing == null) alternative.setText(R.string.adb_device_files_retry)
+            alternative.isVisible = listing == null || listing.isNotEmpty()
+            alternative.isEnabled = alternative.isVisible
+            sendButton.isVisible = listing != null
             sendButton.isEnabled = listing != null
+            val position = restoring
+            restoring = null
+            if (position != null && !listing.isNullOrEmpty()) {
+                val name = position.getString("selected")
+                if (name != null && listing.any { !it.isDirectory && it.name == name }) select(name)
+                val anchor = position.getString("anchor")
+                val index = listing.indexOfFirst { it.name == anchor }
+                if (index >= 0) rows.setSelection(index)
+            }
         }
     }
 

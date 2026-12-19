@@ -22,6 +22,7 @@ internal class ServiceOwnedOperation(
 ) {
     private val admissionLock = Any()
     private var admitted = false
+    private var cancellationRequested = false
     @Volatile var startupFailure: String? = null
         private set
     @Volatile var serviceLost: Boolean = false
@@ -49,14 +50,14 @@ internal class ServiceOwnedOperation(
     }
 
     fun acknowledgeForeground(): Boolean = synchronized(admissionLock) {
-        if (admitted || startupFailure != null || job.isCancelled || job.isCompleted) return false
+        if (admitted || cancellationRequested || startupFailure != null || job.isCancelled || job.isCompleted) return false
         admitted = true
         job.start()
     }
 
     fun rejectStartup(message: String): Boolean {
         synchronized(admissionLock) {
-            if (admitted || startupFailure != null || job.isCompleted) return false
+            if (admitted || cancellationRequested || startupFailure != null || job.isCompleted) return false
             startupFailure = message
         }
         job.cancel(CancellationException(message))
@@ -64,8 +65,13 @@ internal class ServiceOwnedOperation(
     }
 
     fun cancel(reason: String, serviceDestroyed: Boolean = false) {
-        if (job.isCompleted) return
-        if (serviceDestroyed) serviceLost = true
+        synchronized(admissionLock) {
+            if (job.isCompleted) return
+            // A service loss during cleanup still affects the final outcome.
+            if (serviceDestroyed) serviceLost = true
+            if (cancellationRequested || startupFailure != null) return
+            cancellationRequested = true
+        }
         // Cancellation must precede waking blocking USB code. Completion is not
         // reported until that code and the existing native drain have returned.
         job.cancel(CancellationException(reason))

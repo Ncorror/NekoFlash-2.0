@@ -2,6 +2,7 @@ package ru.forum.adbfastboottool
 
 import android.app.UiModeManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
@@ -72,4 +73,15 @@ internal object AppTheme {
         }
         applySaved(context)
     }
+}
+
+// On API 26–32 AppCompat localizes the Activity, but the retained transcript
+// uses the Application. Never retain a screen or change global resources.
+internal fun Context.withAppLanguage(): Context {
+    if (Build.VERSION.SDK_INT >= 33) return this
+    val locales = AppCompatDelegate.getApplicationLocales()
+    if (locales.isEmpty) return this
+    val language = locales[0] ?: return this
+    if (language == resources.configuration.locales[0]) return this
+    return createConfigurationContext(Configuration().apply { setLocale(language) })
 }
