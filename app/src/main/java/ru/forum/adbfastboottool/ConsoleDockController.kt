@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 
 /**
@@ -321,9 +322,9 @@ internal class ConsoleDockController(
         )
         // Preserve the live session's Stop control when the extra key row
         // is opened. Do not let the two rows overlap on short keyboards.
-        if (inline && imeVisible && isExpanded && tools.visibility == View.VISIBLE &&
-            status.visibility == View.VISIBLE
-        ) hideCommandIme()
+        if (inline && imeVisible && isExpanded && tools.isVisible && status.isVisible) {
+            hideCommandIme()
+        }
         val params = body.layoutParams as? LinearLayout.LayoutParams ?: return
         if (params.height == targetHeight && params.weight == 0f) return
 
