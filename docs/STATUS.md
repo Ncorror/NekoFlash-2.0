@@ -64,6 +64,10 @@ Stage 1 ends at `2749694`. Regression scenarios include restart after interrupti
 
 ## Development snapshot
 
+### Inline terminal v2 · 19 December 2026 · plan only
+
+The [approved terminal plan](TERMINAL_INLINE_V2.md) lives on `feature/terminal-inline-v2`. Its baseline is [DEV 968](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50466733591) at [661a0f6](https://github.com/Ncorror/NekoFlash-2.0/commit/661a0f6b3cec5e60b69b8ded86f0755dd5a31024), the head of [PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) at branch creation. Android CI passed for that baseline. Phone validation of PR #123 remains independent. Implementation is on hold until approved. The first step will be a direct-input prototype with a separate test application ID for side-by-side comparison.
+
 ### Terminal follow-up · 17 December 2026
 
 The terminal now defaults to 10 sp when no zoom preference is stored. The output and transcript share the selected size. Existing manual choices and the 9–20 sp range are unchanged. This change follows [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0` and awaits phone testing.
