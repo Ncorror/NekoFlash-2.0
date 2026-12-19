@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 18 December 2026
+**Updated:** 19 December 2026
 
 ## Signed release
 
@@ -59,6 +59,8 @@ Stage 1 ends at `2749694`. Regression scenarios include restart after interrupti
 - Terminal snapshots with a live prompt use a single detached array. Log sharing skips regex passes when required delimiters are absent. A local JDK 21 comparison with DEV 961 used two warmups and seven samples. Median thread allocations fell from 48.12 to 12.05 MB for 1,000 snapshots with 3,000 rows and a prompt, 88.61 to 30.99 MB for 150 plain-text conversions and 75.00 to 57.50 MB for one filtered 8,192-line export. These are cumulative allocations for the synthetic workloads. Phone memory and UI timings require separate measurements.
 - The installed-app suite sends 3,200 rows each with the terminal closed and open, checks the most recent 3,000 and verifies all 8,192 lines of a filtered copy. The instrumentation log records heap samples, process PSS and available frame timings. Check the latest successful run in the PR before installing. Physical device results are still pending.
 - [DEV 965](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50373920749) at `8cc7b5d` passed 572 JVM tests with clean Lint. Direct references in the compiled application and wireless adapter used lightweight TLS, with no direct calls to EST or BCJSSE. Both API 26 and 34 passed 31 of 32 tests, including the 10 sp default, a saved zoom across recreation, a single localized storage warning after two failures and the load test. The second cold launch in the restore test opened Welcome. The test now simulates Continue for each new session and retains the checkpoint and all result assertions. No change to production startup.
+
+- [DEV 966](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50376252805) at `c00ed25` passed all 572 JVM tests, Lint and the cold-start checks on both APIs. API 26 passed 32/32. After a runner checkout retry, API 34 passed 31/32. A landscape keyboard left a 100 px window, the console body measured zero and an existing command reply was invisible. The follow-up uses the resized height to cover the USB bar temporarily and, if necessary, move the terminal header alongside input. The rotation test now checks the editor and rendered reply before dismissing the keyboard as well as after.
 
 ## Development snapshot
 

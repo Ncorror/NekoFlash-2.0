@@ -17,7 +17,7 @@ names += ['terminal-live', 'terminal-paste', 'terminal-palette']
 names += ['terminal-command', 'terminal-output', 'terminal-reference', 'terminal-keyboard', 'terminal-landscape', 'import-copying', 'import-cancelled']
 names += ['operation-running', 'operation-verify_pending', 'operation-failed', 'operation-success',
           'operation-cancelled', 'operation-interrupted', 'operation-landscape-large', 'operation-cancelling']
-names += ['terminal-rotated-command-landscape', 'terminal-rotated-command-portrait']
+names += ['terminal-landscape-ime', 'terminal-rotated-command-landscape', 'terminal-rotated-command-portrait']
 names += ['wifi-discovery', 'wifi-manual', 'device-files', 'device-download']
 names += [
     'welcome', 'home-expanded', 'usb-panel', 'wifi-pair', 'device-folder-confirm',

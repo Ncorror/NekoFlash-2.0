@@ -24,10 +24,19 @@ internal class ConsoleDockController(
     private val onExpanded: () -> Unit = {},
 ) {
     private val root: View by lazy { activity.findViewById(R.id.rootCoordinator) }
-    private val panel: View by lazy { activity.findViewById(R.id.consolePanel) }
+    private val panel: LinearLayout by lazy { activity.findViewById(R.id.consolePanel) }
     private val handle: View by lazy { activity.findViewById(R.id.consoleResizeHandle) }
     private val header: View by lazy { activity.findViewById(R.id.consoleHeader) }
     private val body: View by lazy { activity.findViewById(R.id.consoleBody) }
+    private val inputBar: LinearLayout by lazy { activity.findViewById(R.id.consoleInputBar) }
+    private val tools: View by lazy { activity.findViewById(R.id.terminalTools) }
+    private val status: View by lazy { activity.findViewById(R.id.terminalOperationStatus) }
+    private val headerActions by lazy {
+        listOf(activity.findViewById<View>(R.id.btnTerminalInfo), logsButton,
+            activity.findViewById<View>(R.id.btnTerminalCopy), activity.findViewById<View>(R.id.btnConsoleClose))
+    }
+    private var layout = ConsoleSheetPolicy.Layout.DOCKED
+    private var targetOnly = false
     private val toggle: TextView by lazy { activity.findViewById(R.id.tvConsoleToggle) }
     private val logsButton: View by lazy { activity.findViewById(R.id.btnConsoleLogs) }
     private val historyUp: View by lazy { activity.findViewById(R.id.btnHistoryUp) }
@@ -47,7 +56,7 @@ internal class ConsoleDockController(
 
     /** Binds the Material Bottom Sheet and header interactions. */
     fun initialize() {
-        behavior = BottomSheetBehavior.from(panel).apply {
+        behavior = BottomSheetBehavior.from<View>(panel).apply {
             isFitToContents = false
             isHideable = false
             skipCollapsed = false
@@ -87,7 +96,7 @@ internal class ConsoleDockController(
         bindWindowInsets()
         val usbHeader = activity.findViewById<View>(R.id.usbHeader)
         usbHeader.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            syncExpandedOffset()
+            scheduleVisibleBodyHeightUpdate()
         }
         panel.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (top != oldTop || bottom != oldBottom) {
@@ -95,9 +104,14 @@ internal class ConsoleDockController(
             }
         }
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            syncExpandedOffset()
+            scheduleVisibleBodyHeightUpdate()
         }
 
+        for (row in listOf(tools, status)) {
+            row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                scheduleVisibleBodyHeightUpdate()
+            }
+        }
         renderState(behavior.state)
         scheduleVisibleBodyHeightUpdate()
     }
@@ -126,7 +140,7 @@ internal class ConsoleDockController(
     /** Called after Android restores the sheet and editor, before the window takes focus. */
     fun restoreState(savedState: Bundle?) {
         val expanded = savedState?.getBoolean(STATE_OPEN) == true
-        if (expanded && savedState?.getBoolean(STATE_IME_HIDDEN) == true) {
+        if (expanded && savedState.getBoolean(STATE_IME_HIDDEN)) {
             // Back can dismiss the keyboard while leaving the editor focused. On
             // API 26 restoring that focus can reopen it on the next rotation.
             val window = activity.window
@@ -217,7 +231,7 @@ internal class ConsoleDockController(
         toggle.text = activity.getString(
             if (isExpanded) R.string.layout_icon_down else R.string.layout_icon_up,
         )
-        logsButton.visibility = if (isExpanded) View.VISIBLE else View.GONE
+        logsButton.visibility = if (isExpanded && !targetOnly) View.VISIBLE else View.GONE
         historyUp.visibility = if (isExpanded) View.VISIBLE else View.GONE
         historyDown.visibility = if (isExpanded) View.VISIBLE else View.GONE
         header.contentDescription = activity.getString(
@@ -233,26 +247,44 @@ internal class ConsoleDockController(
     }
 
 
+    private fun dp(value: Int) = (value * activity.resources.displayMetrics.density + 0.5f).toInt()
+
     /**
-     * Material keeps this sheet measured at full screen height and changes only
-     * its top position. Without constraining the body to the currently visible
-     * slice, the RecyclerView bottom and command bar stay below the window in
-     * half-expanded state.
-     *
-     * One body remeasure per display frame even when BottomSheet callbacks,
-     * root layout and IME insets arrive together. Height and bottom bar still
-     * follow the actual current sheet top; no intermediate resize is discarded
-     * from the next frame's observable state.
+     * With a landscape keyboard the window can be shorter than the two headers.
+     * Move only the non-editable header. Reparenting the editor would drop its
+     * input connection, composition and selection during a resize.
      */
-    private fun syncExpandedOffset() {
-        val headerHeight = activity.findViewById<View>(R.id.usbHeader).height
-        if (headerHeight > 0 && behavior.expandedOffset != headerHeight) {
-            behavior.expandedOffset = headerHeight
-            panel.requestLayout()
+    private fun fitChrome(usbHeight: Int): Boolean {
+        // 12 dp handle, 56 dp header, 56 dp input and 36 dp for the reply.
+        val next = ConsoleSheetPolicy.layout(root.height, usbHeight, dp(160))
+        val inline = next == ConsoleSheetPolicy.Layout.INLINE
+        val narrow = inline && root.width < dp(560)
+        val offset = if (next == ConsoleSheetPolicy.Layout.DOCKED) usbHeight else 0
+        if (behavior.expandedOffset == offset && next == layout && narrow == targetOnly) return false
+        if (inline != (layout == ConsoleSheetPolicy.Layout.INLINE) || narrow != targetOnly) {
+            handle.visibility = if (inline) View.GONE else View.VISIBLE
+            for (action in headerActions) {
+                action.visibility = if (narrow || (action === logsButton && !isExpanded)) View.GONE else View.VISIBLE
+            }
+            (header.parent as LinearLayout).removeView(header)
+            header.minimumHeight = dp(if (inline) 48 else 56)
+            inputBar.minimumHeight = header.minimumHeight
+            val width = when {
+                !inline -> LinearLayout.LayoutParams.MATCH_PARENT
+                narrow -> dp(96)
+                else -> dp(300)
+            }
+            val params = LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT)
+            if (inline) inputBar.addView(header, 0, params) else panel.addView(header, 1, params)
+            targetOnly = narrow
         }
-        scheduleVisibleBodyHeightUpdate()
+        layout = next
+        behavior.expandedOffset = offset
+        panel.requestLayout()
+        return true
     }
 
+    // Coalesce changes and measure the body only after Material moves the sheet.
     private fun scheduleVisibleBodyHeightUpdate() {
         if (bodyHeightUpdateQueued) {
             bodyHeightUpdatePending = true
@@ -273,13 +305,25 @@ internal class ConsoleDockController(
     }
 
     private fun updateVisibleBodyHeight(bottomSheet: View = panel) {
-        if (root.height <= 0 || handle.height <= 0 || header.height <= 0) return
-
+        if (root.height <= 0 || root.width <= 0) return
+        val usbHeight = activity.findViewById<View>(R.id.usbHeader).height
+        if (usbHeight <= 0) return
+        if (fitChrome(usbHeight)) {
+            scheduleVisibleBodyHeightUpdate()
+            return
+        }
+        val inline = layout == ConsoleSheetPolicy.Layout.INLINE
+        if (!inline && (handle.height <= 0 || header.height <= 0)) return
         val targetHeight = ConsoleSheetPolicy.visibleBodyHeight(
             rootHeightPx = root.height,
             sheetTopPx = bottomSheet.top,
-            chromeHeightPx = handle.height + header.height,
+            chromeHeightPx = if (inline) 0 else handle.height + header.height,
         )
+        // Preserve the live session's Stop control when the extra key row
+        // is opened. Do not let the two rows overlap on short keyboards.
+        if (inline && imeVisible && isExpanded && tools.visibility == View.VISIBLE &&
+            status.visibility == View.VISIBLE
+        ) hideCommandIme()
         val params = body.layoutParams as? LinearLayout.LayoutParams ?: return
         if (params.height == targetHeight && params.weight == 0f) return
 

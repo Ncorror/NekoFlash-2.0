@@ -677,7 +677,32 @@ class TerminalAndImportAndroidTest {
                 it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && expanded(it)
             }
             showCommandIme(scenario)
-            scenario.onActivity { command(it, "fastboot -S invalid_горизонталь49 getvar product") }
+            // Some keyboards leave only 100 dp in landscape. Verify the input
+            // and output together before hiding the IME, not just after resize.
+            waitUi(scenario, "landscape command line above the keyboard") { activity ->
+                val root = activity.findViewById<View>(R.id.rootCoordinator)
+                val editor = activity.findViewById<View>(R.id.etCommand)
+                val rect = Rect()
+                ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true &&
+                    editor.hasFocus() && editor.getGlobalVisibleRect(rect) && rect.height() == editor.height &&
+                    editor.width > 0 && activity.findViewById<View>(R.id.rvConsoleOutput).height > 0
+            }
+            scenario.onActivity {
+                visible(it.findViewById(R.id.btnSend))
+                visible(it.findViewById(R.id.terminalTarget))
+                command(it, "fastboot -S invalid_горизонталь49 getvar product")
+            }
+            waitUi(scenario, "landscape reply visible before keyboard dismissal") { activity ->
+                val output = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                val position = vm().terminalSnapshot().indexOfLast {
+                    it.startsWith("❌") && it.contains("горизонталь49")
+                }
+                val reply = if (position >= 0) output.findViewHolderForAdapterPosition(position)?.itemView as? TextView else null
+                val rect = Rect()
+                reply != null && reply.text.contains("горизонталь49") &&
+                    reply.getGlobalVisibleRect(rect) && rect.height() > 0
+            }
+            AndroidUiCapture.save(scenario, "terminal-landscape-ime.png")
             checkRenderedCommand(scenario, "горизонталь49")
             AndroidUiCapture.save(scenario, "terminal-rotated-command-landscape.png")
 
