@@ -6,6 +6,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalInputTest {
+    @Test fun activeRouteWinsWhileTheNextLineIsBeingEdited() {
+        assertEquals("FASTBOOT", TerminalInput.displayTarget(null, "FASTBOOT", ""))
+        assertEquals("ADB", TerminalInput.displayTarget(null, "ADB", "local id"))
+        assertEquals("LOCAL · sh", TerminalInput.displayTarget("LOCAL · sh", "LOCAL", "fastboot"))
+        assertEquals("LOCAL", TerminalInput.displayTarget(null, null, "local id"))
+        assertEquals("00:00", TerminalInput.clock(-1L))
+        assertEquals("00:09", TerminalInput.clock(9999L))
+        assertEquals("61:01", TerminalInput.clock(3661000L))
+    }
+
+    @Test fun shellShortcutsUseControlBytesAndEscapePrefixes() {
+        assertArrayEquals(byteArrayOf(3), TerminalInput.modifiedBytes('c', "c", true, false))
+        assertArrayEquals(byteArrayOf(4), TerminalInput.modifiedBytes('d', "d", true, false))
+        assertArrayEquals(byteArrayOf(27, 98), TerminalInput.modifiedBytes('b', "b", false, true))
+        assertArrayEquals(byteArrayOf(27, 3), TerminalInput.modifiedBytes('c', "c", true, true))
+        assertNull(TerminalInput.modifiedBytes('?', "?", true, false))
+    }
+
     @Test fun compactOnlyKnownPrivateHomePrompts() {
         val home = "/data/user/0/example/files/HOME"
         assertEquals("~ $ echo hi", TerminalInput.compactPrompt("generic_x86_64:$home $ echo hi", home))

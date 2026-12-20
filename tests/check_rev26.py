@@ -14,7 +14,7 @@ copy = (java/'LocalFileCopy.kt').read_text()
 importer = (java/'WorkspaceFileImporter.kt').read_text()
 observer = main.split('viewModel.operationActive.observe(this)')[1].split('viewModel.operationSteps.observe(this)')[0]
 assert 'consoleDockController.collapse()' not in observer
-assert 'withTerminalCommand { handleTerminalCommandInput() }' in main
+assert 'withTerminalCommand(TerminalInput.target(etCommand.text.toString())) { handleTerminalCommandInput() }' in ' '.join(main.split())
 assert 'viewModel.terminalLines.observe(this)' in main
 assert 'R.id.btnConsoleClose' in main and 'R.id.btnTerminalStop' in main
 assert 'workspaceImport.isBusy' in vm and 'workspaceImport.close()' in vm

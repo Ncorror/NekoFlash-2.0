@@ -28,10 +28,11 @@ internal class ConsoleDockController(
     private val handle: View by lazy { activity.findViewById(R.id.consoleResizeHandle) }
     private val header: View by lazy { activity.findViewById(R.id.consoleHeader) }
     private val body: View by lazy { activity.findViewById(R.id.consoleBody) }
-    private val tools: View by lazy { activity.findViewById(R.id.terminalTools) }
+    private val tools: LinearLayout by lazy { activity.findViewById(R.id.terminalTools) }
     private val status: View by lazy { activity.findViewById(R.id.terminalOperationStatus) }
     private var layout = ConsoleSheetPolicy.Layout.DOCKED
-    private var keysRequested = false
+    private val extra: View by lazy { activity.findViewById(R.id.terminalMoreKeys) }
+    private var keysRequested = true
 
     fun showExtraKeys(requested: Boolean) {
         keysRequested = requested
@@ -287,13 +288,42 @@ internal class ConsoleDockController(
             chromeHeightPx = header.height + (if (inline) 0 else handle.height),
         )
         // Keep room for a reply and one input line even with a tall landscape IME.
-        tools.isVisible = keysRequested && targetHeight >= dp(112) + (if (status.isVisible) status.height else 0)
+        val available = targetHeight - (if (status.isVisible) status.height else 0)
+        val wide = keysRequested && root.width >= dp(616) && available < dp(184)
+        val doubleRow = keysRequested && !wide && available >= dp(144)
+        val height = if (doubleRow || available >= dp(112)) dp(48) else dp(36)
+        tools.isVisible = available >= height + dp(40)
+        extra.isVisible = doubleRow || wide
+        val base = tools.getChildAt(1) as LinearLayout
+        if (base.childCount == 8) {
+            // In compact mode move Up beside the other arrows, in place of PgDn.
+            base.getChildAt(4).isVisible = !extra.isVisible
+            base.getChildAt(7).isVisible = extra.isVisible
+        }
+        tools.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        for (index in 0 until tools.childCount) {
+            val row = tools.getChildAt(index)
+            val lp = row.layoutParams as LinearLayout.LayoutParams
+            val rowWidth = if (wide) 0 else LinearLayout.LayoutParams.MATCH_PARENT
+            if (lp.width != rowWidth || lp.height != height) {
+                lp.width = rowWidth
+                lp.height = height
+                lp.weight = if (wide) 1f else 0f
+                row.layoutParams = lp
+            }
+        }
         val params = body.layoutParams as? LinearLayout.LayoutParams ?: return
         if (params.height == targetHeight && params.weight == 0f) return
 
         params.height = targetHeight
         params.weight = 0f
         body.layoutParams = params
+    }
+
+    fun focusInput() {
+        if (!isExpanded) return
+        focusCommandWhenExpanded = true
+        focusPendingCommandInput()
     }
 
     private fun focusPendingCommandInput() {

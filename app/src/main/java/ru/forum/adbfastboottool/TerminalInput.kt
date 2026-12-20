@@ -13,6 +13,26 @@ internal object TerminalInput {
         "find ", "sha256sum ", "clear", "local help"
     )
 
+    fun clock(elapsedMs: Long): String {
+        val seconds = elapsedMs.coerceAtLeast(0L) / 1000L
+        return (seconds / 60).toString().padStart(2, '0') + ":" +
+            (seconds % 60).toString().padStart(2, '0')
+    }
+
+    fun displayTarget(session: String?, active: String?, draft: String): String =
+        session ?: active ?: target(draft)
+
+    fun modifiedBytes(key: Char, original: String, ctrl: Boolean, alt: Boolean): ByteArray? {
+        val payload = when {
+            !ctrl -> original.toByteArray()
+            key in 'a'..'z' -> byteArrayOf((key - 'a' + 1).toByte())
+            key == ' ' -> byteArrayOf(0)
+            key == '-' -> byteArrayOf(31)
+            else -> return null
+        }
+        return if (alt) byteArrayOf(27) + payload else payload
+    }
+
     fun balanced(line: String): Boolean {
         var quote: Char? = null
         var escape = false

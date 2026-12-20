@@ -13,7 +13,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.BaseAdapter
 import android.widget.EditText
-import android.widget.HorizontalScrollView
+import android.widget.Toast
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -39,13 +39,14 @@ internal class TerminalControls(
     private val ui = ConnectionUi(screen)
     private val target = screen.findViewById<TextView>(R.id.terminalTarget)
     private val palette = screen.findViewById<View>(R.id.btnTerminalPalette)
-    private val tools = screen.findViewById<HorizontalScrollView>(R.id.terminalTools)
+    private val activityLine = screen.findViewById<TextView>(R.id.terminalActivityLine)
     private val prompt = screen.findViewById<TextView>(R.id.terminalPrompt)
     private val stop = screen.findViewById<TextView>(R.id.btnTerminalStop)
-    private val keys = screen.findViewById<LinearLayout>(R.id.terminalKeys)
+    private val keypad: TerminalKeypad
     private val output = screen.findViewById<RecyclerView>(R.id.rvConsoleOutput)
     private var lastSession: Any? = null
-    private val keysForShell = mutableListOf<View>()
+    private var ticking: DeviceViewModel.TerminalRun? = null
+    private var timer: Job? = null
 
     init {
         target.setOnClickListener {
@@ -53,6 +54,9 @@ internal class TerminalControls(
             AppPanel(screen, R.string.terminal_mode, R.drawable.ic_panel_terminal).apply {
                 info(target.text, vm.connectionInfo.value ?: vm.connectionState.value.toString())
                 if (session == null) info(screen.getText(R.string.terminal_local_path), vm.localShell.prompt())
+                if (session == null) vm.terminalRun?.let { owner ->
+                    row("Ctrl+C", R.drawable.ic_terminal_keys) { vm.interruptTerminal(owner) }
+                }
                 if (session != null) {
                     row("Ctrl+C", R.drawable.ic_terminal_keys) { sendControl(session, 3) }
                     row("Ctrl+D", R.drawable.ic_terminal_keys) { sendControl(session, 4) }
@@ -71,39 +75,15 @@ internal class TerminalControls(
             }
             true
         }
-        for ((key, code) in listOf(
-            "Esc" to KeyEvent.KEYCODE_ESCAPE, "Tab" to KeyEvent.KEYCODE_TAB,
-            "Ctrl+C" to KeyEvent.KEYCODE_C, "Ctrl+D" to KeyEvent.KEYCODE_D,
-            "←" to KeyEvent.KEYCODE_DPAD_LEFT, "↑" to KeyEvent.KEYCODE_DPAD_UP,
-            "↓" to KeyEvent.KEYCODE_DPAD_DOWN, "→" to KeyEvent.KEYCODE_DPAD_RIGHT,
-            "Home" to KeyEvent.KEYCODE_MOVE_HOME, "End" to KeyEvent.KEYCODE_MOVE_END,
-            "PgUp" to KeyEvent.KEYCODE_PAGE_UP, "PgDn" to KeyEvent.KEYCODE_PAGE_DOWN
-        )) {
-            val control = code == KeyEvent.KEYCODE_C || code == KeyEvent.KEYCODE_D
-            val button = TextView(screen).apply {
-                text = key
-                if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    contentDescription = screen.getString(if (code == KeyEvent.KEYCODE_DPAD_UP)
-                        R.string.rev18_history_previous else R.string.rev18_history_next)
-                }
-                gravity = Gravity.CENTER
-                setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-                textSize = 13f
-                setTextColor(screen.getColor(R.color.accent))
-                setPaddingRelative(ui.dp(10), 0, ui.dp(10), 0)
-                minimumWidth = ui.dp(48)
-                minimumHeight = ui.dp(48)
-                setBackgroundResource(R.drawable.bg_connection_icon)
-                isFocusable = true
-                setOnClickListener {
-                    if (lastSession !== vm.interactiveIdentity()) return@setOnClickListener
-                    if (control) sendControl(lastSession, if (code == KeyEvent.KEYCODE_C) 3 else 4)
-                    else keyPress(code)
-                }
-            }
-            if (control) keysForShell.add(button)
-            keys.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = ui.dp(4) })
-        }
+        keypad = TerminalKeypad(screen, editor,
+            current = { lastSession === vm.interactiveIdentity() && editor.displayedSession === lastSession },
+            interrupt = {
+                val owner = vm.terminalRun
+                if (owner != null) vm.interruptTerminal(owner)
+                owner != null
+            },
+            keyPress = ::keyPress
+        )
         render()
     }
 
@@ -143,27 +123,62 @@ internal class TerminalControls(
         if (value == null) search() else insert(value)
     }
 
+    fun busy() {
+        Toast.makeText(screen, R.string.terminal_busy_draft, Toast.LENGTH_SHORT).show()
+    }
+
+    // One ephemeral line per command, independent of the transcript and copy buffer.
+    private fun track(owner: DeviceViewModel.TerminalRun?) {
+        if (owner === ticking) return
+        ticking = owner
+        timer?.cancel()
+        activityLine.isVisible = false
+        if (owner == null) return
+        timer = screen.lifecycleScope.launch {
+            delay((400L - owner.elapsedMs()).coerceAtLeast(0L))
+            val frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+            while (vm.terminalRun === owner && vm.interactiveIdentity() == null) {
+                val ms = owner.elapsedMs()
+                val copy = vm.localTerminalCopyProgress.value.takeIf { owner.local }
+                val state = when {
+                    owner.stopping -> screen.getString(R.string.terminal_stopping)
+                    copy != null -> screen.getString(R.string.local_terminal_copy_progress,
+                        HumanReadable.bytes(copy.copiedBytes), HumanReadable.bytes(copy.totalBytes))
+                    else -> screen.getString(R.string.terminal_running)
+                }
+                activityLine.text = screen.getString(R.string.terminal_running_inline,
+                    frames[(ms / 200 % frames.length).toInt()].toString(), state, TerminalInput.clock(ms))
+                activityLine.isVisible = true
+                delay(200L)
+            }
+            if (ticking === owner) render()
+        }
+    }
+
     fun render() {
         val session = vm.interactiveIdentity()
-        val label = vm.interactiveTarget() ?: TerminalInput.target(editor.text.toString())
+        val run = vm.terminalRun.takeIf { session == null }
+        track(run)
+        val label = TerminalInput.displayTarget(vm.interactiveTarget(), run?.target, editor.text.toString())
         if (target.text.toString() != label) {
             target.text = label
             target.setTextColor(screen.getColor(if (label.contains("SU?")) R.color.log_warning else R.color.accent))
         }
         palette.isVisible = session == null
-        prompt.isVisible = session == null
+        editor.waiting = run != null
+        prompt.isVisible = session == null && (run == null || !editor.text.isNullOrEmpty())
         if (session == null) {
-            val value = TerminalInput.prompt(label, vm.localShell.prompt())
+            val value = if (run == null) TerminalInput.prompt(label, vm.localShell.prompt())
+                else screen.getString(R.string.terminal_draft)
             if (prompt.text.toString() != value) prompt.text = value
         }
-        keysForShell.forEach { it.isVisible = session != null }
         if (session !== lastSession) {
             lastSession = session
             stop.setText(if (session == null) R.string.terminal_stop_button else R.string.terminal_keys_exit)
             stop.contentDescription = screen.getText(
                 if (session == null) R.string.layout_operation_cancel else R.string.terminal_keys_exit
             )
-            tools.scrollTo(0, 0)
+            keypad.reset()
         }
     }
 

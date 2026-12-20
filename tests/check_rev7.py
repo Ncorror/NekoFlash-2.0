@@ -91,7 +91,9 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     # One-shot restart notice, shared serial selection and localized diagnostics.
     '8fbfd7a68a9a682d388d6dd30f737493d16b37d8',
     # Copy the startup journal once and deliver UI snapshots outside the writer lock.
-    '13491e14c06eb24a1c753e43b97bc904b9e78d93')
+    '13491e14c06eb24a1c753e43b97bc904b9e78d93',
+    # Track one-shot route/time and bind interrupts to the running owner.
+    '32720660c7df2395f020f456457a1d3cbee95e81')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)
@@ -197,7 +199,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
             assert 'private val transcript = TerminalTranscript().apply {' in vm
             assert 'initialLines = emptyList<String>()' in vm
             assert 'line = if (explicitLocal) "local $command" else command' in vm
-            assert 'onShellOutput = { line -> logLocalTerminal("[Local] $line") }' in vm
+            assert 'onShellOutput = { line ->' in vm and 'logLocalTerminal("[Local] $line")' in vm
             assert 'output.lines.forEach { logLocalTerminal("[Local] $it") }' in vm
             assert 'TerminalWelcomeMessage.build(application)' in vm
             assert 'internal fun logLocalTerminal(message: String) = log("> $message")' in vm
@@ -254,7 +256,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         assert 'private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)' in vm
         assert 'internal fun submitLocalTerminalCommand(raw: String, command: String, workspace: File?)' in vm
         assert 'line = if (explicitLocal) \"local $command\" else command' in vm
-        assert 'onShellOutput = { line -> logLocalTerminal(\"[Local] $line\") }' in vm
+        assert 'onShellOutput = { line ->' in vm and 'logLocalTerminal(\"[Local] $line\")' in vm
         assert 'output.lines.forEach { logLocalTerminal(\"[Local] $it\") }' in vm
         assert 'confirmDelete = ::requestLocalDelete' in vm
     if vm_blob in (reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, *terminal_shell_local_workspace_vm_blobs):

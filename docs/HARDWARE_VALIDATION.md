@@ -4,6 +4,12 @@
 
 This document records physical results for the builds and device pairs listed below. The [current status](STATUS.md#development-snapshot) records automated verification of later development changes. The [EN physical ledger](testing/PHYSICAL-TEST-EVIDENCE-LEDGER-2026-11-08-EN.md) and [RU ledger](testing/PHYSICAL-TEST-EVIDENCE-LEDGER-2026-11-08-RU.md) retain the FAIL → fix → PASS chronology.
 
+## Terminal preview 973 · 20 December 2026
+
+Android 16 host and POCO X3 Pro on Android 12. USB ADB → bootloader Fastboot → ADB completed. The session journal retained the sequence through line 150. After local authorization, the interactive su session exited with code 0. No in-session UID measurement was captured. A second Enter during a long command lost the draft on this build.
+
+Recheck the next preview on hardware with the same keyboard. Hide the IME, tap an output row and then try dragging and selecting text. Test portrait and landscape with both key sets. Run a silent command, type a second line, interrupt with Ctrl+C, and confirm the draft waits for Enter. Check Ctrl+C inside sh and adb shell separately. Confirm the next prompt still belongs to the same shell and that the running route matches ADB or Fastboot during a reboot.
+
 ## Qualified results
 
 | Host → target | Scope | Verdict |

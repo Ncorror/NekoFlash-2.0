@@ -130,6 +130,65 @@ class TerminalAndImportAndroidTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().use { reader -> reader.readText().trim() }
     }
 
+    @Test fun runningCommandKeepsDraftAndAcceptsCtrlCFromTheCompactRow() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
+            waitUi(scenario, "default keypad") {
+                expanded(it) && it.findViewById<View>(R.id.terminalMoreKeys).isShown &&
+                    it.findViewById<View>(R.id.terminalKeys).width > 0
+            }
+            fun keys(activity: MainActivity, id: Int): List<TextView> {
+                val row = activity.findViewById<android.widget.LinearLayout>(id)
+                return (0 until row.childCount).map { row.getChildAt(it) as TextView }.filter { it.isShown }
+            }
+            val draft = "local echo still-a-draft"
+            scenario.onActivity {
+                assertEquals(listOf("Esc", "/", "-", "Home", "↑", "End", "PgUp"),
+                    keys(it, R.id.terminalMoreKeys).map { key -> key.text.toString() })
+                assertEquals(listOf("Tab", "Ctrl", "Alt", "←", "↓", "→", "PgDn"),
+                    keys(it, R.id.terminalKeys).map { key -> key.text.toString() })
+                val settings = it.showTerminalSettings()
+                requireNotNull(settings.findViewById<View>(R.id.terminalExtraKeys)).performClick()
+                settings.dismiss()
+                command(it, "local sleep 20")
+            }
+            waitUi(scenario, "elapsed status without flashing stop") {
+                it.findViewById<View>(R.id.terminalActivityLine).isShown &&
+                    !it.findViewById<View>(R.id.terminalMoreKeys).isShown
+            }
+            scenario.onActivity {
+                assertFalse(it.findViewById<View>(R.id.btnTerminalStop).isShown)
+                assertFalse(it.findViewById<View>(R.id.terminalPrompt).isShown)
+                val base = keys(it, R.id.terminalKeys)
+                assertEquals(listOf("Tab", "Ctrl", "Alt", "←", "↑", "↓", "→"),
+                    base.map { key -> key.text.toString() })
+                base.forEach { key -> visible(key) }
+                command(it, draft)
+                val editor = it.findViewById<PtyInputEditText>(R.id.etCommand)
+                assertEquals(draft, editor.text.toString())
+                base[1].performClick()
+                val ime = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+                assertTrue(ime.setComposingText("с", 1))
+                assertTrue(ime.commitText("с", 1))
+                assertFalse(base[1].isSelected)
+            }
+            waitUi(scenario, "interrupted once") {
+                vm().terminalRun == null && vm().terminalSnapshot().contains("^C") &&
+                    !it.findViewById<View>(R.id.terminalActivityLine).isShown
+            }
+            scenario.onActivity {
+                val editor = it.findViewById<EditText>(R.id.etCommand)
+                assertEquals(draft, editor.text.toString())
+                val row = keys(it, R.id.terminalKeys)
+                row[4].performClick()
+                assertEquals("local sleep 20", editor.text.toString())
+                row[5].performClick()
+                assertEquals(draft, editor.text.toString())
+                assertFalse(vm().terminalSnapshot().any { line -> "still-a-draft" in line })
+            }
+        }
+    }
+
     @Test fun inlineEditorSeparatesThePromptAndSubmitsOnce() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
@@ -149,7 +208,6 @@ class TerminalAndImportAndroidTest {
                 assertTrue(ime.performEditorAction(EditorInfo.IME_ACTION_SEND))
                 assertTrue(field.text.isNullOrEmpty())
                 field.setText("fastboot devices")
-                assertEquals("FASTBOOT", activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
                 field.setSelection(4)
             }
             waitUntil("one echo result") {
@@ -166,6 +224,7 @@ class TerminalAndImportAndroidTest {
                 assertEquals(1, vm().terminalSnapshot().count { it == "> [Local] inline-один" })
                 val field = activity.findViewById<PtyInputEditText>(R.id.etCommand)
                 assertEquals("fastboot devices", field.text.toString())
+                assertEquals("FASTBOOT", activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
                 assertEquals(4, field.selectionStart)
                 field.setText("local echo hardware-once")
                 for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
@@ -358,10 +417,7 @@ class TerminalAndImportAndroidTest {
                 }
                 waitUi(scenario, "terminal open before live input") { expanded(it) }
                 scenario.onActivity { activity ->
-                    assertEquals(View.GONE, activity.findViewById<View>(R.id.terminalTools).visibility)
-                    val settings = activity.showTerminalSettings()
-                    requireNotNull(settings.findViewById<View>(R.id.terminalExtraKeys)).performClick()
-                    settings.dismiss()
+                    assertTrue(prefs.getBoolean(TerminalSettings.KEYS, true))
                     command(activity, "sh")
                 }
                 waitUntil("interactive local session") { vm().interactiveTarget() == "LOCAL · sh" }
@@ -790,8 +846,9 @@ class TerminalAndImportAndroidTest {
                 assertSize(it, 11)
             }
             scenario.recreate()
-            waitUi(scenario, "extra keys restored") {
-                it.findViewById<View>(R.id.terminalTools).visibility == View.VISIBLE
+            waitUi(scenario, "compact keys restored") {
+                it.findViewById<View>(R.id.terminalTools).isShown &&
+                    it.findViewById<View>(R.id.terminalMoreKeys).visibility == View.GONE
             }
             scenario.onActivity {
                 assertSize(it, 11)

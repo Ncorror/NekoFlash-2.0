@@ -76,6 +76,12 @@ The [terminal experiment](TERMINAL_INLINE_V2.md) is isolated on `feature/termina
 
 [Preview 972](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50634347175) at `cb6f1e6` passed 576 JVM tests, Android Lint with no findings, and all 33 installed tests on each of API 26 and 34. Its debug APK and DEV 968 have different package IDs, file providers and app-defined permissions. Reviewing the Android 14 capture exposed a partially repeated shell echo despite one correct command result. The follow-up expands the local PTY editing width, shortens the private HOME prompt in the view and distinguishes carriage-return redraws from completed lines. An installed test now checks the rendered echo and result together.
 
+[Preview 973](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50636166542) at `db48103` passed 578 JVM tests and 33 installed tests per emulator (API 26 and 34). On Android 16, the USB test with a POCO X3 Pro completed ADB → bootloader Fastboot → ADB. The log retained all 150 lines. Local `su` opened a shell and exited with code 0. No UID was measured inside that session. Phone testing also exposed a lost draft on busy submission, a misleading LOCAL label during reboot and hard-to-reach input and keys.
+
+### After the terminal · community request for simg2img
+
+**Planned, outside PR #124 implementation.** Convert Android sparse images to raw images locally without root or a PC. Use one streaming converter for the terminal (`simg2img input.img output.img`) and file picker. Support images over 4 GiB, validate chunk sizes and expanded length, check free space, show progress and allow cancellation. Preserve the source and any existing destination on failure. Verify RAW, FILL, DONT_CARE and CRC32 chunks, malformed/truncated input, insufficient space, cancellation and output parity against reference fixtures. Document both workflows in Russian and English. Start after terminal validation.
+
 ### Terminal follow-up · 17 December 2026
 
 The terminal now defaults to 10 sp when no zoom preference is stored. The output and transcript share the selected size. Existing manual choices and the 9–20 sp range are unchanged. This change follows [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0`. See the DEV 968 phone results above.

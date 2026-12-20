@@ -32,6 +32,59 @@ internal class PtyInputEditText @JvmOverloads constructor(
 
     var submitLine: (() -> Unit)? = null
     var shortcut: ((Int) -> Boolean)? = null
+    var modified: ((String, Boolean, Boolean) -> Boolean)? = null
+    var resetModifiers: (() -> Unit)? = null
+
+    fun typeSymbol(symbol: String) {
+        if (!current()) return
+        composing = ""
+        if (raw()) emitText(symbol) else {
+            val value = text ?: return
+            val start = selectionStart.coerceIn(0, value.length)
+            val end = selectionEnd.coerceIn(0, value.length)
+            value.replace(minOf(start, end), maxOf(start, end), symbol)
+        }
+    }
+
+    fun sendShortcut(bytes: ByteArray) {
+        if (!current() || !raw()) return
+        composing = ""
+        emit(bytes)
+    }
+
+    fun sendModifiedNavigation(code: Int, control: Boolean, alt: Boolean) {
+        val suffix = when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> "A"
+            KeyEvent.KEYCODE_DPAD_DOWN -> "B"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "C"
+            KeyEvent.KEYCODE_DPAD_LEFT -> "D"
+            KeyEvent.KEYCODE_MOVE_HOME -> "H"
+            KeyEvent.KEYCODE_MOVE_END -> "F"
+            KeyEvent.KEYCODE_PAGE_UP -> "5~"
+            KeyEvent.KEYCODE_PAGE_DOWN -> "6~"
+            else -> {
+                if (alt) sendShortcut(byteArrayOf(27))
+                onKeyDown(code, KeyEvent(KeyEvent.ACTION_DOWN, code))
+                return
+            }
+        }
+        val mod = if (control && alt) 7 else if (control) 5 else 3
+        val sequence = if (suffix.endsWith('~')) suffix.take(1) + ";" + mod + "~" else "1;" + mod + suffix
+        sendShortcut(("\u001b[" + sequence).toByteArray())
+    }
+
+    private fun handleModifier(event: KeyEvent): Boolean {
+        if (event.keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) return false
+        val key = event.getUnicodeChar(event.metaState and KeyEvent.META_SHIFT_ON)
+        if (key == 0) return false
+        return modified?.invoke(String(Character.toChars(key)), event.isCtrlPressed, event.isAltPressed) == true
+    }
+    var waiting = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
     private var live: Any? = null
     val displayedSession: Any? get() = live
     private var echo = ""
@@ -78,7 +131,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
                 rows.draw(this)
             }
         }
-        if (!isFocused || !isEnabled || (!raw && hasSelection())) return
+        if (!isFocused || !isEnabled || (!raw && (hasSelection() || (waiting && text.isNullOrEmpty())))) return
         val caret = (if (raw) echo.length else selectionStart).coerceIn(0, rows.text.length)
         val line = rows.getLineForOffset(caret)
         val widthPx = paint.measureText("0")
@@ -102,6 +155,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
     }
 
     fun enter(): Boolean {
+        resetModifiers?.invoke()
         if (!current()) return true
         if (raw()) {
             composing = ""
@@ -111,11 +165,17 @@ internal class PtyInputEditText @JvmOverloads constructor(
         return true
     }
 
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        if (!current() || handleModifier(event)) return true
+        return super.onKeyShortcut(keyCode, event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
             return event.repeatCount != 0 || enter()
         }
         if (!current()) return true
+        if (handleModifier(event)) return true
         if (raw()) {
             if (event.isCtrlPressed && keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) {
                 composing = ""
@@ -198,10 +258,22 @@ internal class PtyInputEditText @JvmOverloads constructor(
             EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         val owner = live
         return object : InputConnectionWrapper(base, true) {
+            // Some keyboards compose the shortcut letter and then commit it again.
+            private var swallowed: String? = null
+            private fun shortcutText(text: CharSequence?, composingNow: Boolean): Boolean {
+                val value = text?.toString().orEmpty()
+                if (value.isEmpty()) return false
+                val repeat = swallowed == value
+                swallowed = null
+                if (!repeat && modified?.invoke(value, false, false) != true) return false
+                if (composingNow) swallowed = value
+                return true
+            }
 
             override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
                 if (owner !== live || !current()) return false
                 if (needsReview(text)) return true
+                if (shortcutText(text, true)) return true
                 if (!raw()) {
                     composing = ""
                     return super.setComposingText(text, newCursorPosition)
@@ -216,6 +288,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
                 if (owner !== live || !current()) return false
                 if (text?.toString() == "\n" || text?.toString() == "\r") return enter()
                 if (needsReview(text)) return true
+                if (shortcutText(text, false)) return true
                 if (!raw()) {
                     composing = ""
                     return super.commitText(text, newCursorPosition)
@@ -232,6 +305,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             }
 
             override fun finishComposingText(): Boolean {
+                swallowed = null
                 if (owner !== live || !current()) return false
                 if (!raw()) {
                     composing = ""
@@ -299,6 +373,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
                 if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
                     return event.repeatCount != 0 || enter()
                 }
+                if (handleModifier(event)) return true
                 val accepted = when (event.keyCode) {
                     KeyEvent.KEYCODE_DEL -> deletePtyText(1, 0, inCodePoints = true)
                     KeyEvent.KEYCODE_TAB -> emit(byteArrayOf('\t'.code.toByte()))

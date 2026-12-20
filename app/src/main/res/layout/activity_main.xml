@@ -542,13 +542,13 @@
                     android:paddingHorizontal="8dp"
                     android:text="@string/terminal_stop_button"
                     android:textAllCaps="false"
-                    android:textColor="@color/log_error"
+                    android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:letterSpacing="0"
-                    app:backgroundTint="@color/error_action_background"
+                    app:backgroundTint="@color/bg_elevated"
                     app:cornerRadius="12dp"
-                    app:strokeColor="@color/log_error"
+                    app:strokeColor="@color/text_primary"
                     app:strokeWidth="1dp" />
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnTerminalPalette"
@@ -662,21 +662,44 @@
                         android:fontFamily="monospace"
                         android:textColor="@color/text_primary" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/terminalActivityLine"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="12dp"
+                    android:includeFontPadding="false"
+                    android:fontFamily="monospace"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="@color/accent"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
             </ru.forum.adbfastboottool.InlineConsoleLayout>
 
-            <HorizontalScrollView
+            <LinearLayout
                 android:id="@+id/terminalTools"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@color/bg_elevated"
-                android:scrollbars="none"
+                android:orientation="vertical"
+                android:baselineAligned="false"
+                android:background="@color/bg_console"
                 android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/terminalMoreKeys"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal" />
+
                 <LinearLayout
                     android:id="@+id/terminalKeys"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:baselineAligned="false"
                     android:orientation="horizontal" />
-            </HorizontalScrollView>
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

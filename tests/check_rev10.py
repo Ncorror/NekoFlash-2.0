@@ -50,7 +50,9 @@ assert by_id(main,'bottomNavigation').attrib[a+'minHeight'] == '@dimen/navigatio
 title = [x for x in by_id(main,'consoleHeader') if x.attrib.get(a+'text') == '@string/layout_console_title']
 assert len(title) == 1 and title[0].attrib.get(a+'layout_weight') == '1'
 controls = (root/'app/src/main/java/ru/forum/adbfastboottool/TerminalControls.kt').read_text()
-assert 'minimumWidth = ui.dp(48)' in controls and 'minimumHeight = ui.dp(48)' in controls
+keypad = (root/'app/src/main/java/ru/forum/adbfastboottool/TerminalKeypad.kt').read_text()
+assert 'TerminalKeypad(' in controls and 'LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)' in keypad
+assert 'HorizontalScrollView' not in controls and 'setAutoSizeTextTypeUniformWithConfiguration' in keypad
 for key, direction in [('UP', '-1'), ('DOWN', '1')]:
     assert f'KEYCODE_DPAD_{key} -> navigate({direction})' in controls
 

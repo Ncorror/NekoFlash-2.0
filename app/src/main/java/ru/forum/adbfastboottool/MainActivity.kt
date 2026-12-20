@@ -331,10 +331,13 @@ class MainActivity : AppCompatActivity() {
         ).also { it.initialize() }
         updateTerminalTextSize()
         findViewById<View>(R.id.btnTerminalSettings).setOnClickListener { showTerminalSettings() }
-        findViewById<View>(R.id.inlineConsole).setOnClickListener {
-            etCommand.requestFocus()
-            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                ?.showSoftInput(etCommand, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        findViewById<InlineConsoleLayout>(R.id.inlineConsole).apply {
+            hasSelection = { hasSelectedConsoleText() || etCommand.hasSelection() }
+            setOnClickListener {
+                consoleFollowTail = true
+                scrollConsoleToBottom()
+                consoleDockController.focusInput()
+            }
         }
         findViewById<View>(R.id.btnConsoleClose).setOnClickListener { consoleDockController.collapse() }
         findViewById<View>(R.id.btnTerminalStop).setOnClickListener {
@@ -346,6 +349,7 @@ class MainActivity : AppCompatActivity() {
         }
         savedInstanceState?.getStringArrayList("rev26.terminal.history")?.let { commandHistory.addAll(it) }
         historyIndex = savedInstanceState?.getInt("rev26.terminal.historyIndex", commandHistory.size) ?: commandHistory.size
+        historyDraft = savedInstanceState?.getString("terminal.historyDraft").orEmpty()
         tvStatus = findViewById(R.id.tvStatus)
         tvOtgStatus = findViewById(R.id.tvOtgStatus)
         cardOperationCenter = findViewById(R.id.cardOperationCenter)
@@ -373,7 +377,7 @@ class MainActivity : AppCompatActivity() {
         terminalControls = TerminalControls(this, viewModel, etCommand, commandHistory, ::navigateHistory)
         etCommand.sessionIdentity = { viewModel.interactiveIdentity() }
         consoleDockController.showExtraKeys(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(TerminalSettings.KEYS, false))
+            .getBoolean(TerminalSettings.KEYS, true))
         viewModel.terminalSession.observe(this) {
             renderTerminalOperationStatus()
             if (consoleDockController.isExpanded) flushConsoleRender(pinToBottom = consoleFollowTail)
@@ -652,6 +656,7 @@ class MainActivity : AppCompatActivity() {
         if (::consoleDockController.isInitialized) consoleDockController.saveState(outState)
         outState.putStringArrayList("rev26.terminal.history", ArrayList(commandHistory))
         outState.putInt("rev26.terminal.historyIndex", historyIndex)
+        if (historyIndex < commandHistory.size) outState.putString("terminal.historyDraft", historyDraft)
         super.onSaveInstanceState(outState)
     }
 
@@ -1093,7 +1098,16 @@ class MainActivity : AppCompatActivity() {
 
     // ─── КОМАНДЫ ─────────────────────────────────────────────────────────────
 
-    private fun handleCommandInput() = viewModel.withTerminalCommand { handleTerminalCommandInput() }
+    private fun handleCommandInput() =
+        viewModel.withTerminalCommand(TerminalInput.target(etCommand.text.toString())) {
+            handleTerminalCommandInput()
+        }
+
+    private fun acceptTerminalLine(raw: String) {
+        etCommand.text?.clear()
+        addToHistory(raw)
+        historyDraft = ""
+    }
 
     private fun handleTerminalCommandInput() {
         val raw = etCommand.text.toString().trim()
@@ -1106,26 +1120,33 @@ class MainActivity : AppCompatActivity() {
             viewModel.appendLocalTerminalOutput(getString(R.string.terminal_bare, raw))
             return
         }
+        if (viewModel.terminalRun != null || viewModel.operationActive.value == true) {
+            // A draft is never queued. A second Enter after completion is required.
+            terminalControls.busy()
+            return
+        }
         followConsoleAfterCommand = true
         consoleFollowTail = true
         // Terminal commands never inherit a pending GUI Operation Center
         // request (for example after a rejected GUI action with no USB).
         autoShowGuiOperation = false
-        etCommand.text?.clear()
-        addToHistory(raw)
 
         val rawLower = raw.lowercase(Locale.US)
         if (isOpenReportsCommand(rawLower)) {
+            acceptTerminalLine(raw)
             viewModel.log("> $raw")
             openReportsFolder()
             return
         }
 
-        when (val route = TerminalCommandRoutingPolicy.resolve(
+        val route = TerminalCommandRoutingPolicy.resolve(
             raw = raw,
             currentContext = currentTab,
             interactiveAdbShellActive = viewModel.isInteractiveAdbShellActive(),
-        )) {
+        )
+        if (route !is TerminalCommandRoutingPolicy.Route.Local &&
+            route !is TerminalCommandRoutingPolicy.Route.FastbootShell) acceptTerminalLine(raw)
+        when (route) {
             is TerminalCommandRoutingPolicy.Route.Local -> runLocalTerminal(raw, route.command)
             is TerminalCommandRoutingPolicy.Route.Adb -> handleAdbTerminalCommand(route.command)
             is TerminalCommandRoutingPolicy.Route.Fastboot -> handleFastbootTerminalCommand(route.command)
@@ -1195,6 +1216,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun runLocalTerminal(raw: String, command: String) {
         if (command == "clear") {
+            acceptTerminalLine(raw)
             viewModel.clearTerminal()
             return
         }
@@ -1203,6 +1225,7 @@ class MainActivity : AppCompatActivity() {
             resources.getStringArray(R.array.local_terminal_help).asList(),
         )
         if (quickOutput != null) {
+            acceptTerminalLine(raw)
             viewModel.logLocalTerminal("${viewModel.localShell.prompt()} $raw")
             if (quickOutput.clearTerminal) viewModel.clearTerminal()
             quickOutput.lines.forEach(viewModel::appendLocalTerminalOutput)
@@ -1223,9 +1246,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         when (admission) {
-            DeviceViewModel.LocalTerminalAdmission.STARTED -> Unit
+            DeviceViewModel.LocalTerminalAdmission.STARTED -> acceptTerminalLine(raw)
             DeviceViewModel.LocalTerminalAdmission.LOCAL_BUSY -> viewModel.logLocalTerminal(
-                getString(R.string.local_terminal_wait_local, getString(R.string.terminal_stop_button))
+                getString(R.string.local_terminal_wait_local, "Ctrl+C")
             )
             DeviceViewModel.LocalTerminalAdmission.USB_BUSY ->
                 viewModel.logLocalTerminal(getString(R.string.local_terminal_wait_usb))
@@ -2074,10 +2097,16 @@ class MainActivity : AppCompatActivity() {
         historyIndex = commandHistory.size
     }
 
+    private var historyDraft = ""
+
     private fun navigateHistory(direction: Int) {
         if (commandHistory.isEmpty()) return
+        if (historyIndex == commandHistory.size) {
+            if (direction > 0) return
+            historyDraft = etCommand.text.toString()
+        }
         historyIndex = (historyIndex + direction).coerceIn(0, commandHistory.size)
-        etCommand.setText(if (historyIndex == commandHistory.size) "" else commandHistory[historyIndex])
+        etCommand.setText(if (historyIndex == commandHistory.size) historyDraft else commandHistory[historyIndex])
         etCommand.setSelection(etCommand.text?.length ?: 0)
     }
 
@@ -5093,22 +5122,17 @@ class MainActivity : AppCompatActivity() {
         active: Boolean = viewModel.operationActive.value == true,
         progress: DeviceViewModel.OperationProgress? = operationProgressForUi(viewModel.operationProgress.value)
     ) {
-        terminalShowsLocalCommand = !active && viewModel.localTerminalRunning.value == true
-        val localProgress = viewModel.localTerminalCopyProgress.value
+        val session = viewModel.interactiveIdentity() != null
+        val external = active && !viewModel.isTerminalOperation && viewModel.terminalRun == null
+        terminalShowsLocalCommand = session && viewModel.terminalRun?.local == true
         findViewById<View>(R.id.terminalOperationStatus).visibility =
-            if ((active || terminalShowsLocalCommand) && viewModel.interactiveIdentity() == null) View.VISIBLE else View.GONE
+            if (external && !session) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.tvTerminalOperation).text = when {
-            terminalShowsLocalCommand && localProgress != null -> getString(
-                R.string.local_terminal_copy_progress,
-                HumanReadable.bytes(localProgress.copiedBytes),
-                HumanReadable.bytes(localProgress.totalBytes)
-            )
-            terminalShowsLocalCommand -> getString(R.string.local_terminal_running)
             operationCancelRequested -> getString(R.string.layout_operation_cancelling_action)
             else -> progress?.detail?.takeIf { it.isNotBlank() } ?: getString(R.string.layout_operation_center_running)
         }
         findViewById<View>(R.id.btnTerminalStop).apply {
-            visibility = if (active || terminalShowsLocalCommand) View.VISIBLE else View.GONE
+            visibility = if (external || session) View.VISIBLE else View.GONE
             isEnabled = (active && !operationCancelRequested) || terminalShowsLocalCommand
             alpha = if (isEnabled) 1f else 0.42f
         }

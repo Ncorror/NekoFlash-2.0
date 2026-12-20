@@ -35,7 +35,7 @@ header = screen.find(f".//*[@{a}id='@+id/consoleHeader']")
 assert screen.find(f".//*[@{a}id='@+id/terminalTools']").get(a+'visibility') == 'gone'
 assert header.find(f"*[@{a}id='@+id/terminalTarget']") is not None
 inline = screen.find(f".//*[@{a}id='@+id/inlineConsole']")
-assert [child.get(a+'id') for child in inline] == ['@+id/rvConsoleOutput', '@+id/consoleInputBar']
+assert [child.get(a+'id') for child in inline] == ['@+id/rvConsoleOutput', '@+id/consoleInputBar', '@+id/terminalActivityLine']
 assert [child.get(a+'id') for child in inline[1]] == ['@+id/terminalPrompt', '@+id/etCommand']
 assert 'textMultiLine' in inline[1][1].get(a+'inputType')
 assert inline[1][1].get(a+'hint') is None

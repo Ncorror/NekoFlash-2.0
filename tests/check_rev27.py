@@ -88,7 +88,9 @@ assert 'val shellPath = executable.absolutePath' in local_shell
 assert 'if (explicitLocal && !requiresSystemShellEvaluation(hostLine))' in local_shell
 assert 'if (name != null && name in COMMANDS)' in local_shell
 assert 'line = if (explicitLocal) "local $command" else command' in vm
-assert 'onShellOutput = { line -> logLocalTerminal("[Local] $line") }' in vm
+assert 'onShellOutput = { line ->' in vm and 'hasOutput = true' in vm
+assert 'logLocalTerminal("[Local] $line")' in vm
+assert 'terminal_elapsed_done' in vm and 'interruptTerminal(owner: TerminalRun)' in vm
 assert 'output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")' in vm
 assert 'output.lines.forEach { logLocalTerminal("[Local] $it") }' in vm
 assert 'CWD_MARKER' not in local_shell
