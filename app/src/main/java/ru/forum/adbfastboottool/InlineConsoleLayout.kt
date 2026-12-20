@@ -3,10 +3,10 @@ package ru.forum.adbfastboottool
 import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.core.view.isVisible
 import kotlin.math.min
 
 /** The editor follows short output immediately. Only the transcript scrolls once full.
@@ -55,10 +55,10 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
         input.measure(exact, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST))
         val status = getChildAt(2)
         val available = (height - input.measuredHeight).coerceAtLeast(0)
-        if (status.visibility == View.VISIBLE) {
+        if (status.isVisible) {
             status.measure(exact, MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST))
         }
-        val room = available - if (status.visibility == View.VISIBLE) status.measuredHeight else 0
+        val room = available - if (status.isVisible) status.measuredHeight else 0
         getChildAt(0).measure(exact, MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
         setMeasuredDimension(width, height)
     }
@@ -69,7 +69,7 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
         var h = output.measuredHeight
         output.layout(0, 0, width, h)
         val status = getChildAt(2)
-        if (status.visibility == View.VISIBLE) {
+        if (status.isVisible) {
             status.layout(0, h, width, h + status.measuredHeight)
             h += status.measuredHeight
         }

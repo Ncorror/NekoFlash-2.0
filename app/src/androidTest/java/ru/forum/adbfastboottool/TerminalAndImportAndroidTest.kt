@@ -755,6 +755,25 @@ class TerminalAndImportAndroidTest {
                     ViewCompat.getRootWindowInsets(activity.findViewById(R.id.rootCoordinator))
                         ?.isVisible(WindowInsetsCompat.Type.ime()) == true)
                 assertTrue(expanded(activity))
+                vm().appendLocalTerminalOutput("tap-to-edit")
+            }
+            waitUi(scenario, "transcript ready for tap") {
+                it.findViewById<RecyclerView>(R.id.rvConsoleOutput).height > 0
+            }
+            scenario.onActivity { activity ->
+                val console = activity.findViewById<View>(R.id.inlineConsole)
+                val output = activity.findViewById<View>(R.id.rvConsoleOutput)
+                val down = android.os.SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                    val event = android.view.MotionEvent.obtain(down, down + action * 30L, action,
+                        output.width * 0.3f, output.height * 0.5f, 0)
+                    try { console.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+            }
+            waitUi(scenario, "tap on output restores keyboard and editing focus") {
+                it.findViewById<View>(R.id.etCommand).hasFocus() &&
+                    ViewCompat.getRootWindowInsets(it.findViewById(R.id.rootCoordinator))
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
             }
         }
     }

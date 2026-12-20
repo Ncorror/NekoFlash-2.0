@@ -69,6 +69,10 @@ internal class TerminalKeypad(
 
     private fun key(label: String) = TextView(screen).apply {
         text = label
+        when (label) {
+            "↑" -> contentDescription = screen.getString(R.string.rev18_history_previous)
+            "↓" -> contentDescription = screen.getString(R.string.rev18_history_next)
+        }
         gravity = Gravity.CENTER
         setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
         setSingleLine()

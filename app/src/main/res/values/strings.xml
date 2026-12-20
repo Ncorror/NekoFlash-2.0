@@ -211,7 +211,6 @@
     <string name="layout_operation_center_last_event">Latest log entry: %1$s</string>
     <string name="layout_operation_console">Open console</string>
     <string name="terminal_stop_button">Cancel</string>
-    <string name="local_terminal_running">Running local command…</string>
     <string name="local_terminal_copy_progress">Copying %1$s of %2$s</string>
     <string name="terminal_palette">Commands and history</string>
     <string name="terminal_search_hint">Command or local path</string>
