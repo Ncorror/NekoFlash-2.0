@@ -6,6 +6,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalInputTest {
+    @Test fun displayAndCompletionKeepTheInputSeparateFromThePrompt() {
+        assertEquals("~ $", TerminalInput.prompt("LOCAL", "~"))
+        assertEquals("adb $", TerminalInput.prompt("ADB · SU?", "~"))
+        assertEquals("fastboot $", TerminalInput.prompt("FASTBOOT", "~"))
+        assertEquals("~/test $ " to "echo аб", TerminalInput.displayCommand("> ~/test echo аб"))
+        assertEquals("~ $ " to "adb shell id", TerminalInput.displayCommand("> adb shell id"))
+        assertNull(TerminalInput.completion("adb ", emptyList()))
+        assertEquals("fastboot devices", TerminalInput.completion("fastboot dev", emptyList()))
+        assertNull(TerminalInput.completion("", listOf("local id")))
+    }
+
     @Test fun destinationsAreExplicitAndAnSuRequestIsNotAGrant() {
         assertEquals("LOCAL · SU?", TerminalInput.target("su -c id"))
         assertEquals("LOCAL · SU?", TerminalInput.target("local su -c id"))

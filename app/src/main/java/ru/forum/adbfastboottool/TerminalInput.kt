@@ -42,6 +42,27 @@ internal object TerminalInput {
         return if (words.getOrNull(first) == "su") "$destination · SU?" else destination
     }
 
+    fun prompt(target: String, directory: String): String = when (target.substringBefore(' ')) {
+        "ADB" -> "adb $"
+        "FASTBOOT" -> "fastboot $"
+        else -> "$directory $"
+    }
+
+    /** Format only the display. The on-disk diagnostic and copy buffer retain the raw line. */
+    fun displayCommand(record: String): Pair<String, String> {
+        val raw = record.removePrefix("> ")
+        if (raw.startsWith("~ ") || raw.startsWith("~/") || raw.startsWith("/")) {
+            val end = raw.indexOf(' ')
+            if (end > 0) return raw.take(end) + " $ " to raw.substring(end + 1)
+        }
+        return "~ $ " to raw
+    }
+
+    fun completion(query: String, history: List<String>): String? {
+        if (query.isBlank()) return null
+        return suggestions(query, history).filter { it.startsWith(query) }.singleOrNull()
+    }
+
     fun lines(input: String) = input.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
 
     fun suggestions(query: String, history: List<String>): List<String> {

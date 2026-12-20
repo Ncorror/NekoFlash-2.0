@@ -103,7 +103,7 @@ transcript = (java/'TerminalTranscript.kt').read_text()
 assert 'ansiControlSequence.replace(it, "")' in transcript and 'lines.joinToString("\\n")' in transcript
 assert 'setTextIsSelectable(true)' in copy_ui
 assert 'terminal_transcript_select_hint' in copy_ui and 'setView(content)' in copy_ui
-assert 'showSelectableTerminalTranscript()' in main and 'setOnLongClickListener' in main
+assert 'showSelectableTerminalTranscript()' in main and 'setOnLongClickListener' in (java/'TerminalSettings.kt').read_text()
 assert 'private val shellExecutable: File = File("/system/bin/sh")' in local_shell
 assert 'ProcessBuilder(command)' in local_shell
 assert 'env["PATH"] = paths.joinToString(":")' in local_shell

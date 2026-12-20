@@ -5,7 +5,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -29,19 +28,16 @@ internal class ConsoleDockController(
     private val handle: View by lazy { activity.findViewById(R.id.consoleResizeHandle) }
     private val header: View by lazy { activity.findViewById(R.id.consoleHeader) }
     private val body: View by lazy { activity.findViewById(R.id.consoleBody) }
-    private val inputBar: LinearLayout by lazy { activity.findViewById(R.id.consoleInputBar) }
     private val tools: View by lazy { activity.findViewById(R.id.terminalTools) }
     private val status: View by lazy { activity.findViewById(R.id.terminalOperationStatus) }
-    private val headerActions by lazy {
-        listOf(activity.findViewById<View>(R.id.btnTerminalInfo), logsButton,
-            activity.findViewById<View>(R.id.btnTerminalCopy), activity.findViewById<View>(R.id.btnConsoleClose))
-    }
     private var layout = ConsoleSheetPolicy.Layout.DOCKED
-    private var targetOnly = false
-    private val toggle: TextView by lazy { activity.findViewById(R.id.tvConsoleToggle) }
-    private val logsButton: View by lazy { activity.findViewById(R.id.btnConsoleLogs) }
-    private val historyUp: View by lazy { activity.findViewById(R.id.btnHistoryUp) }
-    private val historyDown: View by lazy { activity.findViewById(R.id.btnHistoryDown) }
+    private var keysRequested = false
+
+    fun showExtraKeys(requested: Boolean) {
+        keysRequested = requested
+        scheduleVisibleBodyHeightUpdate()
+    }
+
     private val commandInput: EditText by lazy { activity.findViewById(R.id.etCommand) }
 
     private lateinit var behavior: BottomSheetBehavior<View>
@@ -87,7 +83,6 @@ internal class ConsoleDockController(
         }
 
         val toggleSheet = View.OnClickListener { toggleExpandedState() }
-        header.setOnClickListener(toggleSheet)
         handle.setOnClickListener(toggleSheet)
 
         // Only explicit UI actions open the sheet. IME focus callbacks can
@@ -229,13 +224,7 @@ internal class ConsoleDockController(
             BottomSheetBehavior.STATE_HALF_EXPANDED -> applySheetMotion(HALF_EXPANDED_RATIO)
             BottomSheetBehavior.STATE_COLLAPSED -> applySheetMotion(0f)
         }
-        toggle.text = activity.getString(
-            if (isExpanded) R.string.layout_icon_down else R.string.layout_icon_up,
-        )
-        logsButton.visibility = if (isExpanded && !targetOnly) View.VISIBLE else View.GONE
-        historyUp.visibility = if (isExpanded) View.VISIBLE else View.GONE
-        historyDown.visibility = if (isExpanded) View.VISIBLE else View.GONE
-        header.contentDescription = activity.getString(
+        handle.contentDescription = activity.getString(
             if (isExpanded) R.string.console_collapse_action_desc else R.string.console_expand_action_desc,
         )
 
@@ -250,35 +239,12 @@ internal class ConsoleDockController(
 
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density + 0.5f).toInt()
 
-    /**
-     * With a landscape keyboard the window can be shorter than the two headers.
-     * Move only the non-editable header. Reparenting the editor would drop its
-     * input connection, composition and selection during a resize.
-     */
+    // A live editor must not be reparented while Android resizes the window.
     private fun fitChrome(usbHeight: Int): Boolean {
-        // 12 dp handle, 56 dp header, 56 dp input and 36 dp for the reply.
         val next = ConsoleSheetPolicy.layout(root.height, usbHeight, dp(160))
-        val inline = next == ConsoleSheetPolicy.Layout.INLINE
-        val narrow = inline && root.width < dp(560)
         val offset = if (next == ConsoleSheetPolicy.Layout.DOCKED) usbHeight else 0
-        if (behavior.expandedOffset == offset && next == layout && narrow == targetOnly) return false
-        if (inline != (layout == ConsoleSheetPolicy.Layout.INLINE) || narrow != targetOnly) {
-            handle.visibility = if (inline) View.GONE else View.VISIBLE
-            for (action in headerActions) {
-                action.visibility = if (narrow || (action === logsButton && !isExpanded)) View.GONE else View.VISIBLE
-            }
-            (header.parent as LinearLayout).removeView(header)
-            header.minimumHeight = dp(if (inline) 48 else 56)
-            inputBar.minimumHeight = header.minimumHeight
-            val width = when {
-                !inline -> LinearLayout.LayoutParams.MATCH_PARENT
-                narrow -> dp(96)
-                else -> dp(300)
-            }
-            val params = LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT)
-            if (inline) inputBar.addView(header, 0, params) else panel.addView(header, 1, params)
-            targetOnly = narrow
-        }
+        if (behavior.expandedOffset == offset && next == layout) return false
+        handle.isVisible = next != ConsoleSheetPolicy.Layout.INLINE
         layout = next
         behavior.expandedOffset = offset
         panel.requestLayout()
@@ -318,13 +284,10 @@ internal class ConsoleDockController(
         val targetHeight = ConsoleSheetPolicy.visibleBodyHeight(
             rootHeightPx = root.height,
             sheetTopPx = bottomSheet.top,
-            chromeHeightPx = if (inline) 0 else handle.height + header.height,
+            chromeHeightPx = header.height + (if (inline) 0 else handle.height),
         )
-        // Preserve the live session's Stop control when the extra key row
-        // is opened. Do not let the two rows overlap on short keyboards.
-        if (inline && imeVisible && isExpanded && tools.isVisible && status.isVisible) {
-            hideCommandIme()
-        }
+        // Keep room for a reply and one input line even with a tall landscape IME.
+        tools.isVisible = keysRequested && targetHeight >= dp(112) + (if (status.isVisible) status.height else 0)
         val params = body.layoutParams as? LinearLayout.LayoutParams ?: return
         if (params.height == targetHeight && params.weight == 0f) return
 

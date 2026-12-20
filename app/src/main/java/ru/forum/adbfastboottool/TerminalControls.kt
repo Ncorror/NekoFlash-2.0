@@ -1,7 +1,9 @@
 package ru.forum.adbfastboottool
 
 import android.graphics.Typeface
-import android.os.Bundle
+import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
+import androidx.recyclerview.widget.RecyclerView
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -17,7 +19,6 @@ import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -33,80 +34,136 @@ internal class TerminalControls(
     private val vm: DeviceViewModel,
     private val editor: PtyInputEditText,
     private val history: List<String>,
+    private val navigate: (Int) -> Unit,
 ) {
     private val ui = ConnectionUi(screen)
     private val target = screen.findViewById<TextView>(R.id.terminalTarget)
     private val palette = screen.findViewById<View>(R.id.btnTerminalPalette)
     private val tools = screen.findViewById<HorizontalScrollView>(R.id.terminalTools)
-    private val toggle = screen.findViewById<View>(R.id.btnTerminalTools)
+    private val prompt = screen.findViewById<TextView>(R.id.terminalPrompt)
     private val stop = screen.findViewById<TextView>(R.id.btnTerminalStop)
     private val keys = screen.findViewById<LinearLayout>(R.id.terminalKeys)
-    private var lastSession: String? = null
+    private val output = screen.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+    private var lastSession: Any? = null
+    private val keysForShell = mutableListOf<View>()
 
     init {
-        toggle.setOnClickListener { expand(!tools.isVisible) }
+        target.setOnClickListener {
+            val session = vm.interactiveIdentity()
+            AppPanel(screen, R.string.terminal_mode, R.drawable.ic_panel_terminal).apply {
+                info(target.text, vm.connectionInfo.value ?: vm.connectionState.value.toString())
+                if (session == null) info(screen.getText(R.string.terminal_local_path), vm.localShell.prompt())
+                if (session != null) {
+                    row("Ctrl+C", R.drawable.ic_terminal_keys) { sendControl(session, 3) }
+                    row("Ctrl+D", R.drawable.ic_terminal_keys) { sendControl(session, 4) }
+                }
+            }.show()
+        }
         palette.setOnClickListener { if (vm.interactiveTarget() == null) search() }
         editor.doAfterTextChanged { render() }
         editor.reviewPaste = { review(it) }
-        for ((key, byte) in listOf("Ctrl+C" to 3, "Ctrl+D" to 4, "Tab" to 9, "Esc" to 27)) {
-            keys.addView(TextView(screen).apply {
+        editor.shortcut = shortcutHandler@ { code ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> navigate(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> navigate(1)
+                KeyEvent.KEYCODE_TAB -> complete()
+                else -> return@shortcutHandler false
+            }
+            true
+        }
+        for ((key, code) in listOf(
+            "Esc" to KeyEvent.KEYCODE_ESCAPE, "Tab" to KeyEvent.KEYCODE_TAB,
+            "Ctrl+C" to KeyEvent.KEYCODE_C, "Ctrl+D" to KeyEvent.KEYCODE_D,
+            "←" to KeyEvent.KEYCODE_DPAD_LEFT, "↑" to KeyEvent.KEYCODE_DPAD_UP,
+            "↓" to KeyEvent.KEYCODE_DPAD_DOWN, "→" to KeyEvent.KEYCODE_DPAD_RIGHT,
+            "Home" to KeyEvent.KEYCODE_MOVE_HOME, "End" to KeyEvent.KEYCODE_MOVE_END,
+            "PgUp" to KeyEvent.KEYCODE_PAGE_UP, "PgDn" to KeyEvent.KEYCODE_PAGE_DOWN
+        )) {
+            val control = code == KeyEvent.KEYCODE_C || code == KeyEvent.KEYCODE_D
+            val button = TextView(screen).apply {
                 text = key
+                if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    contentDescription = screen.getString(if (code == KeyEvent.KEYCODE_DPAD_UP)
+                        R.string.rev18_history_previous else R.string.rev18_history_next)
+                }
                 gravity = Gravity.CENTER
                 setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 textSize = 13f
                 setTextColor(screen.getColor(R.color.accent))
                 setPaddingRelative(ui.dp(10), 0, ui.dp(10), 0)
                 minimumWidth = ui.dp(48)
+                minimumHeight = ui.dp(48)
                 setBackgroundResource(R.drawable.bg_connection_icon)
                 isFocusable = true
                 setOnClickListener {
-                    if (vm.interactiveTarget() != null) vm.sendTerminalKeys(byteArrayOf(byte.toByte()))
+                    if (lastSession !== vm.interactiveIdentity()) return@setOnClickListener
+                    if (control) sendControl(lastSession, if (code == KeyEvent.KEYCODE_C) 3 else 4)
+                    else keyPress(code)
                 }
-                minimumHeight = ui.dp(48)
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = ui.dp(4) })
+            }
+            if (control) keysForShell.add(button)
+            keys.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = ui.dp(4) })
         }
-        expand(false)
         render()
     }
 
-    fun saveTools(state: Bundle) {
-        state.putBoolean("terminal_tools_open", tools.isVisible)
-        state.putString("terminal_tools_target", vm.interactiveTarget())
+    private fun sendControl(owner: Any?, code: Int) {
+        if (owner != null && owner === vm.interactiveIdentity()) {
+            editor.sendControl(code)
+        }
     }
 
-    fun restoreTools(state: Bundle?) {
-        if (state?.getBoolean("terminal_tools_open") == true &&
-            state.getString("terminal_tools_target") == vm.interactiveTarget()
-        ) expand(true)
+    private fun keyPress(code: Int) {
+        editor.requestFocus()
+        if (lastSession != null) {
+            editor.onKeyDown(code, KeyEvent(KeyEvent.ACTION_DOWN, code))
+            return
+        }
+        val text = editor.text ?: return
+        val cursor = editor.selectionEnd.coerceIn(0, text.length)
+        when (code) {
+            KeyEvent.KEYCODE_ESCAPE -> screen.getSystemService(InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(editor.windowToken, 0)
+            KeyEvent.KEYCODE_MOVE_HOME -> editor.setSelection(0)
+            KeyEvent.KEYCODE_MOVE_END -> editor.setSelection(text.length)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) {
+                editor.setSelection(Character.offsetByCodePoints(text, cursor, -1))
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < text.length) {
+                editor.setSelection(Character.offsetByCodePoints(text, cursor, 1))
+            }
+            KeyEvent.KEYCODE_PAGE_UP -> output.scrollBy(0, -output.height)
+            KeyEvent.KEYCODE_PAGE_DOWN -> output.scrollBy(0, output.height)
+            else -> editor.shortcut?.invoke(code)
+        }
     }
 
-    private fun expand(open: Boolean) {
-        tools.isVisible = open
-        toggle.alpha = if (open) 1f else 0.8f
-        ViewCompat.setStateDescription(toggle, screen.getText(
-            if (open) R.string.panel_expanded else R.string.panel_collapsed
-        ))
-        if (open) tools.scrollTo(0, 0)
+    private fun complete() {
+        val value = TerminalInput.completion(editor.text.toString(), history)
+        if (value == null) search() else insert(value)
     }
 
     fun render() {
-        val session = vm.interactiveTarget()
-        val label = session ?: TerminalInput.target(editor.text.toString())
+        val session = vm.interactiveIdentity()
+        val label = vm.interactiveTarget() ?: TerminalInput.target(editor.text.toString())
         if (target.text.toString() != label) {
             target.text = label
             target.setTextColor(screen.getColor(if (label.contains("SU?")) R.color.log_warning else R.color.accent))
         }
         palette.isVisible = session == null
-        keys.isVisible = session != null
-        if (session != lastSession) {
+        prompt.isVisible = session == null
+        if (session == null) {
+            val value = TerminalInput.prompt(label, vm.localShell.prompt())
+            if (prompt.text.toString() != value) prompt.text = value
+        }
+        keysForShell.forEach { it.isVisible = session != null }
+        if (session !== lastSession) {
             lastSession = session
-            // Reuse Stop. Never type "exit" into an unfinished command or a running program.
             stop.setText(if (session == null) R.string.terminal_stop_button else R.string.terminal_keys_exit)
             stop.contentDescription = screen.getText(
                 if (session == null) R.string.layout_operation_cancel else R.string.terminal_keys_exit
             )
             tools.scrollTo(0, 0)
-            if (session == null) expand(false)
         }
     }
 

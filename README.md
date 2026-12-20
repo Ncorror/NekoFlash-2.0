@@ -46,7 +46,7 @@ Host root is not required. Target operations depend on the device mode, bootload
 
 ## In development
 
-This section describes the [Beta 1 branch, PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123). Some features are absent from signed Alpha 15. DEV 961 is the last tested build. The 10 sp default and subsequent changes still await validation.
+This section describes the changes merged in [PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123). Some features are absent from signed Alpha 15. The [DEV 968 phone run](docs/HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) used the 10 sp terminal default.
 
 - **ADB over Wi-Fi.** On the Android 11+ target, open **Developer options → Wireless debugging → Pair device with pairing code**. In NekoFlash, tap the **Wi-Fi icon beside Terminal**, enter the six digits and tap **Pair and connect**. For a paired device, tap **Connect**. Closing the dialog or putting the app in the background stops discovery. An active session can stay connected while the network is available.
 - **Manual connection.** If the target does not appear, choose **Enter address manually** and paste `IP:port` from the main Wireless debugging screen. To pair first, choose **Pair with code** and use the separate pairing port and code from the pairing dialog. [Android wireless debugging guide](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).

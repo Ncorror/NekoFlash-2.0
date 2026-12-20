@@ -49,8 +49,10 @@ assert by_id(main,'bottomNavigation').attrib[a+'layout_height'] == 'wrap_content
 assert by_id(main,'bottomNavigation').attrib[a+'minHeight'] == '@dimen/navigation_min_height'
 title = [x for x in by_id(main,'consoleHeader') if x.attrib.get(a+'text') == '@string/layout_console_title']
 assert len(title) == 1 and title[0].attrib.get(a+'layout_weight') == '1'
-for key in ('btnHistoryUp','btnHistoryDown'):
-    assert by_id(main,key).attrib[a+'layout_width'] == '48dp'
+controls = (root/'app/src/main/java/ru/forum/adbfastboottool/TerminalControls.kt').read_text()
+assert 'minimumWidth = ui.dp(48)' in controls and 'minimumHeight = ui.dp(48)' in controls
+for key, direction in [('UP', '-1'), ('DOWN', '1')]:
+    assert f'KEYCODE_DPAD_{key} -> navigate({direction})' in controls
 
 quick_title = by_id(quick,'tvQuickHeading')
 assert quick_title.attrib[a+'visibility'] == 'gone', 'Duplicate heading on small screens'

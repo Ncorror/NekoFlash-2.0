@@ -9,7 +9,9 @@ from pathlib import Path
 
 def stage(source, destination, env):
     metadata = json.loads((source / "output-metadata.json").read_text(encoding="utf-8"))
-    if metadata["applicationId"] != "ru.forum.adbfastboottool.dev" or metadata["variantName"] != "debug":
+    preview = env.get("NEKOFLASH_TERMINAL_PREVIEW") == "true"
+    package = "ru.forum.adbfastboottool.dev" + (".terminal" if preview else "")
+    if metadata["applicationId"] != package or metadata["variantName"] != "debug":
         raise ValueError("Expected the NekoFlash DEV package")
     item, = metadata["elements"]
     name = item["versionName"]
@@ -25,7 +27,8 @@ def stage(source, destination, env):
         if not name.endswith(f".{number}{retry}-dev") or item["versionCode"] != 1_000_000 + int(number):
             raise ValueError("DEV version does not match this workflow run")
     destination.mkdir(parents=True, exist_ok=True)
-    target = destination / f"NekoFlash-{name.removesuffix('-dev')}-debug.apk"
+    product = "NekoFlash-Terminal" if preview else "NekoFlash"
+    target = destination / f"{product}-{name.removesuffix('-dev')}-debug.apk"
     shutil.copyfile(source / filename, target)
     print(f"DEV {name} (versionCode {item['versionCode']}) -> {target.name}")
     return target

@@ -50,14 +50,18 @@ class TerminalAndImportAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val resolver get() = context.contentResolver
-    private val uri = Uri.parse("content://ru.forum.adbfastboottool.dev.test.images/import")
+    private val uri = Uri.parse("content://${instrumentation.context.packageName}.images/import")
     private val workspace get() = File(context.filesDir, "rev26-import-fixture")
     private val prefs get() = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private var previousLanguage: String? = null
     private var previousPlatformLanguage = ""
     private fun vm() = DeviceSessionStore.get(context.applicationContext as Application)
 
+    private var originalKeys: Boolean? = null
+
     @Before fun prepare() {
+        originalKeys = if (prefs.contains(TerminalSettings.KEYS)) prefs.getBoolean(TerminalSettings.KEYS, false) else null
+        prefs.edit().remove(TerminalSettings.KEYS).commit()
         previousLanguage = prefs.getString("language_tag", null)
         if (Build.VERSION.SDK_INT >= 33) previousPlatformLanguage = context.getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags()
         prefs.edit().putString("language_tag", "ru").commit()
@@ -67,6 +71,10 @@ class TerminalAndImportAndroidTest {
         File(context.filesDir, "execution-state").deleteRecursively()
     }
     @After fun cleanup() {
+        prefs.edit().apply {
+            val value = originalKeys
+            if (value == null) remove(TerminalSettings.KEYS) else putBoolean(TerminalSettings.KEYS, value)
+        }.commit()
         resolver.call(uri, "release", null, null)
         instrumentation.runOnMainSync {
             vm().workspaceImport.cancel()
@@ -113,10 +121,60 @@ class TerminalAndImportAndroidTest {
     }
     private fun field(activity: MainActivity, name: String): Any? = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(activity)
     private fun command(activity: MainActivity, text: String) {
-        activity.findViewById<EditText>(R.id.etCommand).setText(text); activity.findViewById<View>(R.id.btnSend).performClick()
+        activity.findViewById<EditText>(R.id.etCommand).apply {
+            setText(text)
+            onEditorAction(EditorInfo.IME_ACTION_SEND)
+        }
     }
     private fun shell(command: String): String = instrumentation.uiAutomation.executeShellCommand(command).use {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().use { reader -> reader.readText().trim() }
+    }
+
+    @Test fun inlineEditorSeparatesThePromptAndSubmitsOnce() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
+            waitUi(scenario, "inline prompt visible") {
+                expanded(it) && it.findViewById<View>(R.id.etCommand).hasFocus()
+            }
+            scenario.onActivity { activity ->
+                val field = activity.findViewById<PtyInputEditText>(R.id.etCommand)
+                val prompt = activity.findViewById<TextView>(R.id.terminalPrompt)
+                assertEquals("~ $", prompt.text.toString())
+                assertNull(field.hint)
+                val info = EditorInfo()
+                val ime = requireNotNull(field.onCreateInputConnection(info))
+                assertEquals(EditorInfo.IME_ACTION_SEND, info.imeOptions and EditorInfo.IME_MASK_ACTION)
+                assertEquals(0, info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION)
+                assertTrue(ime.commitText("local echo inline-один", 1))
+                assertTrue(ime.performEditorAction(EditorInfo.IME_ACTION_SEND))
+                assertTrue(field.text.isNullOrEmpty())
+                field.setText("fastboot devices")
+                assertEquals("FASTBOOT", activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
+                field.setSelection(4)
+            }
+            waitUntil("one echo result") {
+                vm().localTerminalRunning.value != true && vm().terminalSnapshot().contains("> [Local] inline-один")
+            }
+            waitUi(scenario, "inline response appears above the editor") { activity ->
+                val list = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                val bar = activity.findViewById<View>(R.id.consoleInputBar)
+                bar.top == list.bottom && (0 until list.childCount).any {
+                    (list.getChildAt(it) as? TextView)?.text?.toString() == "inline-один"
+                }
+            }
+            scenario.onActivity { activity ->
+                assertEquals(1, vm().terminalSnapshot().count { it == "> [Local] inline-один" })
+                val field = activity.findViewById<PtyInputEditText>(R.id.etCommand)
+                assertEquals("fastboot devices", field.text.toString())
+                assertEquals(4, field.selectionStart)
+                field.setText("local echo hardware-once")
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    assertTrue(field.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ENTER)))
+                }
+            }
+            waitUntil("hardware echo") { vm().terminalSnapshot().contains("> [Local] hardware-once") }
+            assertEquals(1, vm().terminalSnapshot().count { it == "> [Local] hardware-once" })
+        }
     }
 
     @Test fun closedTerminalDefersOutputAndReopensWithNewestTranscript() {
@@ -301,13 +359,16 @@ class TerminalAndImportAndroidTest {
                 waitUi(scenario, "terminal open before live input") { expanded(it) }
                 scenario.onActivity { activity ->
                     assertEquals(View.GONE, activity.findViewById<View>(R.id.terminalTools).visibility)
-                    activity.findViewById<View>(R.id.btnTerminalTools).performClick()
-                    assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.terminalTools).visibility)
+                    val settings = activity.showTerminalSettings()
+                    requireNotNull(settings.findViewById<View>(R.id.terminalExtraKeys)).performClick()
+                    settings.dismiss()
                     command(activity, "sh")
                 }
                 waitUntil("interactive local session") { vm().interactiveTarget() == "LOCAL · sh" }
                 waitUi(scenario, "contextual shell controls") { activity ->
                     activity.findViewById<View>(R.id.btnTerminalPalette).visibility == View.GONE &&
+                        activity.findViewById<View>(R.id.terminalPrompt).visibility == View.GONE &&
+                        activity.findViewById<View>(R.id.terminalTools).visibility == View.VISIBLE &&
                         activity.findViewById<View>(R.id.terminalKeys).visibility == View.VISIBLE &&
                         activity.findViewById<TextView>(R.id.btnTerminalStop).text.toString() ==
                             activity.getString(R.string.terminal_keys_exit)
@@ -595,11 +656,9 @@ class TerminalAndImportAndroidTest {
         scenario.onActivity { activity ->
             assertTrue((field(activity, "consoleDockController") as ConsoleDockController).isExpanded)
             visible(activity.findViewById(R.id.terminalTarget))
-            assertEquals(activity.getString(R.string.layout_icon_down),
-                activity.findViewById<TextView>(R.id.tvConsoleToggle).text.toString())
-            visible(activity.findViewById(R.id.btnTerminalInfo))
-            visible(activity.findViewById(R.id.btnTerminalCopy))
-            visible(activity.findViewById(R.id.btnConsoleLogs))
+            visible(activity.findViewById(R.id.terminalPrompt))
+            visible(activity.findViewById(R.id.btnTerminalSettings))
+            visible(activity.findViewById(R.id.btnTerminalPalette))
             visible(activity.findViewById(R.id.btnConsoleClose))
             visible(activity.findViewById(R.id.etCommand))
             assertTrue(activity.findViewById<RecyclerView>(R.id.rvConsoleOutput).height > 0)
@@ -652,8 +711,10 @@ class TerminalAndImportAndroidTest {
 
     private fun verifyTerminalRotationAndZoom() {
         fun assertSize(activity: MainActivity, sp: Int) {
-            assertEquals(activity.getString(R.string.terminal_text_size_value, sp),
-                activity.findViewById<TextView>(R.id.tvTerminalTextSize).text.toString())
+            val expected = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, sp.toFloat(), activity.resources.displayMetrics)
+            assertEquals(expected, activity.findViewById<EditText>(R.id.etCommand).textSize, 0.1f)
+            assertEquals(expected, activity.findViewById<TextView>(R.id.terminalPrompt).textSize, 0.1f)
         }
         // Use a parser-level Fastboot error. Unknown Fastboot commands are
         // forwarded as raw wire commands and correctly require a USB device,
@@ -669,8 +730,8 @@ class TerminalAndImportAndroidTest {
                 assertTrue(vm().terminalSnapshot().any { it.contains(expected) })
             }
 
-            // Keep IME open while rotating, then send through the normal Send
-            // button without touching Open again (which could mask the bug).
+            // Keep IME open while rotating, then send through the editor
+            // action without touching Open again (which could mask the bug).
             showCommandIme(scenario)
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             waitUi(scenario, "landscape restored") {
@@ -688,7 +749,7 @@ class TerminalAndImportAndroidTest {
                     editor.width > 0 && activity.findViewById<View>(R.id.rvConsoleOutput).height > 0
             }
             scenario.onActivity {
-                visible(it.findViewById(R.id.btnSend))
+                visible(it.findViewById(R.id.terminalPrompt))
                 visible(it.findViewById(R.id.terminalTarget))
                 command(it, "fastboot -S invalid_горизонталь49 getvar product")
             }
@@ -715,18 +776,24 @@ class TerminalAndImportAndroidTest {
             scenario.onActivity { command(it, "fastboot -S invalid_портрет49 getvar product") }
             checkRenderedCommand(scenario, "портрет49")
             scenario.onActivity {
-                it.findViewById<View>(R.id.btnTerminalTools).performClick()
+                val settings = it.showTerminalSettings()
+                requireNotNull(settings.findViewById<View>(R.id.terminalExtraKeys)).performClick()
                 assertSize(it, 10)
-                it.findViewById<View>(R.id.btnTerminalZoomIn).performClick()
+                requireNotNull(settings.findViewById<View>(R.id.btnTerminalZoomIn)).performClick()
+                settings.dismiss()
                 assertSize(it, 11)
             }
             scenario.recreate()
+            waitUi(scenario, "extra keys restored") {
+                it.findViewById<View>(R.id.terminalTools).visibility == View.VISIBLE
+            }
             scenario.onActivity {
-                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.terminalTools).visibility)
                 assertSize(it, 11)
-                it.findViewById<View>(R.id.btnTerminalZoomOut).performClick()
+                val settings = it.showTerminalSettings()
+                requireNotNull(settings.findViewById<View>(R.id.btnTerminalZoomOut)).performClick()
                 assertSize(it, 10)
-                it.findViewById<View>(R.id.btnTerminalTools).performClick()
+                requireNotNull(settings.findViewById<View>(R.id.terminalExtraKeys)).performClick()
+                settings.dismiss()
             }
             scenario.onActivity { command(it, "fastboot -S invalid_пересоздание49 getvar product") }
             checkRenderedCommand(scenario, "пересоздание49")
@@ -774,7 +841,7 @@ class TerminalAndImportAndroidTest {
                         ?.isVisible(WindowInsetsCompat.Type.ime()) == true
                 }
                 scenario.onActivity {
-                    visible(it.findViewById(R.id.btnConsoleClose)); visible(it.findViewById(R.id.etCommand)); visible(it.findViewById(R.id.btnSend))
+                    visible(it.findViewById(R.id.btnConsoleClose)); visible(it.findViewById(R.id.etCommand)); visible(it.findViewById(R.id.terminalPrompt))
                     val editor = it.findViewById<PtyInputEditText>(R.id.etCommand)
                     val info = EditorInfo()
                     assertNotNull("Command input connection missing", editor.onCreateInputConnection(info))
@@ -821,7 +888,7 @@ class TerminalAndImportAndroidTest {
                     val controls = listOf(
                         activity.findViewById<View>(R.id.btnConsoleClose),
                         activity.findViewById<View>(R.id.etCommand),
-                        activity.findViewById<View>(R.id.btnSend)
+                        activity.findViewById<View>(R.id.terminalPrompt)
                     )
                     val visibility = controls.map { view ->
                         val rect = Rect()
