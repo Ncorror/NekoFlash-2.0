@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.SystemClock
-import android.text.Layout
 import android.text.StaticLayout
 import android.view.inputmethod.InputMethodManager
 import android.util.AttributeSet
@@ -14,6 +13,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.graphics.withTranslation
 import java.nio.charset.StandardCharsets
 
 /**
@@ -61,7 +61,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
         if (live == null || measuredWidth <= 0) return
         val w = measuredWidth.coerceAtLeast(1)
         val block = StaticLayout.Builder.obtain(echo, 0, echo.length, paint, w)
-            .setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build()
+            .setIncludePad(false).build()
         echoLayout = block
         val needed = maxOf(lineHeight, block.height).coerceAtMost(lineHeight * maxLines.coerceIn(1, 6))
         setMeasuredDimension(w, resolveSize(needed, heightMeasureSpec))
@@ -73,11 +73,10 @@ internal class PtyInputEditText @JvmOverloads constructor(
         val rows = (if (raw) echoLayout else layout) ?: return
         val y = if (raw) minOf(0, height - rows.height) else extendedPaddingTop
         if (raw) {
-            val checkpoint = canvas.save()
-            canvas.translate(0f, y.toFloat())
-            paint.color = currentTextColor
-            rows.draw(canvas)
-            canvas.restoreToCount(checkpoint)
+            canvas.withTranslation(y = y.toFloat()) {
+                paint.color = currentTextColor
+                rows.draw(this)
+            }
         }
         if (!isFocused || !isEnabled || (!raw && hasSelection())) return
         val caret = (if (raw) echo.length else selectionStart).coerceIn(0, rows.text.length)

@@ -30,7 +30,6 @@
     <color name="welcome_text_primary">#F3F6FA</color>
     <color name="welcome_text_secondary">#AEB8C5</color>
     <color name="error_action_background">#FCEAEC</color>
-    <color name="accent_action_stroke">#E5B99B</color>
     <color name="recovery_action_background">#EAF5EC</color>
     <color name="recovery_action_stroke">#9CC9A5</color>
     <color name="manual_target_background">#FFF5E8</color>

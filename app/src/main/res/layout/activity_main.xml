@@ -585,8 +585,7 @@
         <LinearLayout
             android:id="@+id/consoleBody"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_height="match_parent"
             android:background="@color/bg_console"
             android:orientation="vertical">
 
@@ -641,6 +640,7 @@
                         android:fontFamily="monospace"
                         android:ellipsize="start"
                         android:maxLines="1"
+                        android:paddingStart="0dp"
                         android:paddingEnd="5dp"
                         android:textColor="@color/accent" />
 
@@ -660,7 +660,6 @@
                         android:hyphenationFrequency="none"
                         android:includeFontPadding="false"
                         android:fontFamily="monospace"
-                        android:textSize="10sp"
                         android:textColor="@color/text_primary" />
                 </LinearLayout>
             </ru.forum.adbfastboottool.InlineConsoleLayout>
