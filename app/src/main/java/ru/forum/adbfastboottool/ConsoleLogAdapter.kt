@@ -24,6 +24,7 @@ import androidx.recyclerview.widget.RecyclerView
 internal class ConsoleLogAdapter(
     initialTextSizeSp: Float,
     private val welcomeText: String?,
+    private val home: String,
 ) : RecyclerView.Adapter<ConsoleLogAdapter.LineViewHolder>() {
     internal data class Item(
         val id: Long,
@@ -204,7 +205,7 @@ internal class ConsoleLogAdapter(
                     setSpan(ForegroundColorSpan(context.getColor(R.color.text_primary)), prefix.length, length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-            } else renderAnsi(item.text.removePrefix("> [Local] "), ink, lightMode)
+            } else renderAnsi(TerminalInput.compactPrompt(item.text, home).removePrefix("> [Local] "), ink, lightMode)
         }
     }
 }

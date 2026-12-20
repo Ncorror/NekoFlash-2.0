@@ -5,6 +5,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShellOutputTextRendererTest {
+    @Test fun redrawReplacesOnlyThePendingPtyLineAndSplitCrLfCommitsOnce() {
+        val lines = mutableListOf<String>()
+        var live = ""
+        val renderer = ShellOutputTextRenderer(false, lines::add).apply { preview = { live = it } }
+        for (chunk in listOf("10%\r", "20%", "\r", "100%\r")) {
+            renderer.accept(chunk.toByteArray())
+            renderer.flushVisibleFragment()
+            assertTrue(lines.isEmpty())
+        }
+        assertEquals("100%", live)
+        renderer.accept("\nnext\r".toByteArray())
+        renderer.finish()
+        assertEquals(listOf("│ 100%", "│ next"), lines)
+        assertEquals("", live)
+    }
+
     @Test fun splitUtf8CodePointsAreReassembledBeforeRendering() {
         val events = mutableListOf<String>()
         val renderer = ShellOutputTextRenderer(false, events::add)

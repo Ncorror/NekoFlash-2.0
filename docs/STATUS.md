@@ -72,7 +72,9 @@ The [device record](HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) cove
 
 ### Inline terminal v2 · 20 December 2026 · prototype
 
-The [terminal experiment](TERMINAL_INLINE_V2.md) is isolated on `feature/terminal-inline-v2` and uses the merged source baseline above. Its preview APK is labelled **NekoFlash Terminal**, package `ru.forum.adbfastboottool.dev.terminal`. DEV 968 remains installed for comparison. No changes to USB/ADB/Fastboot command dispatch, logs or production signing are required. The next step is emulator and hardware comparison before any merge decision.
+The [terminal experiment](TERMINAL_INLINE_V2.md) is isolated on `feature/terminal-inline-v2` and uses the merged source baseline above. Its preview APK is labelled **NekoFlash Terminal**, package `ru.forum.adbfastboottool.dev.terminal`. DEV 968 remains installed for comparison. No changes to USB/ADB/Fastboot command dispatch, logs or production signing are required. [Draft #124](https://github.com/Ncorror/NekoFlash-2.0/pull/124) remains separate pending phone comparison.
+
+[Preview 972](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50634347175) at `cb6f1e6` passed 576 JVM tests, Android Lint with no findings, and all 33 installed tests on each of API 26 and 34. Its debug APK and DEV 968 have different package IDs, file providers and app-defined permissions. Reviewing the Android 14 capture exposed a partially repeated shell echo despite one correct command result. The follow-up expands the local PTY editing width, shortens the private HOME prompt in the view and distinguishes carriage-return redraws from completed lines. An installed test now checks the rendered echo and result together.
 
 ### Terminal follow-up · 17 December 2026
 

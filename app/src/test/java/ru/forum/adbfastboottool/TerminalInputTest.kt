@@ -6,10 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalInputTest {
+    @Test fun compactOnlyKnownPrivateHomePrompts() {
+        val home = "/data/user/0/example/files/HOME"
+        assertEquals("~ $ echo hi", TerminalInput.compactPrompt("generic_x86_64:$home $ echo hi", home))
+        assertEquals("~ $ ", TerminalInput.compactPrompt(":$home $ ", home))
+        assertEquals("127|~ # ", TerminalInput.compactPrompt("127|host:$home # ", home))
+        for (line in listOf("$home", ":$home/bin $ ", "host:/sdcard $ ", "path is host:$home $ hi", ":$home.bak $ ")) {
+            assertEquals(line, TerminalInput.compactPrompt(line, home))
+        }
+    }
+
     @Test fun displayAndCompletionKeepTheInputSeparateFromThePrompt() {
         assertEquals("~ $", TerminalInput.prompt("LOCAL", "~"))
-        assertEquals("adb $", TerminalInput.prompt("ADB · SU?", "~"))
-        assertEquals("fastboot $", TerminalInput.prompt("FASTBOOT", "~"))
+        assertEquals("~ $", TerminalInput.prompt("ADB · SU?", "~/test"))
+        assertEquals("~ $", TerminalInput.prompt("FASTBOOT", "~"))
         assertEquals("~/test $ " to "echo аб", TerminalInput.displayCommand("> ~/test echo аб"))
         assertEquals("~ $ " to "adb shell id", TerminalInput.displayCommand("> adb shell id"))
         assertNull(TerminalInput.completion("adb ", emptyList()))

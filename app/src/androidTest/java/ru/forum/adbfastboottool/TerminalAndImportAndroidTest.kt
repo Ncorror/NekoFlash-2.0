@@ -376,6 +376,12 @@ class TerminalAndImportAndroidTest {
                 assertTrue(vm().sendTerminalKeys("export NF_TEST=retained\n".toByteArray()))
                 assertTrue(vm().sendTerminalKeys("echo check-\$NF_TEST\n".toByteArray()))
                 waitUntil("local shell environment") { vm().terminalSnapshot().any { it.contains("check-retained") } }
+                waitUi(scenario, "one complete shell echo and one result") { activity ->
+                    val list = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                    val rows = (0 until list.childCount).map { (list.getChildAt(it) as TextView).text.toString() }
+                    rows.count { it.endsWith("echo check-\$NF_TEST") } == 1 &&
+                        rows.count { it == "check-retained" } == 1
+                }
                 AndroidUiCapture.save(scenario, "terminal-live.png")
                 assertTrue(vm().sendTerminalKeys("exit 7\n".toByteArray()))
                 waitUntil("interactive exit status") {

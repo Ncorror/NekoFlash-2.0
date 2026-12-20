@@ -48,7 +48,10 @@ extern "C" JNIEXPORT jlong JNICALL NF_FN(start)(
         snprintf(path,sizeof(path),"/dev/pts/%d",n);
         slave.fd = open(path, O_RDWR | O_CLOEXEC | O_NOCTTY);
         if (slave.fd < 0) return error(env,"Cannot open the slave terminal");
-        winsize size{24,80,0,0};
+        // The Android shell can spend almost 80 columns on HOSTNAME + private HOME
+        // alone. Let the inline view wrap normal commands before mksh scrolls its
+        // editing window horizontally and sends a partial line redraw.
+        winsize size{24,256,0,0};
         ioctl(slave.fd,TIOCSWINSZ,&size);
         termios settings{};
         if (!tcgetattr(slave.fd,&settings)) {

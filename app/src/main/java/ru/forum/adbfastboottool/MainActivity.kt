@@ -285,7 +285,10 @@ class MainActivity : AppCompatActivity() {
             .getFloat(PREF_TERMINAL_TEXT_SIZE_SP, TERMINAL_TEXT_SIZE_DEFAULT)
             .coerceIn(TERMINAL_TEXT_SIZE_MIN, TERMINAL_TEXT_SIZE_MAX)
         terminalWelcomePending = savedInstanceState == null
-        consoleLogAdapter = ConsoleLogAdapter(terminalTextSizeSp, TerminalWelcomeMessage.build(application).singleOrNull())
+        consoleLogAdapter = ConsoleLogAdapter(
+            terminalTextSizeSp, TerminalWelcomeMessage.build(application).singleOrNull(),
+            File(filesDir, "HOME").absolutePath
+        )
         rvConsoleOutput.apply {
             layoutManager = LinearLayoutManager(this@MainActivity).apply {
                 stackFromEnd = false
@@ -5476,7 +5479,10 @@ class MainActivity : AppCompatActivity() {
             viewModel.terminalSnapshot()
         } else pendingConsoleSnapshot ?: return
         val live = (frame as? TerminalTranscript.WithPreview)?.takeIf { session != null }
-        etCommand.display(session, live?.let { TerminalTranscript.plainText(listOf(it.echo)) }.orEmpty())
+        val echo = live?.let { TerminalTranscript.plainText(listOf(it.echo)) }.orEmpty()
+        etCommand.display(session, if (session is LocalPty) {
+            TerminalInput.compactPrompt(echo, viewModel.localTerminalHome.absolutePath)
+        } else echo)
         val snapshot = live?.completed ?: frame
         renderTerminalInput()
         pendingConsoleSnapshot = null

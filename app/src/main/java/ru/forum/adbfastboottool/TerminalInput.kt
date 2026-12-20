@@ -42,10 +42,22 @@ internal object TerminalInput {
         return if (words.getOrNull(first) == "su") "$destination · SU?" else destination
     }
 
-    fun prompt(target: String, directory: String): String = when (target.substringBefore(' ')) {
-        "ADB" -> "adb $"
-        "FASTBOOT" -> "fastboot $"
-        else -> "$directory $"
+    // The header already names the target. Avoid "adb $ adb shell" while editing.
+    fun prompt(target: String, directory: String): String =
+        if (target.substringBefore(' ') == "LOCAL") "$directory $" else "~ $"
+
+    /** Compact only the Android shell prompt for this app's private HOME.
+     * Keep exit status, privilege marker, command and unformatted transcript intact. */
+    fun compactPrompt(line: String, home: String): String {
+        val colon = line.indexOf(':')
+        if (colon < 0 || !line.startsWith(home, colon + 1)) return line
+        val prefix = line.substring(0, colon)
+        val status = prefix.substringBefore('|', "")
+        if ('|' in prefix && (status.isEmpty() || !status.all(Char::isDigit))) return line
+        if (!prefix.substringAfter('|').all { it.isLetterOrDigit() || it in "._-" }) return line
+        val tail = line.substring(colon + 1 + home.length)
+        if (!tail.startsWith(" $ ") && !tail.startsWith(" # ")) return line
+        return (if (status.isEmpty()) "" else "$status|") + "~" + tail
     }
 
     /** Format only the display. The on-disk diagnostic and copy buffer retain the raw line. */
