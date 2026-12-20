@@ -24,10 +24,11 @@ object SanitizedLogShare {
         cleanupExpired(outputDir, nowMs)
         val output = File(outputDir, "sanitized-log-${nowMs}-${UUID.randomUUID()}.txt")
         try {
+            val filter = ReportSanitizer.lineFilter(scope)
             source.bufferedReader(Charsets.UTF_8).use { reader ->
                 output.bufferedWriter(Charsets.UTF_8).use { writer ->
                     reader.forEachLine { line ->
-                        writer.append(ReportSanitizer.sanitizeText(line, scope))
+                        writer.append(filter(line))
                         writer.newLine()
                     }
                 }

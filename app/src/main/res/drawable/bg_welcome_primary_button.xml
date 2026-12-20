@@ -2,13 +2,13 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
-            <solid android:color="#CC5D18" />
+            <solid android:color="#EC762C" />
             <corners android:radius="15dp" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <gradient android:angle="0" android:startColor="#F1883B" android:endColor="#DD621A" />
+            <gradient android:angle="0" android:startColor="#F1883B" android:endColor="#F27829" />
             <corners android:radius="15dp" />
             <stroke android:width="1dp" android:color="#F3A56B" />
         </shape>

@@ -13,11 +13,20 @@ names = ['mass-1000-header', 'mass-999-restored'] + [
     for configuration in ('portrait', 'large', 'landscape-large')
     for page in ('home', 'quick', 'sideload', 'unlock', 'settings', 'mass-empty')
 ]
-names += ['terminal-command', 'terminal-keyboard', 'terminal-landscape', 'import-copying', 'import-cancelled']
+names += ['terminal-live', 'terminal-paste', 'terminal-palette']
+names += ['terminal-command', 'terminal-output', 'terminal-reference', 'terminal-keyboard', 'terminal-landscape', 'import-copying', 'import-cancelled']
 names += ['operation-running', 'operation-verify_pending', 'operation-failed', 'operation-success',
           'operation-cancelled', 'operation-interrupted', 'operation-landscape-large', 'operation-cancelling']
-names += ['terminal-rotated-command-landscape', 'terminal-rotated-command-portrait']
+names += ['terminal-landscape-ime', 'terminal-rotated-command-landscape', 'terminal-rotated-command-portrait']
 names += ['wifi-discovery', 'wifi-manual', 'device-files', 'device-download']
+names += [
+    'welcome', 'home-expanded', 'usb-panel', 'wifi-pair', 'device-folder-confirm',
+    'device-empty', 'device-unavailable', 'mass-source', 'mass-slot', 'mass-mapping',
+    'quick-source', 'quick-slots', 'settings-language', 'settings-permissions',
+    'settings-battery', 'settings-links', 'about', 'reports', 'logs', 'transcript',
+    'log-summary', 'export-warning', 'theme-light', 'theme-dark', 'theme-system',
+    'before-recents', 'system-recents', 'after-recents',
+]
 missing = []
 for name in names:
     result = subprocess.run([

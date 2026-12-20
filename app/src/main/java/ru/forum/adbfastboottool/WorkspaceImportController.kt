@@ -1,6 +1,7 @@
 package ru.forum.adbfastboottool
 
 import android.app.Application
+import android.content.res.Resources
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.StatFs
@@ -17,6 +18,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+
+/** Keep the last two digits for Russian plurals without making 101 singular in English. */
+internal fun Resources.firmwareSourceSize(bytes: Long): String {
+    val quantity = if (bytes <= Int.MAX_VALUE) bytes.toInt() else 100 + (bytes % 100L).toInt()
+    return getQuantityString(R.plurals.rev11_import_expected_size, quantity, bytes)
+}
 
 /** Process-session owner, without an Activity reference or replay on rotation. */
 internal class WorkspaceImportController(private val application: Application, private val log: (String) -> Unit) {
@@ -74,11 +81,7 @@ internal class WorkspaceImportController(private val application: Application, p
                     current.name.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "imported-${System.currentTimeMillis()}" }))
                 publish(current)
                 log(application.getString(R.string.rev11_import_started, current.name, workspace.absolutePath))
-                current.expected?.let { size ->
-                    // Preserve Russian plural rules for files larger than Int.MAX_VALUE.
-                    val quantity = (size % 100L).toInt()
-                    log(application.resources.getQuantityString(R.plurals.rev11_import_expected_size, quantity, size))
-                }
+                current.expected?.let { log(application.resources.firmwareSourceSize(it)) }
                 var lastProgressAt = 0L
                 val target = WorkspaceFileImporter.importFile(workspace, application.packageName,
                     current.name, current.expected, cancellation,

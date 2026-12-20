@@ -15,7 +15,6 @@ import android.widget.TextView
 import androidx.core.net.toUri
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,16 +33,15 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
         fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(8), dp(24), dp(8))
+            setPadding(dp(16), dp(8), dp(16), dp(8))
             addView(TextView(context).apply { setText(R.string.mass_flash_loading_images) })
         }
         val scroll = ScrollView(context).apply { addView(content) }
-        val dialog = MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.mass_flash_assign_partitions)
+        val dialog = ConnectionUi(context).dialog()
             .setView(scroll)
             .setNegativeButton(R.string.cancel_upper, null)
             .setPositiveButton(R.string.mass_flash_add_to_queue, null)
-            .create()
+            .createPanel(getString(R.string.mass_flash_assign_partitions), R.drawable.ic_panel_layers)
         dialog.setOnShowListener {
             val add = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
             add.isEnabled = false
@@ -59,13 +57,17 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
                         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                         setSingleLine(true)
                         setHint(R.string.flash_rev7_manual_hint)
+                        minimumHeight = dp(48)
+                        setBackgroundResource(R.drawable.bg_sideload_file)
+                        setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
+                        setTextColor(context.getColor(R.color.text_primary))
                         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                         setText(restoredPartitions.getOrNull(index) ?: suggestion)
                     }
                     content.addView(TextView(context).apply {
                         text = name
                         labelFor = editor.id
-                        setPadding(0, dp(8), 0, 0)
+                        setPadding(0, dp(12), 0, dp(6))
                     })
                     content.addView(editor)
                     editors += editor

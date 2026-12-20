@@ -18,7 +18,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /** Presentation only. The ViewModel keeps the authoritative order and execution snapshot. */
 internal class MassFlashQueueUi(
@@ -76,14 +75,12 @@ internal class MassFlashQueueUi(
         slotButton.setOnClickListener {
             val choices = slotChoices.map { (_, label) -> activity.getString(label) }.toTypedArray()
             val checked = slotChoices.indexOfFirst { (slot, _) -> slot == selectedSlot }
-            MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.mass_flash_slot_title)
+            ConnectionUi(activity).dialog()
                 .setSingleChoiceItems(choices, checked) { dialog, which ->
                     onSlotSelected(slotChoices[which].first)
                     dialog.dismiss()
                 }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
+                .showPanel(activity.getString(R.string.mass_flash_slot_title), R.drawable.ic_panel_layers)
         }
         // ConcatAdapter always has one header item, even while the asynchronous
         // ListAdapter has no rows. Without gating on the ROW adapter, the
@@ -121,6 +118,10 @@ internal class MassFlashQueueUi(
             else context.getString(R.string.flash_rev7_queue_count, draft.items.size)
         preview.isVisible = !draft.isEmpty
         empty.isVisible = draft.isEmpty && sources.pending.isEmpty()
+        sourcesText.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        sourcesText.setTextColor(context.getColor(
+            if (sources.error != null) R.color.log_error else R.color.text_secondary
+        ))
         sourcesText.text = listOfNotNull(
             sources.pending.takeIf { it.isNotEmpty() }?.let {
                 context.getString(R.string.rev24_queue_checking, it.joinToString())
@@ -210,6 +211,7 @@ internal class FlashQueueRowsAdapter(
             listOf(up to R.string.flash_rev7_row_up, down to R.string.flash_rev7_row_down,
                 remove to R.string.flash_rev7_row_remove).forEach { (button, label) ->
                 button.contentDescription = context.getString(label) + ": " + row.item.partition
+                button.tooltipText = button.contentDescription
             }
         }
     }

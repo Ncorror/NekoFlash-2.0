@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Regression: tester kit is APK-only with verified source SHA-256."""
-import hashlib, subprocess, tempfile
+import hashlib, json, subprocess, sys, tempfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -9,6 +9,33 @@ assert "tests/check_tester_kit.py" in workflow
 assert "docs/insiders/testbook.html" not in workflow
 for old in ("docs/insiders/testbook.html", "tests/check_insiders_testbook.py", "scripts/repack_insiders_release.sh"):
     assert not (root / old).exists(), old
+sys.path.insert(0, str(root / "scripts"))
+from stage_debug_apk import stage
+
+with tempfile.TemporaryDirectory() as td:
+    source, output = Path(td), Path(td) / "staged"
+    (source / "app-debug.apk").write_bytes(b"fixture")
+    for number, attempt, version, code in [
+        ("", "1", "6.0.0-beta1", 239),
+        ("600", "1", "6.0.0-beta1.600", 1000600),
+        ("601", "1", "6.0.0-beta1.601", 1000601),
+        ("601", "2", "6.0.0-beta1.601-r2", 1000601),
+    ]:
+        data = {"applicationId": "ru.forum.adbfastboottool.dev", "variantName": "debug",
+                "elements": [{"versionCode": code, "versionName": version + "-dev", "outputFile": "app-debug.apk"}]}
+        (source / "output-metadata.json").write_text(json.dumps(data))
+        target = stage(source, output, {"GITHUB_RUN_NUMBER": number, "GITHUB_RUN_ATTEMPT": attempt})
+        assert target.name == f"NekoFlash-{version}-debug.apk" and target.read_bytes() == b"fixture"
+    for package, run in [("ru.forum.adbfastboottool.dev", "602"), ("ru.forum.adbfastboottool", "601")]:
+        data["applicationId"] = package
+        (source / "output-metadata.json").write_text(json.dumps(data))
+        try:
+            stage(source, output, {"GITHUB_RUN_NUMBER": run, "GITHUB_RUN_ATTEMPT": "2"})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Wrong run or production package accepted")
+
 with tempfile.TemporaryDirectory() as td:
     base = Path(td)
     source, kit = base / "source", base / "kit"

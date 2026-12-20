@@ -11,6 +11,7 @@ import android.os.LocaleList
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import androidx.core.view.descendants
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import android.widget.Spinner
@@ -279,9 +280,17 @@ class InterfacePolishAndroidTest {
 
     @Test fun allFiveTabsAndFastbootSectionsRenderInRussian() {
         // Cover both palettes across the emulator matrix without duplicating the captures.
-        if (Build.VERSION.SDK_INT == 26) {
-            previousTheme = AppTheme.selectedMode(context)
-            instrumentation.runOnMainSync { AppTheme.setMode(context, AppTheme.MODE_DARK) }
+        previousTheme = AppTheme.selectedMode(context)
+        instrumentation.runOnMainSync {
+            AppTheme.setMode(context, if (Build.VERSION.SDK_INT == 26) AppTheme.MODE_DARK else AppTheme.MODE_WHITE)
+            OnboardingGate.endSession()
+        }
+        try {
+            ActivityScenario.launch(WelcomeActivity::class.java).use { welcome ->
+                AndroidUiCapture.save(welcome, "welcome.png")
+            }
+        } finally {
+            OnboardingGate.complete()
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             if (Build.VERSION.SDK_INT == 26) {
@@ -290,14 +299,37 @@ class InterfacePolishAndroidTest {
                 }
             }
             capturePages(scenario, "portrait")
+            val gallery = ScreenGallery(scenario)
+            gallery.navigation()
+            var wifiDraft = AdbWifiDialog.Draft()
             lateinit var wifi: androidx.appcompat.app.AlertDialog
             lateinit var files: androidx.appcompat.app.AlertDialog
             scenario.onActivity { activity ->
-                wifi = AdbWifiDialog(activity, vm(), activity.lifecycleScope, AdbWifiDialog.Draft(), {}, {}).show()
+                wifi = AdbWifiDialog(activity, vm(), activity.lifecycleScope, wifiDraft, {}, { wifiDraft = it }).show()
             }
             AndroidUiCapture.save(scenario, "wifi-discovery.png")
             scenario.onActivity { wifi.findViewById<View>(R.id.wifiManual)!!.performClick() }
             AndroidUiCapture.save(scenario, "wifi-manual.png")
+            scenario.onActivity { activity ->
+                val root = wifi.window!!.decorView as android.view.ViewGroup
+                val host = root.descendants.filterIsInstance<android.widget.EditText>().first { it.isShown }
+                host.setText("192.0.2.1:40401")
+                assertEquals("40401", wifiDraft.connectionPort)
+                root.descendants.filterIsInstance<android.widget.Button>()
+                    .first { it.text == activity.getString(R.string.adb_wifi_use_pairing) }.performClick()
+                assertTrue(wifi.findViewById<View>(R.id.wifiPairingCode)!!.isShown)
+                assertEquals("192.0.2.1", host.text.toString())
+                host.setText("192.0.2.1:40502")
+                assertEquals("40502", wifiDraft.pairingPort)
+                assertEquals("40401", wifiDraft.connectionPort)
+                root.descendants.filterIsInstance<android.widget.Button>()
+                    .first { it.text == activity.getString(R.string.adb_wifi_use_connection) }.performClick()
+                assertEquals("192.0.2.1", host.text.toString())
+                root.descendants.filterIsInstance<android.widget.Button>()
+                    .first { it.text == activity.getString(R.string.adb_wifi_use_pairing) }.performClick()
+                assertEquals("40502", wifiDraft.pairingPort)
+            }
+            AndroidUiCapture.save(scenario, "wifi-pair.png")
             scenario.onActivity { activity ->
                 wifi.dismiss()
                 files = AdbDeviceFilesDialog(activity, "/sdcard/Download", list = {
@@ -318,8 +350,27 @@ class InterfacePolishAndroidTest {
             scenario.onActivity {
                 assertFalse(files.findViewById<View>(R.id.transferAction)!!.isShown)
                 fullyVisible(files.findViewById<View>(R.id.transferDownload)!!)
-                files.dismiss()
+                files.findViewById<View>(R.id.transferAlternative)!!.performClick()
+                files.findViewById<View>(R.id.transferAlternative)!!.performClick()
             }
+            AndroidUiCapture.save(scenario, "device-folder-confirm.png")
+            scenario.onActivity { files.dismiss() }
+            for (available in listOf(true, false)) {
+                scenario.onActivity { activity ->
+                    files = AdbDeviceFilesDialog(activity, "/sdcard/Download", list = {
+                        if (available) emptyList() else null
+                    }, pull = { error("Unexpected download") }, send = { error("Unexpected upload") }).show()
+                }
+                AndroidUiCapture.save(scenario, if (available) "device-empty.png" else "device-unavailable.png")
+                scenario.onActivity {
+                    assertEquals(available, files.findViewById<View>(R.id.transferAction)!!.isEnabled)
+                    assertEquals(available, files.findViewById<View>(R.id.transferAction)!!.isShown)
+                    assertEquals(!available, files.findViewById<View>(R.id.transferAlternative)!!.isShown)
+                    assertFalse(files.findViewById<View>(R.id.transferDestination)!!.isShown)
+                    files.dismiss()
+                }
+            }
+            gallery.settingsAndRecents()
         }
     }
 

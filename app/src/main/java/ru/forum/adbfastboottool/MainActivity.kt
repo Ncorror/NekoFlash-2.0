@@ -57,8 +57,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rvConsoleOutput: RecyclerView
     private lateinit var consoleLogAdapter: ConsoleLogAdapter
     private lateinit var etCommand: PtyInputEditText
+    private lateinit var terminalControls: TerminalControls
     private lateinit var consoleDockController: ConsoleDockController
     private lateinit var tvStatus: TextView
     private var tvOtgStatus: TextView? = null
@@ -152,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sideloadZipLauncher: ActivityResultLauncher<Intent>
     // Selection is independent from execution: picking a ZIP never sends ADB writes.
     private var selectedSideloadSource: FirmwareSource.SafDocument? = null
+    private var sideloadReselectRequired = false
     private lateinit var quickImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massBatchImageLauncher: ActivityResultLauncher<Array<String>>
@@ -282,7 +284,8 @@ class MainActivity : AppCompatActivity() {
         val terminalTextSizeSp = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getFloat(PREF_TERMINAL_TEXT_SIZE_SP, TERMINAL_TEXT_SIZE_DEFAULT)
             .coerceIn(TERMINAL_TEXT_SIZE_MIN, TERMINAL_TEXT_SIZE_MAX)
-        consoleLogAdapter = ConsoleLogAdapter(terminalTextSizeSp)
+        terminalWelcomePending = savedInstanceState == null
+        consoleLogAdapter = ConsoleLogAdapter(terminalTextSizeSp, TerminalWelcomeMessage.build(application).single())
         rvConsoleOutput.apply {
             layoutManager = LinearLayoutManager(this@MainActivity).apply {
                 stackFromEnd = false
@@ -311,17 +314,19 @@ class MainActivity : AppCompatActivity() {
         }
         etCommand = findViewById(R.id.etCommand)
         etCommand.configurePty(
-            rawMode = { ::viewModel.isInitialized && viewModel.isInteractiveAdbShellActive() },
-            sink = { bytes -> viewModel.sendInteractiveAdbShellBytes(bytes) }
+            rawMode = { ::viewModel.isInitialized && viewModel.interactiveIdentity() != null },
+            sink = { bytes -> viewModel.sendTerminalKeys(bytes) }
         )
         consoleDockController = ConsoleDockController(
             this,
             onExpanded = {
-                val showWelcome = terminalWelcomePending
+                val showWelcome = terminalWelcomePending && ::viewModel.isInitialized &&
+                    viewModel.terminalSnapshot().size <= 2
                 terminalWelcomePending = false
                 flushConsoleRender(pinToBottom = !showWelcome, pinToTop = showWelcome)
             },
         ).also { it.initialize() }
+        findViewById<View>(R.id.btnTerminalInfo).setOnClickListener { TerminalWelcomeMessage.showReference(this) }
         findViewById<View>(R.id.btnConsoleLogs).setOnClickListener { showLogsMenu() }
         findViewById<View>(R.id.btnTerminalZoomOut).setOnClickListener { changeTerminalTextSize(-1f) }
         findViewById<View>(R.id.btnTerminalZoomIn).setOnClickListener { changeTerminalTextSize(1f) }
@@ -369,29 +374,23 @@ class MainActivity : AppCompatActivity() {
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
         viewModel = DeviceSessionStore.attachUi(application)
         viewModelReady = true
+        terminalControls = TerminalControls(this, viewModel, etCommand, commandHistory)
+        viewModel.terminalSession.observe(this) { updateTerminalInputHint() }
         updateOtgStatus()
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
+        sideloadReselectRequired = savedInstanceState?.getBoolean(STATE_SIDELOAD_RESELECT) == true
         selectedSideloadSource = restoreSideloadSelection(savedInstanceState)
-        // A non-null Bundle can also belong to a process Android has killed.
-        // Only a screen recreated within the same execution session may keep
-        // a live result visible; a disk-restored checkpoint stays in reports.
-        hideRestoredTerminalResultOnColdLaunch =
-            savedInstanceState?.getString(STATE_OPERATION_SESSION_ID) != operationSessionId
-        operationStoredProgressHidden = savedInstanceState?.getBoolean(
-            STATE_HIDE_STORED_OPERATION_PROGRESS,
-            false
-        ) ?: false
-        operationHiddenProgressFingerprint = savedInstanceState?.getString(
-            STATE_HIDDEN_OPERATION_PROGRESS_FINGERPRINT
-        )
-        operationCancelRequested = savedInstanceState?.getBoolean(
-            STATE_OPERATION_CANCEL_REQUESTED,
-            false
-        ) ?: false
-        operationStripDismissedSignature = savedInstanceState?.getString(
-            STATE_OPERATION_STRIP_DISMISSED_SIGNATURE
-        )
-        if (!hideRestoredTerminalResultOnColdLaunch) {
+        // Android can restore a Bundle from a dead process. Its dismissal,
+        // cancel and progress state belong exclusively to the old session.
+        val sameOperationSession = operationSessionId != null &&
+            savedInstanceState?.getString(STATE_OPERATION_SESSION_ID) == operationSessionId
+        hideRestoredTerminalResultOnColdLaunch = !sameOperationSession
+        if (sameOperationSession) {
+            terminalControls.restoreTools(savedInstanceState)
+            operationStoredProgressHidden = savedInstanceState?.getBoolean(STATE_HIDE_STORED_OPERATION_PROGRESS) == true
+            operationHiddenProgressFingerprint = savedInstanceState?.getString(STATE_HIDDEN_OPERATION_PROGRESS_FINGERPRINT)
+            operationCancelRequested = savedInstanceState?.getBoolean(STATE_OPERATION_CANCEL_REQUESTED) == true
+            operationStripDismissedSignature = savedInstanceState?.getString(STATE_OPERATION_STRIP_DISMISSED_SIGNATURE)
             operationStripDeadlineSignature = savedInstanceState?.getString(STATE_OPERATION_STRIP_DEADLINE_SIGNATURE)
             operationStripDeadlineMs = savedInstanceState?.getLong(STATE_OPERATION_STRIP_DEADLINE_MS) ?: 0L
             operationCenterRestoredPosition = savedInstanceState?.getInt(STATE_OPERATION_CENTER_SCROLL) ?: 0
@@ -469,10 +468,7 @@ class MainActivity : AppCompatActivity() {
                 // inactive transition has reset operationCancelRequested.
                 operationStripDismissedSignature = null
                 cancelScheduledOperationStripHide()
-                // Operations never force Console over the active task screen.
-                // If it was left open, return it to the persistent compact dock;
-                // the user can still reopen it explicitly while work is running.
-                // Commands never close the terminal; its visibility belongs to the user.
+                // Starting an operation leaves the terminal open or closed as requested.
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 // Авто-снижение яркости на время записи: экономит энергию
                 // и снижает нагрев/троттлинг при долгой прошивке.
@@ -496,6 +492,7 @@ class MainActivity : AppCompatActivity() {
             }
             updateDeviceOverview()
             updateSideloadSelectionUi()
+            if (selectedWindow == "unlock") buildUnlockPage()
             renderOperationProgressUi(rawProgress)
         }
 
@@ -538,18 +535,22 @@ class MainActivity : AppCompatActivity() {
         registerMassBatchImageLauncher()
         registerAdbPushDocumentLauncher()
         homeDetailsExpanded = savedInstanceState?.getBoolean(STATE_HOME_DETAILS_EXPANDED) == true
+        unlockOptionsExpanded = savedInstanceState?.getBoolean(STATE_UNLOCK_OPTIONS) == true
         setupButtons()
         setupFastbootWorkflowUi()
         initializeOperationCenterDialog()
-        if (!hideRestoredTerminalResultOnColdLaunch && savedInstanceState?.getBoolean(STATE_OPERATION_CENTER_OPEN) == true) {
+        if (sameOperationSession && savedInstanceState?.getBoolean(STATE_OPERATION_CENTER_OPEN) == true) {
             cardOperationStrip.post { openOperationCenter() }
         }
         buildSettingsPage()
         restoreWindowState(savedInstanceState)
         updateDeviceOverview()
         checkPermissions()
-        logBatteryOptimizationState()
-        viewModel.log(getString(R.string.log_init_v20))
+        // The session keeps its transcript across configuration changes.
+        if (savedInstanceState == null) {
+            logBatteryOptimizationState()
+            viewModel.log(getString(R.string.log_init_v20, BuildConfig.VERSION_NAME))
+        }
         val scanAfterWelcome = intent.getBooleanExtra(
             WelcomeActivity.EXTRA_STARTUP_SCAN_AFTER_WELCOME,
             false
@@ -558,7 +559,7 @@ class MainActivity : AppCompatActivity() {
         if (!attachHandled) {
             if (scanAfterWelcome) {
                 intent.removeExtra(WelcomeActivity.EXTRA_STARTUP_SCAN_AFTER_WELCOME)
-                viewModel.log("USB attach continued after the required welcome gate; running a safe startup scan.")
+                viewModel.log(getString(R.string.notice_usb_after_welcome))
             }
             scheduleStartupUsbDiscovery()
         }
@@ -589,7 +590,7 @@ class MainActivity : AppCompatActivity() {
         val attachHandled = handleAutoUsbIntent(intent)
         if (!attachHandled && scanAfterWelcome) {
             intent.removeExtra(WelcomeActivity.EXTRA_STARTUP_SCAN_AFTER_WELCOME)
-            viewModel.log("USB attach continued after the required welcome gate; running a safe startup scan.")
+            viewModel.log(getString(R.string.notice_usb_after_welcome))
             scheduleStartupUsbDiscovery()
         }
     }
@@ -603,11 +604,14 @@ class MainActivity : AppCompatActivity() {
             consoleDockController.restoreState(savedInstanceState)
         }
         if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_WIFI_OPEN) == true) {
-            openAdbWifiDialog()
+            openAdbWifiDialog(restoring = true)
         } else if (viewModelReady && savedInstanceState?.getBoolean(STATE_ADB_FILES_OPEN) == true &&
             viewModel.pendingAdbPushLocation == null) {
             viewModel.lastAdbFilesLocation?.takeIf { isAdbFilesProtocolCurrent(it.protocol) }?.let {
-                openAdbDeviceFiles(it.protocol, it.directory)
+                val position = savedInstanceState.getBundle(STATE_ADB_FILES_POSITION)?.takeIf { state ->
+                    state.getString("session")?.let { id -> id == viewModel.currentTransportSessionId() } == true
+                }
+                openAdbDeviceFiles(it.protocol, it.directory, position)
             }
         }
     }
@@ -618,13 +622,20 @@ class MainActivity : AppCompatActivity() {
         if (::massQueueUi.isInitialized) outState.putBundle("mass_queue_ui", massQueueUi.saveFormState())
         outState.putBundle(STATE_ADB_WIFI_DRAFT, adbWifiDraft.toBundle())
         outState.putBoolean(STATE_ADB_FILES_OPEN, adbDeviceFilesDialog?.isShowing == true)
+        adbDeviceFilesDialog?.takeIf { it.isShowing }?.let { files ->
+            outState.putBundle(STATE_ADB_FILES_POSITION, files.savePosition().apply {
+                putString("session", viewModel.currentTransportSessionId())
+            })
+        }
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
+        outState.putBoolean(STATE_SIDELOAD_RESELECT, sideloadReselectRequired)
         selectedSideloadSource?.let { source ->
             outState.putString(STATE_SIDELOAD_URI, source.uri.toString())
             outState.putString(STATE_SIDELOAD_NAME, source.displayName)
             source.sizeHint?.let { outState.putLong(STATE_SIDELOAD_SIZE, it) }
         }
         outState.putBoolean(STATE_HOME_DETAILS_EXPANDED, homeDetailsExpanded)
+        outState.putBoolean(STATE_UNLOCK_OPTIONS, unlockOptionsExpanded)
         outState.putString(STATE_SELECTED_WINDOW, selectedWindow)
         outState.putString(STATE_OPERATION_SESSION_ID, operationSessionId)
         outState.putBoolean(STATE_HIDE_STORED_OPERATION_PROGRESS, operationStoredProgressHidden)
@@ -637,6 +648,7 @@ class MainActivity : AppCompatActivity() {
         outState.putBoolean(STATE_OPERATION_CENTER_OPEN, centerPosition != null)
         outState.putBoolean(STATE_OPERATION_STEPS_VISIBLE, operationStepsVisibleForCurrentRun)
         if (centerPosition != null) outState.putInt(STATE_OPERATION_CENTER_SCROLL, centerPosition)
+        if (::terminalControls.isInitialized) terminalControls.saveTools(outState)
         if (::consoleDockController.isInitialized) consoleDockController.saveState(outState)
         outState.putStringArrayList("rev26.terminal.history", ArrayList(commandHistory))
         outState.putInt("rev26.terminal.historyIndex", historyIndex)
@@ -663,11 +675,9 @@ class MainActivity : AppCompatActivity() {
         btnOperationFullSteps.setOnClickListener {
             val rows = viewModel.operationSteps.value.orEmpty().map(::formatOperationStep)
             if (rows.isNotEmpty()) {
-                operationStepsDialog = MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.layout_operation_all_steps)
+                operationStepsDialog = ConnectionUi(this).dialog()
                     .setItems(rows.toTypedArray(), null)
-                    .setNegativeButton(R.string.close_upper, null)
-                    .show()
+                    .showPanel(getString(R.string.layout_operation_all_steps), R.drawable.ic_panel_list)
             }
         }
         findViewById<Button>(R.id.btnOperationCenterConsole).setOnClickListener {
@@ -729,27 +739,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnHistoryUp).setOnClickListener {
-            if (viewModel.isInteractiveAdbShellActive()) {
-                viewModel.sendInteractiveAdbShellBytes("\u001B[A".toByteArray())
+            if (viewModel.interactiveIdentity() != null) {
+                viewModel.sendTerminalKeys("\u001B[A".toByteArray())
             } else navigateHistory(-1)
         }
         findViewById<Button>(R.id.btnHistoryDown).setOnClickListener {
-            if (viewModel.isInteractiveAdbShellActive()) {
-                viewModel.sendInteractiveAdbShellBytes("\u001B[B".toByteArray())
+            if (viewModel.interactiveIdentity() != null) {
+                viewModel.sendTerminalKeys("\u001B[B".toByteArray())
             } else navigateHistory(1)
         }
 
         findViewById<Button>(R.id.btnSend).setOnClickListener {
-            if (viewModel.isInteractiveAdbShellActive()) {
-                viewModel.sendInteractiveAdbShellBytes(byteArrayOf('\n'.code.toByte()))
+            if (viewModel.interactiveIdentity() != null) {
+                viewModel.sendTerminalKeys(byteArrayOf('\n'.code.toByte()))
             } else {
                 handleCommandInput()
             }
         }
         etCommand.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
-                if (viewModel.isInteractiveAdbShellActive()) {
-                    viewModel.sendInteractiveAdbShellBytes(byteArrayOf('\n'.code.toByte()))
+                if (viewModel.interactiveIdentity() != null) {
+                    viewModel.sendTerminalKeys(byteArrayOf('\n'.code.toByte()))
                 } else {
                     handleCommandInput()
                 }
@@ -807,7 +817,7 @@ class MainActivity : AppCompatActivity() {
 
             if (!intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
                 device?.let { takePendingUsbConnect(it) }
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: USB access denied by user")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_access_denied))
                 return
             }
             if (device == null) {
@@ -892,11 +902,10 @@ class MainActivity : AppCompatActivity() {
     ) {
         val device = candidate.device
         pendingUsbCandidates[device.deviceId] = PendingUsbConnect(candidate, automatic)
-        viewModel.log(
-            "Requesting device access: ${device.productName ?: "Unknown"} " +
-                "(VID=${device.vendorId}, PID=${device.productId}, mode=${candidate.mode.label}, " +
-                "interface=${candidate.interfaceIndex}, match=${candidate.matchKind.label})"
-        )
+        viewModel.log(getString(
+            R.string.notice_usb_access, device.productName ?: device.deviceName,
+            device.vendorId, device.productId, candidate.mode.label, candidate.interfaceIndex, candidate.matchKind.label
+        ))
 
         if (usbManager.hasPermission(device)) {
             viewModel.log(getString(R.string.rev11_usb_already_authorized))
@@ -925,7 +934,7 @@ class MainActivity : AppCompatActivity() {
             ?: UsbDeviceInspector.selectPrimaryCandidate(device, allowGenericFastboot = true)
 
         if (candidate == null) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: Device was not recognized as ADB/Fastboot")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_unrecognized))
             viewModel.logFileOnly(UsbDeviceInspector.summarizeDevice(device))
             return
         }
@@ -937,15 +946,14 @@ class MainActivity : AppCompatActivity() {
         automatic: Boolean
     ) {
         when (candidate.mode) {
-            UsbDeviceInspector.Mode.ADB -> viewModel.log("Mode: ADB")
-            UsbDeviceInspector.Mode.FASTBOOT -> viewModel.log("Mode: FASTBOOT")
+            UsbDeviceInspector.Mode.ADB -> viewModel.log(getString(R.string.shell_usb_mode, "ADB"))
+            UsbDeviceInspector.Mode.FASTBOOT -> viewModel.log(getString(R.string.shell_usb_mode, "FASTBOOT"))
         }
         if (candidate.matchKind != UsbDeviceInspector.MatchKind.CANONICAL) {
-            viewModel.log(
-                "ℹ️ Using ${candidate.matchKind.label} USB interface: " +
-                    "class=${candidate.interfaceClass}, subclass=${candidate.interfaceSubclass}, " +
-                    "protocol=${candidate.interfaceProtocol}, interface=${candidate.interfaceIndex}"
-            )
+            viewModel.log(getString(
+                R.string.notice_usb_interface, candidate.matchKind.label, candidate.interfaceClass,
+                candidate.interfaceSubclass, candidate.interfaceProtocol, candidate.interfaceIndex
+            ))
         }
         viewModel.connectDevice(usbManager, candidate, automatic = automatic)
     }
@@ -956,7 +964,7 @@ class MainActivity : AppCompatActivity() {
             usbPermissionTimeouts.remove(device.deviceId)
             pendingUsbCandidates.remove(device.deviceId)
             if (!usbManager.hasPermission(device)) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: no response to the USB permission request within 30 seconds. Reconnect the OTG cable and tap Search again.")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_wait_permission))
             }
         }
         usbPermissionTimeouts[device.deviceId] = timeout
@@ -993,10 +1001,7 @@ class MainActivity : AppCompatActivity() {
 
         val candidates = UsbDeviceInspector.findAutoConnectCandidates(usbManager.deviceList.values)
         val candidate = candidates.singleOrNull() ?: return
-        viewModel.log(
-            "USB startup-scan: found ${candidate.mode.label} device " +
-                "(interface=${candidate.interfaceIndex})"
-        )
+        viewModel.log(getString(R.string.notice_usb_startup, candidate.mode.label, candidate.interfaceIndex))
         requestUsbAccess(candidate, automatic = true)
     }
 
@@ -1038,7 +1043,7 @@ class MainActivity : AppCompatActivity() {
         val devices = try {
             usbManager.deviceList.values.toList()
         } catch (error: SecurityException) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "USB enumeration denied by Android: ${error.message}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_scan_denied, error.message ?: error.javaClass.simpleName))
             return
         }
         val candidates = UsbDeviceInspector.findAllCandidates(
@@ -1048,12 +1053,12 @@ class MainActivity : AppCompatActivity() {
         viewModel.log(UsbScanDiagnostics.explain(usbScanEvidence(devices, candidates)))
         when {
             candidates.isEmpty() -> {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: no compatible ADB/Fastboot USB devices found")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_no_compatible))
                 logUsbInventoryForTroubleshooting(devices)
             }
             candidates.size == 1 -> {
                 val candidate = candidates.first()
-                viewModel.log("Found device: ${candidate.displayTitle()} | ${candidate.displaySubtitle()}")
+                viewModel.log(getString(R.string.notice_usb_found, candidate.displayTitle(), candidate.displaySubtitle()))
                 connectManualCandidate(candidate)
             }
             else -> showUsbDeviceChooser(candidates)
@@ -1064,15 +1069,13 @@ class MainActivity : AppCompatActivity() {
         val items = candidates.mapIndexed { index, candidate ->
             candidate.displayTitle(index + 1) + "\n" + candidate.displaySubtitle()
         }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.dialog_usb_choose_title))
+        ConnectionUi(this).dialog()
             .setItems(items) { _, which ->
                 val selected = candidates[which]
-                viewModel.log("Selected: ${selected.displayTitle()} | ${selected.displaySubtitle()}")
+                viewModel.log(getString(R.string.notice_usb_selected, selected.displayTitle(), selected.displaySubtitle()))
                 connectManualCandidate(selected)
             }
-            .setNegativeButton(getString(R.string.cancel_upper), null)
-            .show()
+            .showPanel(getString(R.string.dialog_usb_choose_title), R.drawable.ic_connection_usb)
     }
 
     private fun connectManualCandidate(candidate: UsbDeviceInspector.Candidate) {
@@ -1082,8 +1085,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.usb_generic_fastboot_title))
+        ConnectionUi(this).dialog()
             .setMessage(
                 getString(
                     R.string.usb_generic_fastboot_message,
@@ -1091,20 +1093,23 @@ class MainActivity : AppCompatActivity() {
                 )
             )
             .setPositiveButton(getString(R.string.continue_upper)) { _, _ ->
-                viewModel.log("⚠️ Generic Fastboot candidate was selected manually by the user")
+                viewModel.log(getString(R.string.notice_usb_generic_fastboot))
                 requestUsbAccess(candidate, automatic = false)
             }
             .setNegativeButton(getString(R.string.cancel_upper), null)
-            .show()
+            .showPanel(getString(R.string.usb_generic_fastboot_title), R.drawable.ic_connection_usb)
     }
 
     private fun logUsbInventoryForTroubleshooting(devices: Collection<UsbDevice>) {
         if (devices.isEmpty()) {
-            viewModel.log("USB inventory: Android does not see any USB devices. Check OTG and the data cable.")
+            viewModel.log(getString(R.string.notice_usb_none_visible))
             return
         }
         devices.forEach { device ->
-            viewModel.log("USB found, but not ADB/Fastboot: ${device.productName ?: device.deviceName} VID=${device.vendorId} PID=${device.productId} interfaces=${device.interfaceCount}")
+            viewModel.log(getString(
+                R.string.notice_usb_non_adb, device.productName ?: device.deviceName,
+                device.vendorId, device.productId, device.interfaceCount
+            ))
             viewModel.logFileOnly(UsbDeviceInspector.summarizeDevice(device))
         }
     }
@@ -1116,6 +1121,14 @@ class MainActivity : AppCompatActivity() {
     private fun handleTerminalCommandInput() {
         val raw = etCommand.text.toString().trim()
         if (raw.isEmpty()) return
+        if ('\n' in raw || '\r' in raw) {
+            terminalControls.review(raw)
+            return
+        }
+        if (raw.equals("adb", true) || raw.equals("fastboot", true)) {
+            viewModel.appendLocalTerminalOutput(getString(R.string.terminal_bare, raw))
+            return
+        }
         followConsoleAfterCommand = true
         consoleFollowTail = true
         // Terminal commands never inherit a pending GUI Operation Center
@@ -1196,7 +1209,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (shellLine.isBlank()) {
-            viewModel.log("ℹ️ Interactive adb shell is already open. Enter a command or adb shell-stop to exit.")
+            viewModel.log(getString(R.string.notice_shell_already_open))
             return
         }
 
@@ -1251,8 +1264,7 @@ class MainActivity : AppCompatActivity() {
         displayedLocalOverwrite = request
         if (request == null || isFinishing || isDestroyed) return
 
-        localOverwriteDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.local_terminal_replace_title)
+        localOverwriteDialog = ConnectionUi(this).dialog()
             .setMessage(getString(R.string.local_terminal_replace_message, viewModel.localShell.prompt(request.file)))
             .setPositiveButton(R.string.local_terminal_replace) { _, _ ->
                 viewModel.answerLocalOverwrite(request, replace = true)
@@ -1261,7 +1273,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.answerLocalOverwrite(request, replace = false)
             }
             .setOnCancelListener { viewModel.answerLocalOverwrite(request, replace = false) }
-            .show()
+            .showPanel(getString(R.string.local_terminal_replace_title), R.drawable.ic_device_file)
     }
 
     private fun renderLocalDelete(request: DeviceViewModel.LocalDeleteRequest?) {
@@ -1271,8 +1283,7 @@ class MainActivity : AppCompatActivity() {
         displayedLocalDelete = request
         if (request == null || isFinishing || isDestroyed) return
 
-        localDeleteDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.terminal_delete_title)
+        localDeleteDialog = ConnectionUi(this).dialog()
             .setMessage(getString(R.string.terminal_delete_message, viewModel.localShell.prompt(request.file)))
             .setPositiveButton(R.string.delete_upper) { _, _ ->
                 viewModel.answerLocalDelete(request, delete = true)
@@ -1281,7 +1292,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.answerLocalDelete(request, delete = false)
             }
             .setOnCancelListener { viewModel.answerLocalDelete(request, delete = false) }
-            .show()
+            .showPanel(getString(R.string.terminal_delete_title), R.drawable.ic_panel_trash)
     }
 
     private fun renderLocalScriptConfirmation(request: DeviceViewModel.LocalScriptConfirmationRequest?) {
@@ -1291,8 +1302,7 @@ class MainActivity : AppCompatActivity() {
         displayedLocalScriptConfirmation = request
         if (request == null || isFinishing || isDestroyed) return
 
-        localScriptConfirmationDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.terminal_script_confirm_title)
+        localScriptConfirmationDialog = ConnectionUi(this).dialog()
             .setMessage(request.message)
             .setPositiveButton(R.string.terminal_script_confirm_continue) { _, _ ->
                 viewModel.answerLocalScriptConfirmation(request, approved = true)
@@ -1301,14 +1311,16 @@ class MainActivity : AppCompatActivity() {
                 viewModel.answerLocalScriptConfirmation(request, approved = false)
             }
             .setOnCancelListener { viewModel.answerLocalScriptConfirmation(request, approved = false) }
-            .show()
+            .showPanel(getString(R.string.terminal_script_confirm_title), R.drawable.ic_panel_terminal)
     }
 
     private fun updateTerminalInputHint() {
-        val hint = getString(
-            if (viewModel.isInteractiveAdbShellActive()) R.string.local_terminal_interactive_adb_hint
-            else R.string.layout_command_hint
-        )
+        if (::terminalControls.isInitialized) terminalControls.render()
+        val hint = getString(when {
+            viewModel.isInteractiveAdbShellActive() -> R.string.local_terminal_interactive_adb_hint
+            viewModel.interactiveIdentity() != null -> R.string.terminal_local_live
+            else -> R.string.layout_command_hint
+        })
         if (etCommand.hint != hint) etCommand.hint = hint
     }
 
@@ -1334,7 +1346,7 @@ class MainActivity : AppCompatActivity() {
                 if (viewModel.adbProtocol?.isConnected != true) {
                     viewModel.log(
                         DiagnosticLogPolicy.Level.ERROR,
-                        "ERROR: ADB device is not connected. Command was not sent."
+                        getString(R.string.notice_adb_offline)
                     )
                 } else {
                     viewModel.runAdbService(action.service)
@@ -1344,7 +1356,7 @@ class MainActivity : AppCompatActivity() {
                 if (viewModel.adbProtocol?.isConnected != true) {
                     viewModel.log(
                         DiagnosticLogPolicy.Level.ERROR,
-                        "ERROR: ADB device is not connected. Command was not sent."
+                        getString(R.string.notice_adb_offline)
                     )
                 } else {
                     viewModel.runAdbShell(action.command, action.redirect)
@@ -1365,7 +1377,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun invalidTerminalFormat(format: String): TerminalAction? {
-        viewModel.log("❌ Format: $format")
+        viewModel.log(getString(R.string.notice_format, format))
         return null
     }
 
@@ -1387,13 +1399,13 @@ class MainActivity : AppCompatActivity() {
     private fun normalizeFastbootSlot(raw: String): String? {
         val slot = raw.trim().removePrefix("_").lowercase(Locale.US)
         if (slot.isBlank()) {
-            viewModel.log("❌ Empty --slot value")
+            viewModel.log(getString(R.string.notice_slot_empty))
             return null
         }
         if (slot == "all" || slot == "other" || (slot.length == 1 && slot[0] in 'a'..'z')) {
             return slot
         }
-        viewModel.log("❌ Invalid slot: $raw. Use a, b, all or other.")
+        viewModel.log(getString(R.string.notice_slot_invalid, raw))
         return null
     }
 
@@ -1414,7 +1426,7 @@ class MainActivity : AppCompatActivity() {
         fun nextOptionValue(option: String): String? {
             val value = tokens.getOrNull(i + 1)
             if (value == null) {
-                viewModel.log("❌ $option requires a value")
+                viewModel.log(getString(R.string.notice_option_value, option))
                 return null
             }
             i += 1
@@ -1438,8 +1450,12 @@ class MainActivity : AppCompatActivity() {
                 token == "-w" || lower == "--wipe" && !commandTokens.firstOrNull().equals("update-super", ignoreCase = true) -> wipe = true
                 lower == "--fs-options" || lower.startsWith("--fs-options=") -> {
                     val value = if ('=' in token) token.substringAfter('=') else nextOptionValue(token) ?: return null
-                    filesystemOptions = try { filesystemOptions + FastbootHostSyntax.filesystemOptions(value) }
-                        catch (error: IllegalArgumentException) { viewModel.log("❌ ${error.message}"); return null }
+                    filesystemOptions = try {
+                        filesystemOptions + FastbootHostSyntax.filesystemOptions(value)
+                    } catch (_: IllegalArgumentException) {
+                        viewModel.log(getString(R.string.notice_fs_options, value))
+                        return null
+                    }
                 }
                 lower == "--slot" -> {
                     val value = nextOptionValue("--slot") ?: return null
@@ -1462,14 +1478,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 lower == "--disable-verity" || lower == "--disable-verification" -> {
                     viewModel.log(
-                        "⚠️ $token — host-side vbmeta patching from desktop fastboot. " +
-                            "NekoFlash does not patch vbmeta on the fly; flash an already prepared image."
+                        getString(R.string.notice_desktop_option, token)
                     )
                     return null
                 }
                 lower == "--force" -> force = true
                 lower == "--skip-reboot" || lower == "--skip-secondary" || lower == "--verbose" || lower == "-v" -> {
-                    viewModel.log("ℹ️ Option $token is not used by the terminal handler for a single USB command.")
+                    viewModel.log(getString(R.string.notice_option_ignored, token))
                 }
                 token == "-S" || lower == "--sparse-limit" ||
                     token.startsWith("-S") && token.length > 2 || lower.startsWith("--sparse-limit=") -> {
@@ -1478,15 +1493,20 @@ class MainActivity : AppCompatActivity() {
                         token.length > 2 && token.startsWith("-S") -> token.substring(2)
                         else -> nextOptionValue(token) ?: return null
                     }
-                    sparseLimit = try { FastbootFlashImage.parseLimit(value) }
-                    catch (error: IllegalArgumentException) { viewModel.log("❌ ${error.message}"); return null }
+                    sparseLimit = try {
+                        FastbootFlashImage.parseLimit(value)
+                    } catch (_: IllegalArgumentException) {
+                        viewModel.log(getString(R.string.notice_sparse_limit, value))
+                        return null
+                    }
                 }
                 token == "-s" || token.startsWith("-s") && token.length > 2 -> {
                     val value = if (token == "-s") nextOptionValue("-s") ?: return null else token.substring(2)
                     serial = try {
                         FastbootSerialSelection.select(serial, value)
-                    } catch (error: IllegalArgumentException) {
-                        viewModel.log("❌ ${error.message}")
+                    } catch (_: IllegalArgumentException) {
+                        viewModel.log(getString(if (value.isBlank()) R.string.notice_option_value
+                            else R.string.notice_serial_conflict, "-s"))
                         return null
                     }
                 }
@@ -1524,6 +1544,10 @@ class MainActivity : AppCompatActivity() {
         if (rawTokens.isEmpty()) return null
 
         val parsedOptions = parseFastbootTerminalOptions(rawTokens) ?: return null
+        if (parsedOptions.tokens.isEmpty() && !parsedOptions.wipe && parsedOptions.setActive == null) {
+            viewModel.log(getString(R.string.notice_fastboot_incomplete))
+            return null
+        }
         val action = try {
             if (parsedOptions.tokens.isEmpty() && (parsedOptions.wipe || parsedOptions.setActive != null)) TerminalAction.FastbootPlan(emptyList())
             else parseFastbootAction(parsedOptions) ?: return null
@@ -1533,7 +1557,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (action is TerminalAction.LocalStatus || action is TerminalAction.OpenReportsFolder) {
             if (parsedOptions.wipe || parsedOptions.force || parsedOptions.setActiveRequested || parsedOptions.sparseLimit != null) {
-                viewModel.log("❌ Local status/reports cannot be combined with -w, --force, --set-active or -S")
+                viewModel.log(getString(R.string.notice_local_flags))
                 return null
             }
             return FastbootTerminalRequest(action, parsedOptions.serial)
@@ -1543,7 +1567,7 @@ class MainActivity : AppCompatActivity() {
             is TerminalAction.RawFastboot -> {
                 val op = action.command.substringBefore(' ').substringBefore(':')
                 if (!op.matches(Regex("^-{0,2}[A-Za-z0-9][A-Za-z0-9._-]*$"))) {
-                    viewModel.log("❌ Invalid Fastboot command: $op"); return null
+                    viewModel.log(getString(R.string.notice_fastboot_invalid, op)); return null
                 }
                 listOf(FastbootExecutionStep.Raw(action.command))
             }
@@ -1569,7 +1593,7 @@ class MainActivity : AppCompatActivity() {
                 it is FastbootExecutionStep.Flash || it is FastbootExecutionStep.Format ||
                     it is FastbootExecutionStep.Wipe || it is FastbootExecutionStep.WipeSuper
             }) {
-            viewModel.log("❌ -S applies to flash/format/wipe images, not boot/download/raw commands")
+            viewModel.log(getString(R.string.notice_sparse_option))
             return null
         }
         return FastbootTerminalRequest(TerminalAction.FastbootPlan(plan, parsedOptions.sparseLimit ?: 0), parsedOptions.serial)
@@ -1695,7 +1719,7 @@ class MainActivity : AppCompatActivity() {
             "fetch" -> {
                 if (tokens.size < 2) return invalidTerminalFormat("fastboot [--slot=<a|b|other>] fetch <partition> [out.img]")
                 if (parsedOptions.slot == "all") {
-                    viewModel.log("⚠️ fastboot fetch --slot=all is not used: one output file must not mix both slots. Specify --slot=a or --slot=b.")
+                    viewModel.log(getString(R.string.notice_fetch_single))
                     return null
                 }
                 val partition = tokens[1]
@@ -1729,8 +1753,7 @@ class MainActivity : AppCompatActivity() {
 
             "flash:raw", "stage", "get_staged", "help" -> {
                 viewModel.log(
-                    "⚠️ fastboot $op is a desktop host workflow and is not emulated by NekoFlash terminal. " +
-                        "Use supported flash/boot/fetch commands or explicit raw only for a real wire command."
+                    getString(R.string.notice_desktop_action, op)
                 )
                 null
             }
@@ -1743,7 +1766,7 @@ class MainActivity : AppCompatActivity() {
             "oem" -> TerminalAction.RawFastboot(clean)
 
             "update", "flashall" -> {
-                viewModel.log("⚠️ fastboot $op requires desktop-fastboot batch logic and is not emulated here. Use separate flash commands or ADB Sideload.")
+                viewModel.log(getString(R.string.notice_desktop_batch, op))
                 null
             }
 
@@ -1754,10 +1777,18 @@ class MainActivity : AppCompatActivity() {
     private fun parseAdbCommand(cmd: String): TerminalAction? {
         val clean = cmd.trim()
         if (clean.isBlank()) return null
+        if (!TerminalInput.balanced(clean)) {
+            viewModel.log(getString(R.string.notice_quoting))
+            return null
+        }
         val tokens = tokenizeCommandLine(clean)
         if (tokens.isEmpty()) return null
         val op = tokens[0].lowercase(Locale.US)
 
+        if (op.startsWith("-")) {
+            viewModel.log(getString(R.string.notice_adb_option, op))
+            return null
+        }
         if (warnIfBatchOrShellSyntax(op, clean, isAdbTab = true)) return null
 
         return when (op) {
@@ -1843,7 +1874,7 @@ class MainActivity : AppCompatActivity() {
                     val packageFile = resolveTerminalFile(packageToken) ?: return null
                     val lowerName = packageFile.name.lowercase(Locale.US)
                     if (!(lowerName.endsWith(".apk") || lowerName.endsWith(".apks") || lowerName.endsWith(".xapk"))) {
-                        viewModel.log("⚠️ File does not look like APK/APKS/XAPK: ${packageFile.name}")
+                        viewModel.log(getString(R.string.notice_package_type, packageFile.name))
                     }
                     val options = tokens.drop(1).dropLast(1)
                     TerminalAction.AdbInstall(packageFile, options)
@@ -1853,12 +1884,12 @@ class MainActivity : AppCompatActivity() {
             "install-multiple" -> parseAdbInstallMultiple(tokens)
 
             "sync" -> {
-                viewModel.log("ℹ️ adb sync is not implemented. Use adb push or adb pull to transfer files and folders.")
+                viewModel.log(getString(R.string.notice_sync_hint))
                 null
             }
 
             "sideload" -> {
-                viewModel.log("ℹ️ For sideload, use the ADB Sideload button: it sends the ZIP via sideload-host with progress.")
+                viewModel.log(getString(R.string.notice_sideload_hint))
                 null
             }
 
@@ -1901,14 +1932,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (files.size < 2) {
-            viewModel.log("❌ install-multiple requires at least 2 APKs: base.apk and one or more split/config APKs")
-            viewModel.log("💡 Example: adb install-multiple -r base.apk split_config.arm64_v8a.apk split_config.xxhdpi.apk")
+            viewModel.log(getString(R.string.notice_splits_missing))
+            viewModel.log(getString(R.string.notice_splits_example))
             return null
         }
 
         val hasBaseLikeFile = files.any { it.name.equals("base.apk", ignoreCase = true) || it.name.startsWith("base-", ignoreCase = true) }
         if (!hasBaseLikeFile) {
-            viewModel.log("⚠️ base.apk was not found among the files. If the base APK is missing, split APK installation usually fails.")
+            viewModel.log(getString(R.string.notice_base_missing))
         }
 
         return TerminalAction.AdbInstallMultiple(files, options)
@@ -1916,23 +1947,6 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun String.toColorInt(): Int = when (uppercase(Locale.ROOT)) {
-        "#F3F6FA", "#D7DEE8" -> getColor(R.color.text_primary)
-        "#E9782B" -> getColor(R.color.accent)
-        "#AEB8C5", "#AAB6C5" -> getColor(R.color.text_secondary)
-        "#F2B766" -> getColor(R.color.log_warning)
-        "#121A24" -> getColor(R.color.bg_card)
-        "#69C779" -> getColor(R.color.log_success)
-        "#324052" -> getColor(R.color.stroke)
-        "#080D13" -> getColor(R.color.on_accent)
-        "#E06C75" -> getColor(R.color.log_error)
-        "#182330" -> getColor(R.color.bg_elevated)
-        "#758397" -> getColor(R.color.log_system)
-        "#E98B49" -> getColor(R.color.accent_soft)
-        "#6FB7D8" -> getColor(R.color.log_transport)
-        else -> android.graphics.Color.parseColor(this)
-    }
 
     /**
      * Распознаёт строки, скопированные целиком из .bat/.sh flash-скрипта, а не
@@ -1959,7 +1973,7 @@ class MainActivity : AppCompatActivity() {
     private fun parseFastbootSizeArgument(raw: String): Long? {
         val token = raw.trim().lowercase(Locale.US)
         if (token.isBlank()) {
-            viewModel.log("❌ Size is not specified")
+            viewModel.log(getString(R.string.notice_size_empty))
             return null
         }
         val multiplier = when {
@@ -1972,17 +1986,17 @@ class MainActivity : AppCompatActivity() {
         val value = try {
             if (numberPart.startsWith("0x")) numberPart.removePrefix("0x").toLong(16) else numberPart.toLong()
         } catch (_: NumberFormatException) {
-            viewModel.log("❌ Invalid size: $raw. Use bytes, 512M, 2G or 0x...")
+            viewModel.log(getString(R.string.notice_size_invalid, raw))
             return null
         }
         val bytes = try {
             Math.multiplyExact(value, multiplier)
         } catch (_: ArithmeticException) {
-            viewModel.log("❌ Size is too large: $raw")
+            viewModel.log(getString(R.string.notice_size_overflow, raw))
             return null
         }
         if (bytes <= 0L) {
-            viewModel.log("❌ Size must be greater than zero")
+            viewModel.log(getString(R.string.notice_size_zero))
             return null
         }
         return bytes
@@ -1991,7 +2005,7 @@ class MainActivity : AppCompatActivity() {
     private fun resolveTerminalLocalPath(pathText: String, requireReadable: Boolean = true): File? {
         val rawPath = pathText.trim().trim('"', '\'')
         if (rawPath.isBlank()) {
-            viewModel.log("❌ Local path is not specified")
+            viewModel.log(getString(R.string.notice_path_empty))
             return null
         }
 
@@ -2007,8 +2021,8 @@ class MainActivity : AppCompatActivity() {
         return if (!requireReadable || (file.exists() && file.canRead())) {
             file
         } else {
-            viewModel.log("❌ Local path was not found or is unavailable: ${file.absolutePath}")
-            viewModel.log("💡 For a relative path, put the file/folder in /sdcard/Download/$folderName or import a file with the Import button.")
+            viewModel.log(getString(R.string.notice_path_missing, file.absolutePath))
+            viewModel.log(getString(R.string.notice_relative_path, folderName))
             null
         }
     }
@@ -2018,7 +2032,7 @@ class MainActivity : AppCompatActivity() {
         return if (file.isFile) {
             file
         } else {
-            viewModel.log("❌ Expected a file, but a directory was specified: ${file.absolutePath}")
+            viewModel.log(getString(R.string.notice_file_expected, file.absolutePath))
             null
         }
     }
@@ -2040,7 +2054,7 @@ class MainActivity : AppCompatActivity() {
 
         val parent = candidate.parentFile
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            viewModel.log("❌ Could not create folder for the file: ${parent.absolutePath}")
+            viewModel.log(getString(R.string.notice_folder_failed, parent.absolutePath))
             return null
         }
         return candidate
@@ -2082,7 +2096,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addToHistory(command: String) {
-        if (commandHistory.lastOrNull() != command) {
+        if (command.length <= 2048 && commandHistory.lastOrNull() != command) {
             commandHistory.add(command)
             if (commandHistory.size > 50) commandHistory.removeAt(0)
         }
@@ -2128,6 +2142,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }.isSuccess
             val source = FirmwareSource.SafDocument(uri, display, size)
+            sideloadReselectRequired = false
             selectedSideloadSource = source
             // Persist only if the SAF permission actually survives app restarts.
             // Never restore a stale URI and accidentally choose a different ZIP.
@@ -2148,26 +2163,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun restoreSideloadSelection(savedInstanceState: Bundle?): FirmwareSource.SafDocument? {
         val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
-        val savedUri = savedInstanceState?.getString(STATE_SIDELOAD_URI)
-            ?: prefs.getString(SIDELOAD_SELECTED_URI, null) ?: return null
-        val uri = runCatching { savedUri.toUri() }.getOrNull() ?: return null
-        val hasPersistentGrant = contentResolver.persistedUriPermissions.any {
-            it.uri == uri && it.isReadPermission
+        val activityUri = savedInstanceState?.getString(STATE_SIDELOAD_URI)
+        val persistedUri = prefs.getString(SIDELOAD_SELECTED_URI, null)
+        val savedUri = activityUri ?: persistedUri ?: return null
+        val uri = savedUri.toUri()
+        // A restored Bundle can outlive a temporary SAF grant. Retain the ZIP
+        // only if Android still grants access. Never open the package on the UI thread.
+        val hasPersistentGrant = try {
+            contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+        } catch (_: SecurityException) {
+            null
         }
-        val sameActivityRecreation = savedInstanceState?.containsKey(STATE_SIDELOAD_URI) == true
-        if (!hasPersistentGrant && !sameActivityRecreation) {
-            prefs.edit { clear() }
+        val hasTemporaryGrant = activityUri != null && hasPersistentGrant != true &&
+            checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        if (hasPersistentGrant != true && !hasTemporaryGrant) {
+            if (hasPersistentGrant == false && savedUri == persistedUri) prefs.edit { clear() }
+            sideloadReselectRequired = true
             return null
         }
-        val display = (savedInstanceState?.getString(STATE_SIDELOAD_NAME)
-            ?: prefs.getString(SIDELOAD_SELECTED_NAME, null))
-            ?.takeIf { it.isNotBlank() } ?: return null
-        val size = when {
-            savedInstanceState?.containsKey(STATE_SIDELOAD_SIZE) == true ->
-                savedInstanceState.getLong(STATE_SIDELOAD_SIZE)
-            prefs.contains(SIDELOAD_SELECTED_SIZE) -> prefs.getLong(SIDELOAD_SELECTED_SIZE, 0L)
-            else -> null
-        }
+        // Never mix the name or byte count of a different document into a restored selection.
+        val display = (if (activityUri != null) savedInstanceState?.getString(STATE_SIDELOAD_NAME)
+            else prefs.getString(SIDELOAD_SELECTED_NAME, null))?.takeIf { it.isNotBlank() } ?: return null
+        val size = (if (activityUri != null) savedInstanceState?.getLong(STATE_SIDELOAD_SIZE)
+            else prefs.getLong(SIDELOAD_SELECTED_SIZE, 0L))?.takeIf { it > 0L }
+        sideloadReselectRequired = false
         return FirmwareSource.SafDocument(uri, display, size)
     }
 
@@ -2184,7 +2204,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateSideloadSelectionUi() {
         val source = selectedSideloadSource
         val detail = if (source == null) {
-            getString(R.string.layout_sideload_no_file)
+            getString(if (sideloadReselectRequired) R.string.sideload_reselect else R.string.layout_sideload_no_file)
         } else {
             val formattedSize = source.sizeHint?.takeIf { it > 0L }?.let(::formatFileSize)
             if (formattedSize == null) {
@@ -2194,7 +2214,10 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.layout_sideload_selected_details, source.displayName, formattedSize)
             }
         }
-        findViewById<TextView>(R.id.tvSideloadSelectedZip).text = detail
+        findViewById<TextView>(R.id.tvSideloadSelectedZip).apply {
+            text = detail
+            setTextColor(getColor(if (sideloadReselectRequired) R.color.log_warning else R.color.text_secondary))
+        }
         findViewById<Button>(R.id.btnClearSideloadSelection).apply {
             visibility = if (source == null) View.GONE else View.VISIBLE
             isEnabled = source != null && viewModel.operationActive.value != true
@@ -2203,6 +2226,15 @@ class MainActivity : AppCompatActivity() {
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB &&
             viewModel.adbPeerMode.value == AdbProtocol.PeerMode.SIDELOAD
         findViewById<Button>(R.id.btnStartAdbSideload).isEnabled = canStart
+        findViewById<TextView>(R.id.tvSideloadReadiness).apply {
+            isVisible = source != null
+            setTextColor(getColor(if (canStart) R.color.log_success else R.color.text_secondary))
+            if (source != null) setText(when {
+                canStart -> R.string.sideload_ready
+                viewModel.operationActive.value == true -> R.string.operation_wait_until_finished
+                else -> R.string.sideload_waiting_for_recovery
+            })
+        }
     }
 
     private fun startSelectedSideloadWithConfirmation() {
@@ -2217,8 +2249,7 @@ class MainActivity : AppCompatActivity() {
         }
         val size = source.sizeHint?.takeIf { it > 0L }?.let(::formatFileSize)
             ?: getString(R.string.layout_sideload_size_unknown)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.layout_sideload_confirm_title)
+        ConnectionUi(this).dialog()
             .setMessage(getString(R.string.layout_sideload_confirm_message, source.displayName, size))
             .setNegativeButton(R.string.cancel_upper, null)
             .setPositiveButton(R.string.layout_sideload_start) { _, _ ->
@@ -2233,7 +2264,7 @@ class MainActivity : AppCompatActivity() {
                 autoShowGuiOperation = true
                 viewModel.runSideload(source)
             }
-            .show()
+            .showPanel(getString(R.string.layout_sideload_confirm_title), R.drawable.ic_nav_sideload)
     }
 
     private fun startDirectSideloadFilePicker() {
@@ -2344,18 +2375,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun chooseImageSource(document: () -> Unit, workspace: () -> Unit, multipleDocuments: (() -> Unit)? = null) {
-        val choices = buildList {
-            add(R.string.rev13_image_source_android to document)
-            add(R.string.rev13_image_source_workspace to workspace)
-            if (multipleDocuments != null) add(R.string.mass_flash_pick_multiple to multipleDocuments)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.rev13_image_source_title)
-            .setItems(choices.map { getString(it.first) }.toTypedArray()) { _, which ->
-                choices[which].second()
+        AppPanel(this, R.string.rev13_image_source_title, R.drawable.ic_device_folder).apply {
+            row(getString(R.string.rev13_image_source_android), R.drawable.ic_device_file,
+                getString(R.string.panel_source_one), click = document)
+            row(getString(R.string.rev13_image_source_workspace), R.drawable.ic_device_folder,
+                getString(R.string.panel_source_workspace), click = workspace)
+            if (multipleDocuments != null) {
+                row(getString(R.string.mass_flash_pick_multiple), R.drawable.ic_panel_layers,
+                    getString(R.string.panel_source_many), click = multipleDocuments)
             }
-            .setNegativeButton(R.string.cancel_upper, null)
-            .show()
+        }.show()
     }
 
     private fun chooseQuickImageSource() = chooseImageSource(::startQuickImageDocumentPicker, workspace = {
@@ -2365,12 +2394,12 @@ class MainActivity : AppCompatActivity() {
     private fun registerImportLauncher() {
         importFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != Activity.RESULT_OK) {
-                viewModel.log("File import cancelled")
+                viewModel.log(getString(R.string.notice_import_cancelled))
                 return@registerForActivityResult
             }
             val uri = result.data?.data
             if (uri == null) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: system file picker did not return a URI")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_no_uri))
                 return@registerForActivityResult
             }
             runCatching {
@@ -2395,10 +2424,10 @@ class MainActivity : AppCompatActivity() {
                 val reason = activityResult.data?.getStringExtra(MiLoginActivity.EXTRA_LOGIN_ERROR)?.trim().orEmpty()
                 if (reason.isBlank()) {
                     miAuthExchangeState = MiAuthExchangeState.IDLE
-                    viewModel.log("Mi Account sign-in cancelled by user")
+                    viewModel.log(getString(R.string.notice_mi_cancelled))
                 } else {
                     miAuthExchangeState = MiAuthExchangeState.ERROR
-                    viewModel.log("❌ Mi Account sign-in did not complete: $reason")
+                    viewModel.log(getString(R.string.notice_mi_failed, reason))
                 }
                 buildUnlockPage()
                 return@registerForActivityResult
@@ -2408,11 +2437,11 @@ class MainActivity : AppCompatActivity() {
             val userId = activityResult.data?.getStringExtra(MiLoginActivity.EXTRA_USER_ID)
             if (passToken.isNullOrEmpty() || deviceId.isNullOrEmpty() || userId.isNullOrEmpty()) {
                 miAuthExchangeState = MiAuthExchangeState.ERROR
-                viewModel.log("❌ Mi Account sign-in: authorization data was not received")
+                viewModel.log(getString(R.string.notice_mi_missing))
                 buildUnlockPage()
                 return@registerForActivityResult
             }
-            viewModel.log("🔑 Signed in. Getting unlockApi session...")
+            viewModel.log(getString(R.string.notice_mi_auth))
             miAuthExchangeJob?.cancel()
             miAuthExchangeState = MiAuthExchangeState.LOADING
             // Network unlockApi exchange is asynchronous; show its state immediately.
@@ -2431,8 +2460,8 @@ class MainActivity : AppCompatActivity() {
                 }.onFailure { error ->
                     if (isFinishing || isDestroyed) return@onFailure
                     miAuthExchangeState = MiAuthExchangeState.ERROR
-                    viewModel.log("❌ Token retrieval error: ${error.message ?: error.javaClass.simpleName}")
-                    viewModel.log("💡 If you use a VPN, disable it and try again.")
+                    viewModel.log(getString(R.string.notice_mi_token, error.message ?: error.javaClass.simpleName))
+                    viewModel.log(getString(R.string.notice_mi_vpn))
                     buildUnlockPage()
                 }
             }
@@ -2440,7 +2469,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMiLogin() {
-        viewModel.log("🔑 Opened the official Xiaomi sign-in page for unlockApi")
+        viewModel.log(getString(R.string.notice_mi_start))
         miLoginLauncher.launch(Intent(this, MiLoginActivity::class.java))
     }
 
@@ -2468,8 +2497,9 @@ class MainActivity : AppCompatActivity() {
     private var adbWifiDialog: androidx.appcompat.app.AlertDialog? = null
     private var adbWifiDraft = AdbWifiDialog.Draft()
 
-    private fun openAdbWifiDialog() {
+    private fun openAdbWifiDialog(restoring: Boolean = false) {
         if (adbWifiDialog?.isShowing == true) return
+        if (!restoring) adbWifiDraft = adbWifiDraft.copy(manual = false, manualPair = false)
         adbWifiDialog = AdbWifiDialog(this, viewModel, lifecycleScope, adbWifiDraft,
             openFiles = { openAdbDeviceFiles() },
             updateDraft = { adbWifiDraft = it }
@@ -2479,7 +2509,8 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SdCardPath") // The path belongs to the connected ADB device.
     private fun openAdbDeviceFiles(
         protocol: AdbProtocol? = viewModel.adbProtocol,
-        directory: String? = null
+        directory: String? = null,
+        position: Bundle? = null
     ) {
         if (protocol?.isConnected != true || protocol.peerMode == AdbProtocol.PeerMode.SIDELOAD) {
             Toast.makeText(this, R.string.connection_file_mode, Toast.LENGTH_SHORT).show()
@@ -2496,7 +2527,7 @@ class MainActivity : AppCompatActivity() {
             pull = { pullAdbDeviceFile(protocol, it) },
             send = { chooseAdbPushDocuments(protocol, it) },
             onDirectoryChanged = { viewModel.lastAdbFilesLocation = DeviceViewModel.AdbPushLocation(protocol, it) }
-        ).also { it.show() }
+        ).also { it.show(position) }
     }
 
     private fun registerAdbPushDocumentLauncher() {
@@ -2577,10 +2608,9 @@ class MainActivity : AppCompatActivity() {
             importProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
             content.addView(importMessage)
             content.addView(importProgress, LinearLayout.LayoutParams(-1, dp(12)).apply { topMargin = dp(20) })
-            importDialog = MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.layout_sideload_import).setView(content).setCancelable(false)
+            importDialog = ConnectionUi(this).dialog().setView(ScrollView(this).apply { addView(content) }).setCancelable(false)
                 .setNegativeButton(R.string.cancel_upper, null).setPositiveButton(R.string.close_upper, null)
-                .create().also { dialog ->
+                .createPanel(getString(R.string.layout_sideload_import), R.drawable.ic_nf_import, canClose = false).also { dialog ->
                     dialog.show()
                     dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener { viewModel.workspaceImport.cancel() }
                     dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener { viewModel.workspaceImport.dismissResult() }
@@ -2630,10 +2660,8 @@ class MainActivity : AppCompatActivity() {
         }
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
 
-    private fun formatFileSize(bytes: Long): String {
-        val mb = bytes.toDouble() / 1024.0 / 1024.0
-        return "%.2f MB".format(Locale.US, mb)
-    }
+    private fun formatFileSize(bytes: Long): String =
+        android.text.format.Formatter.formatShortFileSize(this, bytes)
 
     private fun checkPermissions() {
         // Welcome/first launch must not force the system settings screen.
@@ -2655,14 +2683,14 @@ class MainActivity : AppCompatActivity() {
                 if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                     initWorkspace()
                 } else {
-                    viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: No storage read permission")
+                    viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_no_storage))
                 }
             }
             101 -> {
                 if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    viewModel.log("Notification permission granted")
+                    viewModel.log(getString(R.string.notice_notification_granted))
                 } else {
-                    viewModel.log("⚠️ Notifications are disabled. ForegroundService will still start, but Android may hide the notification.")
+                    viewModel.log(getString(R.string.notice_notifications_off))
                 }
             }
         }
@@ -2730,13 +2758,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         runOnUiThread {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(getString(R.string.dialog_file_choose_title))
-                .setItems(files.map { "📄 ${it.name}" }.toTypedArray()) { _, which ->
+            ConnectionUi(this).dialog()
+                .setItems(files.map { it.name }.toTypedArray()) { _, which ->
                     onFileSelected(files[which])
                 }
-                .setNegativeButton(getString(R.string.cancel_upper), null)
-                .show()
+                .showPanel(getString(R.string.dialog_file_choose_title), R.drawable.ic_device_folder)
         }
     }
 
@@ -2762,55 +2788,35 @@ class MainActivity : AppCompatActivity() {
             ProfessionalOperationReviewPolicy.Action.QUICK_FLASH -> getString(R.string.pro_review_flash)
             ProfessionalOperationReviewPolicy.Action.MASS_FLASH -> getString(R.string.pro_review_queue)
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.pro_review_title, label))
+        ConnectionUi(this).dialog()
             .setMessage(getString(R.string.pro_review_message, targets))
             .setNegativeButton(R.string.cancel_upper, null)
             .setPositiveButton(R.string.pro_review_execute) { _, _ -> onConfirmed() }
-            .show()
+            .showPanel(getString(R.string.pro_review_title, label), R.drawable.ic_panel_warning)
     }
 
     private fun showRebootMenu() {
         if (viewModel.fastbootProtocol?.isConnected != true) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: No Fastboot connection for reboot")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_no_reboot))
             return
         }
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         val items = listOf(
-            "🔄  " + getString(R.string.layout_reboot_system) to "reboot",
-            "⚙\uFE0F  " + getString(R.string.layout_reboot_bootloader) to "reboot-bootloader",
-            "🛠\uFE0F  " + getString(R.string.layout_reboot_recovery) to "reboot-recovery",
-            "⚡  " + getString(R.string.layout_reboot_fastbootd) to "reboot-fastboot"
+            R.string.layout_reboot_system to "reboot",
+            R.string.layout_reboot_bootloader to "reboot-bootloader",
+            R.string.layout_reboot_recovery to "reboot-recovery",
+            R.string.layout_reboot_fastbootd to "reboot-fastboot"
         )
-        val container = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setBackgroundColor("#121A24".toColorInt())
-            setPadding(0, dp(8), 0, dp(16))
-        }
-        // Заголовок
-        container.addView(android.widget.TextView(this).apply {
-            text = getString(R.string.layout_reboot_menu)
-            setTextColor("#E9782B".toColorInt())
-            textSize = 14f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(dp(20), dp(12), dp(20), dp(12))
-        })
-        items.forEach { (label, cmd) ->
-            container.addView(android.widget.TextView(this).apply {
-                text = label
-                setTextColor("#F3F6FA".toColorInt())
-                textSize = 15f
-                typeface = android.graphics.Typeface.MONOSPACE
-                setPadding(dp(24), dp(16), dp(24), dp(16))
-                isClickable = true
-                setOnClickListener {
-                    viewModel.runFastbootCommand(cmd)
-                    dialog.dismiss()
+        AppPanel(this, R.string.layout_reboot_menu, R.drawable.ic_panel_reboot).apply {
+            items.forEach { (label, cmd) ->
+                val icon = when (label) {
+                    R.string.layout_reboot_system -> R.drawable.ic_nav_home
+                    R.string.layout_reboot_bootloader -> R.drawable.ic_nav_settings
+                    R.string.layout_reboot_recovery -> R.drawable.ic_panel_reboot
+                    else -> R.drawable.ic_nav_flash
                 }
-            })
-        }
-        dialog.setContentView(container)
-        dialog.show()
+                row(getString(label), icon) { viewModel.runFastbootCommand(cmd) }
+            }
+        }.show()
     }
 
     private fun activeDiagnosticLogsDirectory(): File =
@@ -2828,11 +2834,32 @@ class MainActivity : AppCompatActivity() {
         ) + File(filesDir, "diagnostics") // Preserve app-private crash evidence.
     ).distinctBy { it.absolutePath }
 
-    private fun requestDiagnosticArchive() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.logs_export_zip)
-            .setMessage(R.string.logs_export_raw_warning)
-            .setPositiveButton(R.string.logs_export_continue) { _, _ ->
+    @androidx.annotation.VisibleForTesting
+    internal fun requestDiagnosticArchive() {
+        AppPanel(this, R.string.logs_export_zip, R.drawable.ic_panel_archive).apply {
+            text(getString(R.string.panel_transfer))
+            info(getString(R.string.panel_export_warning), getString(R.string.logs_export_raw_warning), R.color.log_warning)
+            disclosure(R.string.logs_zip_preview, getString(R.string.logs_preview_loading)) { detail ->
+                lifecycleScope.launch {
+                    val snapshot = withContext(Dispatchers.IO) {
+                        runCatching { DiagnosticEvidenceArchive.preview(diagnosticEvidenceDirectories()) }.getOrNull()
+                    }
+                    if (!detail.isAttachedToWindow) return@launch
+                    detail.text = buildString {
+                        if (snapshot != null) {
+                            append(getString(R.string.logs_preview_summary, snapshot.count, HumanReadable.bytes(snapshot.bytes)))
+                            for (name in snapshot.names) append("\n").append(name)
+                            val more = snapshot.count - snapshot.names.size
+                            if (more > 0) append("\n").append(getString(R.string.logs_preview_more, more))
+                        }
+                        if (snapshot == null || snapshot.incomplete) {
+                            if (isNotEmpty()) append("\n")
+                            append(getString(R.string.logs_preview_incomplete))
+                        }
+                    }
+                }
+            }
+            primary(R.string.logs_export_continue, R.drawable.ic_device_folder) {
                 val filename = "NekoFlash-diagnostics-${System.currentTimeMillis()}.zip"
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -2841,8 +2868,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 diagnosticZipLauncher.launch(intent)
             }
-            .setNegativeButton(R.string.cancel_upper, null)
-            .show()
+        }.show()
     }
 
     private fun exportDiagnosticArchive(uri: Uri) {
@@ -2858,7 +2884,7 @@ class MainActivity : AppCompatActivity() {
                     DiagnosticEvidenceArchive.writeDetailed(output, directories)
                 }
                 if (exported.snapshotConsistent) {
-                    viewModel.log("Diagnostic ZIP snapshot exported: ${exported.fileCount} files, SHA-256 manifest included")
+                    viewModel.log(getString(R.string.notice_zip_exported, exported.fileCount))
                     Toast.makeText(
                         this@MainActivity,
                         getString(R.string.logs_export_done, exported.fileCount),
@@ -2866,7 +2892,7 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 } else {
                     val detail = exported.warnings.joinToString("; ")
-                    viewModel.log(DiagnosticLogPolicy.Level.WARNING, "⚠️ Diagnostic ZIP has unverified evidence: $detail")
+                    viewModel.log(DiagnosticLogPolicy.Level.WARNING, getString(R.string.notice_zip_warn, detail))
                     Toast.makeText(
                         this@MainActivity,
                         getString(R.string.logs_export_incomplete, exported.fileCount, exported.warnings.size),
@@ -2874,52 +2900,19 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 }
             } catch (error: Exception) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: diagnostic ZIP export failed: ${error.message}")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_zip_failed, error.message ?: error.javaClass.simpleName))
                 Toast.makeText(this@MainActivity, getString(R.string.logs_export_failed, error.message ?: error.javaClass.simpleName), Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    /**
-     * Единое меню отчётов и логов (BottomSheet). Собирает 5 разбросанных
-     * функций логов и отчётов в одну панель без скрытой дублирующей страницы.
-     */
     private fun showReportsMenu() {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val items = listOf(
-            getString(R.string.reports_copy_short_summary) to { copyDiagnosticSummary() },
-            getString(R.string.logs_export_zip) to { requestDiagnosticArchive() },
-            getString(R.string.reports_open_folder) to { openReportsFolder() },
-            getString(R.string.reports_log_actions) to { showLogsMenu() }
-        )
-        val container = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setBackgroundColor("#121A24".toColorInt())
-            setPadding(0, dp(8), 0, dp(16))
-        }
-        container.addView(android.widget.TextView(this).apply {
-            text = getString(R.string.reports_sheet_title)
-            setTextColor("#E9782B".toColorInt())
-            textSize = 14f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(dp(20), dp(12), dp(20), dp(12))
-        })
-        items.forEach { (label, action) ->
-            container.addView(android.widget.TextView(this).apply {
-                text = label
-                setTextColor("#F3F6FA".toColorInt())
-                textSize = 15f
-                typeface = android.graphics.Typeface.MONOSPACE
-                setPadding(dp(24), dp(16), dp(24), dp(16))
-                isClickable = true
-                setOnClickListener {
-                    action()
-                    dialog.dismiss()
-                }
-            })
-        }
-        dialog.setContentView(container)
-        dialog.show()
+        AppPanel(this, R.string.reports_sheet_title, R.drawable.ic_panel_list).apply {
+            row(getString(R.string.reports_copy_short_summary), R.drawable.ic_terminal_copy) { copyDiagnosticSummary() }
+            row(getString(R.string.logs_export_zip), R.drawable.ic_panel_archive) { requestDiagnosticArchive() }
+            row(getString(R.string.reports_open_folder), R.drawable.ic_device_folder) { openReportsFolder() }
+            row(getString(R.string.reports_log_actions), R.drawable.ic_panel_activity) { showLogsMenu() }
+        }.show()
     }
 
     private fun showLogsMenu() {
@@ -2934,83 +2927,43 @@ class MainActivity : AppCompatActivity() {
             entries.count { LogMenuPolicy.canDelete(it, activeNames) }
         } else 0
 
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor("#121A24".toColorInt())
-            setPadding(dp(16), dp(10), dp(16), dp(18))
-        }
-        root.addView(TextView(this).apply {
-            text = getString(R.string.logs_sheet_title)
-            setTextColor("#E9782B".toColorInt())
-            textSize = 14f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-        })
-        root.addView(TextView(this).apply {
-            text = buildString {
-                appendLine(getString(R.string.logs_overview_build, viewModel.currentBuildId()))
-                appendLine(
-                    getString(
-                        R.string.logs_overview_operations,
-                        snapshot.operationsSucceeded,
-                        snapshot.operationsStarted,
-                        snapshot.warningCount,
-                        snapshot.errorCount
-                    )
-                )
-                append(getString(R.string.logs_overview_files, entries.size, oldCount))
-            }
-            setTextColor("#AAB6C5".toColorInt())
-            textSize = 11.5f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(dp(12), dp(10), dp(12), dp(12))
-            setBackgroundColor("#182330".toColorInt())
-        })
-
-        val actions = mutableListOf<Pair<String, () -> Unit>>()
-        actions += getString(R.string.logs_current_summary) to { showCurrentSessionSummaryDialog() }
-        actions += getString(R.string.logs_export_zip) to { requestDiagnosticArchive() }
-        if (compact?.isFile == true) {
-            actions += getString(R.string.logs_current_compact) to {
-                showLogFileActions(LogMenuPolicy.Entry(compact, LogMenuPolicy.Kind.COMPACT))
-            }
-        }
-        if (trace?.isFile == true) {
-            actions += getString(R.string.logs_current_trace) to {
-                showLogFileActions(LogMenuPolicy.Entry(trace, LogMenuPolicy.Kind.TRACE))
-            }
-        }
-        if (summaryFile?.isFile == true) {
-            actions += getString(R.string.logs_current_json) to {
-                showLogFileActions(LogMenuPolicy.Entry(summaryFile, LogMenuPolicy.Kind.SESSION_SUMMARY))
-            }
-        }
-        actions += "${getString(R.string.logs_history)} (${entries.size})" to { showLogHistoryDialog() }
-        actions += getString(R.string.logs_open_folder) to { openLogsFolder() }
-        actions += getString(R.string.logs_clear_console) to { viewModel.clearTerminal() }
-        actions += getString(R.string.rev26_terminal_copy) to { copyTerminalOutput() }
-        if (oldCount > 0) {
-            actions += "${getString(R.string.logs_delete_old)} ($oldCount)" to { confirmDeleteOldLogs() }
-        }
-
-        actions.forEach { (label, action) ->
-            root.addView(TextView(this).apply {
-                text = label
-                setTextColor("#F3F6FA".toColorInt())
-                textSize = 14.5f
-                typeface = android.graphics.Typeface.MONOSPACE
-                setPadding(dp(12), dp(15), dp(12), dp(15))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    dialog.dismiss()
-                    action()
+        AppPanel(this, R.string.logs_sheet_title, R.drawable.ic_panel_activity).apply {
+            info(getString(R.string.logs_overview_operations, snapshot.operationsSucceeded,
+                snapshot.operationsStarted, snapshot.warningCount, snapshot.errorCount),
+                getString(R.string.logs_overview_files, entries.size, oldCount))
+            row(getString(R.string.logs_current_summary), R.drawable.ic_panel_info) { showCurrentSessionSummaryDialog() }
+            row(getString(R.string.logs_export_zip), R.drawable.ic_panel_archive) { requestDiagnosticArchive() }
+            section(R.string.panel_log_list)
+            if (compact?.isFile == true) {
+                row(getString(R.string.logs_current_compact), R.drawable.ic_device_file) {
+                    showLogFileActions(LogMenuPolicy.Entry(compact, LogMenuPolicy.Kind.COMPACT))
                 }
-            })
-        }
-        dialog.setContentView(root)
-        dialog.show()
+            }
+            if (trace?.isFile == true) {
+                row(getString(R.string.logs_current_trace), R.drawable.ic_panel_activity) {
+                    showLogFileActions(LogMenuPolicy.Entry(trace, LogMenuPolicy.Kind.TRACE))
+                }
+            }
+            if (summaryFile?.isFile == true) {
+                row(getString(R.string.logs_current_json), R.drawable.ic_panel_list) {
+                    showLogFileActions(LogMenuPolicy.Entry(summaryFile, LogMenuPolicy.Kind.SESSION_SUMMARY))
+                }
+            }
+            row(getString(R.string.logs_history_count, getString(R.string.logs_history), entries.size),
+                R.drawable.ic_panel_layers) { showLogHistoryDialog() }
+            row(getString(R.string.logs_open_folder), R.drawable.ic_device_folder) { openLogsFolder() }
+            section(R.string.panel_log_tools)
+            row(getString(R.string.rev26_terminal_copy), R.drawable.ic_terminal_copy) { copyTerminalOutput() }
+            row(getString(R.string.logs_clear_console), R.drawable.ic_panel_terminal,
+                detail = getString(R.string.logs_clear_console_detail), destructive = true) {
+                viewModel.clearTerminal()
+            }
+            if (oldCount > 0) {
+                row(getString(R.string.logs_history_count, getString(R.string.logs_delete_old), oldCount),
+                    R.drawable.ic_panel_trash, destructive = true) { confirmDeleteOldLogs() }
+            }
+            text(getString(R.string.logs_overview_build, viewModel.currentBuildId()))
+        }.show()
     }
 
     private fun changeTerminalTextSize(delta: Float) {
@@ -3023,8 +2976,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTerminalTextSizeLabel() {
-        findViewById<TextView>(R.id.tvTerminalTextSize)?.text =
-            getString(R.string.terminal_text_size_value, consoleLogAdapter.textSizeSp.toInt())
+        val size = consoleLogAdapter.textSizeSp
+        findViewById<TextView>(R.id.tvTerminalTextSize).text = getString(R.string.terminal_text_size_value, size.toInt())
+        fun zoomButton(id: Int, available: Boolean) {
+            findViewById<View>(id).apply {
+                isEnabled = available
+                alpha = if (available) 1f else 0.4f
+            }
+        }
+        zoomButton(R.id.btnTerminalZoomOut, size > TERMINAL_TEXT_SIZE_MIN)
+        zoomButton(R.id.btnTerminalZoomIn, size < TERMINAL_TEXT_SIZE_MAX)
     }
 
     private fun copyTerminalOutput() {
@@ -3032,17 +2993,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun copyTerminalOutput(output: String) {
-        if (output.isBlank()) return
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("NekoFlash terminal", output))
-        Toast.makeText(this, R.string.rev26_terminal_copied, Toast.LENGTH_SHORT).show()
+        if (output.isEmpty()) return
+        val result = if (putSensitiveClip("NekoFlash terminal", output)) {
+            R.string.rev26_terminal_copied
+        } else {
+            R.string.terminal_clipboard_error
+        }
+        Toast.makeText(this, result, Toast.LENGTH_LONG).show()
     }
 
     private fun showSelectableTerminalTranscript() {
         val output = TerminalTranscript.plainText(viewModel.terminalSnapshot())
         if (output.isBlank() || isFinishing || isDestroyed) return
 
-        val transcriptView = TextView(this).apply {
+        val transcriptView = object : androidx.appcompat.widget.AppCompatTextView(this@MainActivity) {
+            override fun onTextContextMenuItem(id: Int): Boolean {
+                if (id != android.R.id.copy || !hasSelection()) return super.onTextContextMenuItem(id)
+                val from = minOf(selectionStart, selectionEnd)
+                val to = maxOf(selectionStart, selectionEnd)
+                if (from >= 0 && to <= output.length) copyTerminalOutput(output.substring(from, to))
+                return true
+            }
+        }.apply {
             text = output
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, consoleLogAdapter.textSizeSp)
             typeface = android.graphics.Typeface.MONOSPACE
@@ -3050,45 +3022,44 @@ class MainActivity : AppCompatActivity() {
             setTextIsSelectable(true)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(
-                transcriptView,
-                ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
+        transcriptView.breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+        transcriptView.hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+        val content = android.widget.FrameLayout(this).apply {
+            setBackgroundResource(R.drawable.bg_panel_inset)
         }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val hint = TextView(this@MainActivity).apply {
-                setText(R.string.terminal_transcript_select_hint)
-                setTextColor(getColor(R.color.text_secondary))
-                textSize = 13f
-                setPadding(dp(20), dp(8), dp(20), dp(12))
+        fun wrap(enabled: Boolean) {
+            (transcriptView.parent as? ViewGroup)?.removeView(transcriptView)
+            content.removeAllViews()
+            if (enabled) {
+                content.addView(transcriptView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            } else {
+                content.addView(android.widget.HorizontalScrollView(this).apply {
+                    isFillViewport = true
+                    addView(transcriptView, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
-            addView(hint, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ))
-            addView(scroll, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                minOf(dp(420), (resources.displayMetrics.heightPixels * 0.55f).toInt()),
-            ))
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.terminal_transcript_title)
-            .setView(content)
-            .setPositiveButton(R.string.terminal_copy_short) { _, _ -> copyTerminalOutput(output) }
-            .setNegativeButton(R.string.cancel_upper, null)
-            .show()
+        val wrapping = androidx.appcompat.widget.SwitchCompat(this).apply {
+            setText(R.string.terminal_wrap)
+            setTextColor(getColor(R.color.text_primary))
+            minHeight = dp(48)
+            isChecked = true
+            setOnCheckedChangeListener { _, checked -> wrap(checked) }
+        }
+        wrap(true)
+        AppPanel(this, R.string.terminal_transcript_title, R.drawable.ic_panel_terminal).apply {
+            text(getString(R.string.terminal_transcript_select_hint))
+            setView(wrapping)
+            setView(content)
+            primary(R.string.terminal_copy_short, R.drawable.ic_terminal_copy) { copyTerminalOutput(output) }
+        }.show()
     }
 
-    private fun showCurrentSessionSummaryDialog() {
+    @androidx.annotation.VisibleForTesting
+    internal fun showCurrentSessionSummaryDialog() {
         val snapshot = viewModel.currentDiagnosticSessionSummary()
         val none = getString(R.string.logs_none)
-        val text = buildString {
+        val summaryText = buildString {
             appendLine(getString(R.string.logs_summary_build, snapshot.buildId))
             appendLine(getString(R.string.logs_summary_session, snapshot.sessionId))
             appendLine(
@@ -3123,23 +3094,34 @@ class MainActivity : AppCompatActivity() {
             snapshot.lastWarning?.let { appendLine(getString(R.string.logs_summary_last_warning, it)) }
             snapshot.lastError?.let { appendLine(getString(R.string.logs_summary_last_error, it)) }
         }.trim()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.logs_current_summary))
-            .setMessage(text)
-            .setPositiveButton(getString(R.string.copy_upper)) { _, _ ->
-                copyTextToClipboard(
-                    getString(R.string.logs_clipboard_session_label),
-                    text,
-                    getString(R.string.logs_session_summary_copied)
-                )
-            }
-            .setNeutralButton(getString(R.string.logs_current_json)) { _, _ ->
-                viewModel.currentSessionSummaryFile()?.let {
-                    showLogFileActions(LogMenuPolicy.Entry(it, LogMenuPolicy.Kind.SESSION_SUMMARY))
+        AppPanel(this, R.string.logs_current_summary, R.drawable.ic_panel_activity).apply {
+            info(getString(R.string.panel_operation), getString(R.string.panel_session_stats,
+                snapshot.operationsSucceeded, snapshot.operationsStarted, snapshot.operationsFailed,
+                snapshot.operationsCancelled, snapshot.operationsVerificationPending))
+            info(getString(R.string.panel_messages), getString(R.string.panel_message_stats,
+                snapshot.infoCount, snapshot.successCount, snapshot.warningCount, snapshot.errorCount))
+            text(listOf(
+                getString(R.string.logs_summary_connection, snapshot.lastConnectionMode ?: none),
+                getString(R.string.logs_summary_last_operation, snapshot.lastOperation ?: none),
+                getString(R.string.logs_summary_last_outcome, snapshot.lastOperationOutcome ?: none)
+            ).joinToString("\n"))
+            snapshot.lastError?.let { info(getString(R.string.panel_error), it, R.color.log_error) }
+            snapshot.lastWarning?.let { info(getString(R.string.panel_warning), it, R.color.log_warning) }
+            disclosure(R.string.panel_session_ids, listOf(
+                getString(R.string.logs_summary_build, snapshot.buildId),
+                getString(R.string.logs_summary_session, snapshot.sessionId),
+                getString(R.string.logs_summary_transport_session, snapshot.activeTransportSessionId ?: none)
+            ).joinToString("\n\n"))
+            viewModel.currentSessionSummaryFile()?.let { file ->
+                row(getString(R.string.logs_current_json), R.drawable.ic_device_file) {
+                    showLogFileActions(LogMenuPolicy.Entry(file, LogMenuPolicy.Kind.SESSION_SUMMARY))
                 }
             }
-            .setNegativeButton(getString(R.string.close_upper), null)
-            .show()
+            primary(R.string.copy_upper, R.drawable.ic_terminal_copy) {
+                copyTextToClipboard(getString(R.string.logs_clipboard_session_label), summaryText,
+                    getString(R.string.logs_session_summary_copied))
+            }
+        }.show()
     }
 
     private fun showLogHistoryDialog() {
@@ -3149,44 +3131,14 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, getString(R.string.logs_no_files), Toast.LENGTH_SHORT).show()
             return
         }
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor("#121A24".toColorInt())
-            setPadding(dp(12), dp(8), dp(12), dp(20))
-        }
-        list.addView(TextView(this).apply {
-            text = getString(R.string.logs_history_count, getString(R.string.logs_history), entries.size)
-            setTextColor("#E9782B".toColorInt())
-            textSize = 14f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(dp(8), dp(10), dp(8), dp(12))
-        })
-        entries.forEach { entry ->
-            list.addView(TextView(this).apply {
-                text = buildString {
-                    append(logKindLabel(entry.kind)).append("  ")
-                    append(entry.file.name).append('\n')
-                    append(formatLogFileSize(entry.file.length())).append("  •  ")
-                    append(java.text.DateFormat.getDateTimeInstance(
-                        java.text.DateFormat.SHORT,
-                        java.text.DateFormat.SHORT
-                    ).format(java.util.Date(entry.file.lastModified())))
-                }
-                setTextColor("#F3F6FA".toColorInt())
-                textSize = 12f
-                typeface = android.graphics.Typeface.MONOSPACE
-                setPadding(dp(12), dp(13), dp(12), dp(13))
-                isClickable = true
-                setOnClickListener {
-                    dialog.dismiss()
-                    showLogFileActions(entry)
-                }
-            })
-        }
-        val scroll = ScrollView(this).apply { addView(list) }
-        dialog.setContentView(scroll)
-        dialog.show()
+        val formatter = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+        AppPanel(this, R.string.logs_history, R.drawable.ic_panel_layers).apply {
+            entries.forEach { entry ->
+                val metadata = listOf(logKindLabel(entry.kind), formatLogFileSize(entry.file.length()),
+                    formatter.format(java.util.Date(entry.file.lastModified()))).joinToString(" · ")
+                row(entry.file.name, R.drawable.ic_device_file, metadata) { showLogFileActions(entry) }
+            }
+        }.show()
     }
 
     private fun showLogFileActions(entry: LogMenuPolicy.Entry) {
@@ -3196,53 +3148,23 @@ class MainActivity : AppCompatActivity() {
         }
         val activeNames = activeLogFileNames(viewModel.currentSessionSummaryFile())
         val canDelete = LogMenuPolicy.canDelete(entry, activeNames)
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor("#121A24".toColorInt())
-            setPadding(dp(16), dp(10), dp(16), dp(18))
-        }
-        root.addView(TextView(this).apply {
-            text = getString(
-                R.string.logs_entry_summary,
-                logKindLabel(entry.kind),
-                entry.file.name,
-                formatLogFileSize(entry.file.length())
-            )
-            setTextColor("#E9782B".toColorInt())
-            textSize = 13f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(dp(4), dp(8), dp(4), dp(12))
-        })
-        val actions = mutableListOf<Pair<String, () -> Unit>>()
-        actions += getString(R.string.logs_preview) to { showLogPreview(entry.file) }
-        actions += getString(R.string.logs_share_sanitized) to { shareLogFile(entry.file) }
-        actions += getString(R.string.logs_copy_path) to {
-            copyTextToClipboard(getString(R.string.logs_clipboard_log_label), entry.file.absolutePath, getString(R.string.logs_path_copied))
-        }
-        if (canDelete) {
-            actions += getString(R.string.logs_delete_file) to { confirmDeleteLogFile(entry) }
-        } else {
-            actions += getString(R.string.logs_active_protected) to {
-                Toast.makeText(this, getString(R.string.logs_active_protected), Toast.LENGTH_SHORT).show()
+        AppPanel(this, R.string.panel_log_tools, R.drawable.ic_device_file).apply {
+            text(getString(R.string.logs_entry_summary, logKindLabel(entry.kind),
+                entry.file.name, formatLogFileSize(entry.file.length())))
+            row(getString(R.string.logs_preview), R.drawable.ic_panel_list) { showLogPreview(entry.file) }
+            row(getString(R.string.logs_share_sanitized), R.drawable.ic_panel_share) { shareLogFile(entry.file) }
+            row(getString(R.string.logs_copy_path), R.drawable.ic_terminal_copy) {
+                copyTextToClipboard(getString(R.string.logs_clipboard_log_label), entry.file.absolutePath,
+                    getString(R.string.logs_path_copied))
             }
-        }
-        actions.forEach { (label, action) ->
-            root.addView(TextView(this).apply {
-                text = label
-                setTextColor("#F3F6FA".toColorInt())
-                textSize = 14f
-                typeface = android.graphics.Typeface.MONOSPACE
-                setPadding(dp(10), dp(15), dp(10), dp(15))
-                isClickable = true
-                setOnClickListener {
-                    dialog.dismiss()
-                    action()
+            if (canDelete) {
+                row(getString(R.string.logs_delete_file), R.drawable.ic_panel_trash, destructive = true) {
+                    confirmDeleteLogFile(entry)
                 }
-            })
-        }
-        dialog.setContentView(root)
-        dialog.show()
+            } else {
+                text(getString(R.string.logs_active_protected))
+            }
+        }.show()
     }
 
     private fun showLogPreview(file: File) {
@@ -3258,19 +3180,17 @@ class MainActivity : AppCompatActivity() {
                     body,
                     getString(R.string.logs_preview_tail_note)
                 )
-                setTextColor("#D7DEE8".toColorInt())
+                setTextColor(getColor(R.color.text_primary))
                 textSize = 11f
                 typeface = android.graphics.Typeface.MONOSPACE
                 setTextIsSelectable(true)
                 setPadding(dp(18), dp(14), dp(18), dp(14))
             }
-            val scroll = ScrollView(this@MainActivity).apply { addView(textView) }
-            MaterialAlertDialogBuilder(this@MainActivity)
-                .setTitle(file.name)
-                .setView(scroll)
-                .setPositiveButton(getString(R.string.logs_share_sanitized)) { _, _ -> shareLogFile(file) }
-                .setNegativeButton(getString(R.string.close_upper), null)
-                .show()
+            AppPanel(this@MainActivity, R.string.logs_preview, R.drawable.ic_device_file).apply {
+                text(file.name)
+                setView(textView)
+                primary(R.string.logs_share_sanitized, R.drawable.ic_panel_share) { shareLogFile(file) }
+            }.show()
         }
     }
 
@@ -3291,7 +3211,7 @@ class MainActivity : AppCompatActivity() {
         if (!ensureWorkspaceReady()) return
         val logsDir = File(workspacePath, "logs")
         if (!logsDir.exists() && !logsDir.mkdirs()) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not create folder logs: ${logsDir.absolutePath}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_log_create, logsDir.absolutePath))
             return
         }
         val documentId = "primary:Download/$folderName/logs"
@@ -3309,7 +3229,7 @@ class MainActivity : AppCompatActivity() {
             viewModel.log(getString(R.string.logs_folder_opened, "/sdcard/Download/$folderName/logs"))
             startActivity(intent)
         } catch (e: Exception) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not open DocumentsUI for logs: ${e.message ?: e.javaClass.simpleName}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_log_open, e.message ?: e.javaClass.simpleName))
             copyTextToClipboard(getString(R.string.logs_clipboard_folder_label), logsDir.absolutePath, getString(R.string.logs_path_copied))
         }
     }
@@ -3321,12 +3241,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteOldLogs() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.logs_delete_old_title))
+        ConnectionUi(this).dialog()
             .setMessage(getString(R.string.logs_delete_old_message))
             .setPositiveButton(getString(R.string.delete_upper)) { _, _ -> deleteOldLogs() }
             .setNegativeButton(getString(R.string.cancel_upper), null)
-            .show()
+            .showPanel(getString(R.string.logs_delete_old_title), R.drawable.ic_panel_trash)
     }
 
     private fun deleteOldLogs() {
@@ -3351,15 +3270,14 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, getString(R.string.logs_active_protected), Toast.LENGTH_SHORT).show()
             return
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.logs_delete_file))
+        ConnectionUi(this).dialog()
             .setMessage(entry.file.name)
             .setPositiveButton(getString(R.string.delete_upper)) { _, _ ->
                 val deleted = runCatching { entry.file.delete() }.getOrDefault(false)
-                viewModel.log(if (deleted) "Old log deleted: ${entry.file.name}" else "⚠️ Could not delete log: ${entry.file.name}")
+                viewModel.log(getString(if (deleted) R.string.notice_log_deleted else R.string.notice_log_delete, entry.file.name))
             }
             .setNegativeButton(getString(R.string.cancel_upper), null)
-            .show()
+            .showPanel(getString(R.string.logs_delete_file), R.drawable.ic_panel_trash)
     }
 
     private fun logKindLabel(kind: LogMenuPolicy.Kind): String = getString(
@@ -3423,33 +3341,35 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private var unlockOptionsExpanded = false
+
     private fun buildUnlockPage() {
         val container = findViewById<android.widget.LinearLayout>(R.id.unlockContainer)
         container.removeAllViews()
 
-        fun title(text: String, color: String = "#E9782B") = android.widget.TextView(this).apply {
-            this.text = text
-            setTextColor(color.toColorInt())
-            textSize = 13f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(dp(6), dp(16), dp(6), dp(8))
-            letterSpacing = 0.08f
+        val ui = ConnectionUi(this)
+        fun title(label: Int, icon: Int, color: Int = R.color.accent) = TextView(this).apply {
+            setText(label)
+            setTextColor(getColor(if (label == R.string.mi_unlock_page_title) R.color.text_primary else color))
+            textSize = if (label == R.string.mi_unlock_page_title) 20f else 15f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPaddingRelative(dp(4), dp(14), dp(4), dp(8))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            compoundDrawableTintList = ColorStateList.valueOf(getColor(color))
+            compoundDrawablePadding = dp(8)
+            androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
         }
-        fun card(): android.widget.LinearLayout = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor("#121A24".toColorInt())
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), "#324052".toColorInt())
-            }
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+        fun card() = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_connection_dialog)
+            setPaddingRelative(dp(14), dp(12), dp(14), dp(12))
         }
-        fun body(text: String, color: String = "#AEB8C5") = android.widget.TextView(this).apply {
-            this.text = text
-            setTextColor(color.toColorInt())
-            textSize = 13f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(dp(2), dp(2), dp(2), dp(6))
+        fun body(value: String, color: Int = R.color.text_secondary) = TextView(this).apply {
+            text = value
+            setTextColor(getColor(color))
+            textSize = 14f
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPaddingRelative(dp(2), dp(2), dp(2), dp(6))
         }
 
         val fastbootReady = isFastbootConnected()
@@ -3458,16 +3378,23 @@ class MainActivity : AppCompatActivity() {
         val lockStateVerified = fastbootReady && (lockState == "yes" || lockState == "no")
         val operationActive = viewModel.operationActive.value == true
 
-        container.addView(title(getString(R.string.mi_unlock_page_title), "#E9782B"))
+        container.addView(title(R.string.mi_unlock_page_title, R.drawable.ic_nav_unlock, R.color.accent))
 
+        val auth = miAuth
         container.addView(card().apply {
-            addView(body(getString(R.string.mi_unlock_page_subtitle), "#F3F6FA"))
-            addView(body(getString(R.string.mi_unlock_data_warning), "#F2B766"))
+            if (auth == null) addView(body(getString(R.string.mi_unlock_page_subtitle), R.color.text_primary))
+            addView(body(getString(R.string.mi_unlock_data_warning), R.color.log_warning).apply {
+                setBackgroundResource(R.drawable.bg_panel_inset)
+                setPaddingRelative(dp(12), dp(10), dp(12), dp(10))
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_panel_warning, 0, 0, 0)
+                compoundDrawableTintList = textColors
+                compoundDrawablePadding = dp(10)
+            })
         })
 
-        container.addView(title(getString(R.string.mi_unlock_account_section)))
-        val auth = miAuth
+        container.addView(title(R.string.mi_unlock_account_section, R.drawable.ic_panel_shield))
         if (auth == null) {
+            unlockOptionsExpanded = false
             container.addView(card().apply {
                 val exchanging = miAuthExchangeState == MiAuthExchangeState.LOADING
                 val statusMessage = when (miAuthExchangeState) {
@@ -3475,100 +3402,69 @@ class MainActivity : AppCompatActivity() {
                     MiAuthExchangeState.ERROR -> R.string.mi_unlock_exchange_failed
                     MiAuthExchangeState.IDLE, MiAuthExchangeState.SUCCESS -> R.string.mi_unlock_sign_in_hint
                 }
-                addView(body(getString(statusMessage), if (exchanging) "#F2B766" else "#F3F6FA"))
+                addView(body(getString(statusMessage), if (exchanging) R.color.log_warning else R.color.text_primary))
                 if (exchanging) {
                     addView(ProgressBar(this@MainActivity).apply {
                         isIndeterminate = true
                         contentDescription = getString(R.string.mi_unlock_exchange_loading)
                     })
                 } else {
-                    addView(MaterialButton(this@MainActivity).apply {
-                        minHeight = dp(48)
-                        cornerRadius = dp(12)
-                        setPadding(dp(16), dp(8), dp(16), dp(8))
-                        text = getString(R.string.mi_unlock_sign_in_button)
-                        isAllCaps = false
-                        setTextColor("#080D13".toColorInt())
-                        backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_primary_action_background)
-                        setOnClickListener { startMiLogin() }
+                    addView(ui.action(R.string.mi_unlock_sign_in_button, true, R.drawable.ic_nav_unlock) {
+                        startMiLogin()
                     })
                 }
             })
-            container.addView(title(getString(R.string.mi_unlock_bootloader_section)))
+            container.addView(title(R.string.mi_unlock_bootloader_section, R.drawable.ic_panel_layers))
             container.addView(card().apply {
                 addView(body(
                     if (fastbootReady) unlockStatusSummary()
-                    else getString(R.string.mi_unlock_status_unverified),
-                    "#AEB8C5"
+                    else getString(R.string.mi_unlock_fastboot_requirement),
+                    R.color.text_secondary
                 ))
-                addView(body(getString(R.string.mi_unlock_data_warning_short), "#F2B766"))
             })
         } else {
             container.addView(card().apply {
-                addView(body(getString(R.string.mi_unlock_signed_in, auth.userId), "#69C779"))
+                addView(body(getString(R.string.mi_unlock_signed_in, auth.userId), R.color.log_success))
                 val advanced = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     visibility = View.GONE
                 }
-                advanced.addView(body(getString(R.string.mi_unlock_region_zone, auth.region, auth.dataCenterZone, auth.zoneSource), "#AEB8C5"))
-                advanced.addView(MaterialButton(this@MainActivity).apply {
-                    minHeight = dp(48)
-                    cornerRadius = dp(12)
-                    setPadding(dp(16), dp(8), dp(16), dp(8))
-                    text = getString(R.string.mi_unlock_change_zone_button)
-                    isAllCaps = false
-                    setTextColor("#F3F6FA".toColorInt())
-                    backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_action_tile_background)
-                    setOnClickListener {
-                        val zoneItems = MiAccountClient.dataCenterZones().toTypedArray()
-                        val checked = zoneItems.indexOf(auth.dataCenterZone).coerceAtLeast(0)
-                        MaterialAlertDialogBuilder(this@MainActivity)
-                            .setTitle(getString(R.string.mi_unlock_zone_title))
-                            .setSingleChoiceItems(zoneItems, checked) { dialog, which ->
-                                val updated = MiAccountClient.withDataCenterZone(auth, zoneItems[which]).copy(zoneSource = "manual")
-                                miAuth = updated
-                                viewModel.log("🌍 dataCenterZone changed manually: ${updated.dataCenterZone}")
-                                dialog.dismiss()
-                                buildUnlockPage()
-                            }
-                            .setNegativeButton(getString(R.string.cancel_upper), null)
-                            .show()
-                    }
+                advanced.addView(body(getString(R.string.mi_unlock_region_zone, auth.region, auth.dataCenterZone, auth.zoneSource), R.color.text_secondary))
+                advanced.addView(ui.action(R.string.mi_unlock_change_zone_button, icon = R.drawable.ic_panel_language) {
+                    val zoneItems = MiAccountClient.dataCenterZones().toTypedArray()
+                    val checked = zoneItems.indexOf(auth.dataCenterZone).coerceAtLeast(0)
+                    ConnectionUi(this@MainActivity).dialog()
+                        .setSingleChoiceItems(zoneItems, checked) { dialog, which ->
+                            val updated = MiAccountClient.withDataCenterZone(auth, zoneItems[which]).copy(zoneSource = "manual")
+                            miAuth = updated
+                            viewModel.log(getString(R.string.notice_mi_zone, updated.dataCenterZone))
+                            dialog.dismiss()
+                            buildUnlockPage()
+                        }
+                        .showPanel(getString(R.string.mi_unlock_zone_title), R.drawable.ic_panel_language)
                 })
-                addView(MaterialButton(this@MainActivity).apply {
-                    minHeight = dp(48)
-                    cornerRadius = dp(12)
-                    setPadding(dp(16), dp(8), dp(16), dp(8))
-                    text = getString(R.string.mi_unlock_advanced_options)
-                    isAllCaps = false
-                    setTextColor("#F3F6FA".toColorInt())
-                    backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_action_tile_background)
-                    setOnClickListener {
-                        advanced.isVisible = !advanced.isVisible
-                    }
-                })
+                val toggle = ui.action(R.string.mi_unlock_advanced_options, icon = R.drawable.ic_expand_more) {}
+                fun showAdvanced(expanded: Boolean) {
+                    unlockOptionsExpanded = expanded
+                    advanced.isVisible = expanded
+                    toggle.setIconResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more)
+                    toggle.setText(if (expanded) R.string.mi_unlock_hide_options else R.string.mi_unlock_advanced_options)
+                }
+                toggle.setOnClickListener { showAdvanced(!advanced.isVisible) }
+                showAdvanced(unlockOptionsExpanded)
+                addView(toggle)
                 addView(advanced)
-                addView(MaterialButton(this@MainActivity).apply {
-                    minHeight = dp(48)
-                    cornerRadius = dp(12)
-                    setPadding(dp(16), dp(8), dp(16), dp(8))
-                    text = getString(R.string.mi_unlock_sign_out_switch)
-                    isAllCaps = false
-                    setTextColor("#F3F6FA".toColorInt())
-                    backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_action_tile_background)
-                    setOnClickListener {
-                        MaterialAlertDialogBuilder(this@MainActivity)
-                            .setTitle(getString(R.string.mi_unlock_sign_out_title))
-                            .setMessage(getString(R.string.mi_unlock_sign_out_message, auth.userId, auth.region))
-                            .setNegativeButton(getString(R.string.cancel_upper), null)
-                            .setPositiveButton(getString(R.string.mi_unlock_sign_out)) { _, _ ->
-                                miAuth = null
-                                miAuthExchangeState = MiAuthExchangeState.IDLE
-                                android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                                buildUnlockPage()
-                            }
-                            .show()
-                    }
+                addView(ui.action(R.string.mi_unlock_sign_out_switch) {
+                    ConnectionUi(this@MainActivity).dialog()
+                        .setMessage(getString(R.string.mi_unlock_sign_out_message, auth.userId, auth.region))
+                        .setNegativeButton(getString(R.string.cancel_upper), null)
+                        .setPositiveButton(getString(R.string.mi_unlock_sign_out)) { _, _ ->
+                            miAuth = null
+                            miAuthExchangeState = MiAuthExchangeState.IDLE
+                            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                            buildUnlockPage()
+                        }
+                        .showPanel(getString(R.string.mi_unlock_sign_out_title), R.drawable.ic_nav_unlock)
                 })
             })
 
@@ -3577,47 +3473,44 @@ class MainActivity : AppCompatActivity() {
                 rejection.transportSessionId == viewModel.transportSessionId.value &&
                 rejection.accountId == auth.userId && rejection.zone == auth.dataCenterZone
             ) {
-                container.addView(title(getString(R.string.mi_unlock_server_response), "#F2B766"))
+                container.addView(title(R.string.mi_unlock_server_response, R.drawable.ic_panel_warning, R.color.log_warning))
                 container.addView(card().apply {
-                    addView(body(getString(R.string.mi_unlock_server_result, rejection.product, rejection.code), "#F2B766"))
+                    addView(body(getString(R.string.mi_unlock_server_result, rejection.product, rejection.code), R.color.log_warning))
                     rejection.waitHours?.let {
-                        addView(body(getString(R.string.mi_unlock_server_wait_hours, it), "#F3F6FA"))
+                        addView(body(getString(R.string.mi_unlock_server_wait_hours, it), R.color.text_primary))
                     }
                     rejection.serverText?.let { addView(body(it)) }
-                    addView(body(getString(miUnlockRejectionHint(rejection.code)), "#F3F6FA"))
+                    addView(body(getString(miUnlockRejectionHint(rejection.code)), R.color.text_primary))
                 })
             }
 
-            container.addView(title(getString(R.string.mi_unlock_bootloader_section), if (unlocked) "#69C779" else "#E9782B"))
+            container.addView(title(R.string.mi_unlock_bootloader_section, R.drawable.ic_panel_layers, if (unlocked) R.color.log_success else R.color.accent))
             container.addView(card().apply {
                 if (unlocked) {
-                    addView(body(getString(R.string.mi_unlock_bootloader_unlocked), "#69C779"))
-                    addView(body(unlockStatusSummary(), "#AEB8C5"))
-                    addView(body(getString(R.string.mi_unlock_repeat_not_needed), "#F3F6FA"))
+                    addView(body(getString(R.string.mi_unlock_bootloader_unlocked), R.color.log_success))
+                    addView(body(unlockStatusSummary(), R.color.text_secondary))
+                    addView(body(getString(R.string.mi_unlock_repeat_not_needed), R.color.text_primary))
                 } else {
-                    addView(body(getString(R.string.mi_unlock_fastboot_requirement), "#F3F6FA"))
-                    addView(body(unlockStatusSummary(), if (fastbootReady) "#AEB8C5" else "#F2B766"))
-                    addView(body(getString(R.string.mi_unlock_data_warning_short), "#F2B766"))
-                    addView(MaterialButton(this@MainActivity).apply {
-                        minHeight = dp(48)
-                        cornerRadius = dp(12)
-                        setPadding(dp(16), dp(8), dp(16), dp(8))
-                        val canRunUnlock = fastbootReady && lockStateVerified && !operationActive
-                        text = when {
-                            operationActive -> getString(R.string.mi_unlock_operation_running)
-                            !fastbootReady -> getString(R.string.mi_unlock_connect_fastboot)
-                            !lockStateVerified -> getString(R.string.mi_unlock_status_unverified)
-                            else -> getString(R.string.mi_unlock_action)
-                        }
-                        isAllCaps = false
+                    if (fastbootReady) {
+                        addView(body(unlockStatusSummary()))
+                    } else {
+                        addView(body(getString(R.string.mi_unlock_fastboot_requirement), R.color.text_primary))
+                    }
+                    addView(body(getString(R.string.mi_unlock_data_warning_short), R.color.log_warning))
+                    val canRunUnlock = fastbootReady && lockStateVerified && !operationActive
+                    val label = when {
+                        operationActive -> R.string.operation_wait_until_finished
+                        !fastbootReady -> R.string.mi_unlock_connect_fastboot
+                        !lockStateVerified -> R.string.mi_unlock_status_unverified
+                        else -> R.string.mi_unlock_action
+                    }
+                    addView(ui.action(label, true, R.drawable.ic_nav_unlock) {
+                        if (canRunUnlock) runMiUnlockFromUi(auth)
+                    }.apply {
                         isEnabled = canRunUnlock
-                        alpha = 1.0f
-                        setTextColor("#080D13".toColorInt())
-                        backgroundTintList = androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_primary_action_background)
-                        setTextColor(androidx.appcompat.content.res.AppCompatResources.getColorStateList(context, R.color.nf_primary_action_text))
-                        setOnClickListener {
-                            if (canRunUnlock) runMiUnlockFromUi(auth)
-                        }
+                        backgroundTintList = getColorStateList(R.color.nf_primary_action_background)
+                        setTextColor(getColorStateList(R.color.nf_primary_action_text))
+                        iconTint = textColors
                     })
                 }
             })
@@ -3631,10 +3524,10 @@ class MainActivity : AppCompatActivity() {
         fun sectionTitle(text: String) = android.widget.TextView(this).apply {
             this.text = text
             setTextColor(getColor(R.color.accent))
-            textSize = 13f
-            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 15f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(dp(6), dp(18), dp(6), dp(8))
-            letterSpacing = 0.1f
+            letterSpacing = 0f
         }
         fun card(): android.widget.LinearLayout = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -3645,8 +3538,9 @@ class MainActivity : AppCompatActivity() {
             }
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        fun row(text: String, sub: String? = null, onClick: () -> Unit) = android.widget.LinearLayout(this).apply {
+        fun row(text: String, leadingIcon: Int, sub: String? = null, onClick: () -> Unit) = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
             minimumHeight = dp(56)
@@ -3654,18 +3548,20 @@ class MainActivity : AppCompatActivity() {
             val ripple = android.util.TypedValue()
             theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
             if (ripple.resourceId != 0) setBackgroundResource(ripple.resourceId)
-            setPadding(dp(20), dp(14), dp(20), dp(14))
+            setPadding(dp(14), dp(14), dp(12), dp(14))
             addView(android.widget.TextView(this@MainActivity).apply {
                 this.text = text
                 setTextColor(getColor(R.color.text_primary))
                 textSize = 16f
-                typeface = android.graphics.Typeface.MONOSPACE
+                setCompoundDrawablesRelativeWithIntrinsicBounds(leadingIcon, 0, R.drawable.ic_arrow_right, 0)
+                compoundDrawableTintList = ColorStateList.valueOf(getColor(R.color.text_muted))
+                compoundDrawablePadding = dp(8)
             })
             if (sub != null) addView(android.widget.TextView(this@MainActivity).apply {
                 this.text = sub
                 setTextColor(getColor(R.color.text_secondary))
                 textSize = 13f
-                typeface = android.graphics.Typeface.MONOSPACE
+                setPaddingRelative(dp(30), dp(4), 0, 0)
             })
             setOnClickListener { onClick() }
         }
@@ -3681,7 +3577,7 @@ class MainActivity : AppCompatActivity() {
                 val ripple = android.util.TypedValue()
                 theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
                 if (ripple.resourceId != 0) setBackgroundResource(ripple.resourceId)
-                setPadding(dp(20), dp(14), dp(20), dp(14))
+                setPadding(dp(14), dp(14), dp(12), dp(14))
 
                 addView(android.widget.ImageView(this@MainActivity).apply {
                     setImageResource(iconRes)
@@ -3699,48 +3595,56 @@ class MainActivity : AppCompatActivity() {
                         this.text = text
                         setTextColor(getColor(R.color.text_primary))
                         textSize = 16f
-                        typeface = android.graphics.Typeface.MONOSPACE
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
                     })
                     addView(android.widget.TextView(this@MainActivity).apply {
                         this.text = sub
                         setTextColor(getColor(R.color.text_secondary))
                         textSize = 13f
-                        typeface = android.graphics.Typeface.MONOSPACE
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
                     })
                 })
 
                 setOnClickListener { onClick() }
             }
 
+        container.addView(sectionTitle(getString(R.string.settings_theme)))
+        val themeSwitch = layoutInflater.inflate(R.layout.settings_theme_switch, container, false)
+            as MaterialButtonToggleGroup
+        themeSwitch.check(when (AppTheme.selectedMode(this)) {
+            AppTheme.MODE_DARK -> R.id.themeDark
+            AppTheme.MODE_WHITE -> R.id.themeLight
+            else -> R.id.themeSystem
+        })
+        themeSwitch.addOnButtonCheckedListener { _, id, checked ->
+            if (checked) {
+                val mode = when (id) {
+                    R.id.themeDark -> AppTheme.MODE_DARK
+                    R.id.themeLight -> AppTheme.MODE_WHITE
+                    else -> AppTheme.MODE_FOLLOW_SYSTEM
+                }
+                if (AppTheme.selectedMode(this) != mode) AppTheme.setMode(this, mode)
+            }
+        }
+        container.addView(themeSwitch)
+
         // ── Система ──
         container.addView(sectionTitle(getString(R.string.settings_section_system)))
         val sysCard = card()
-        sysCard.addView(row(getString(R.string.settings_open_language)) { showLanguageDialog() })
-        sysCard.addView(row(getString(R.string.settings_open_permissions)) { showPermissionsDialog() })
-        sysCard.addView(row(getString(R.string.settings_open_battery)) { showBatteryOptimizationDialog() })
+        sysCard.addView(row(getString(R.string.settings_open_language), R.drawable.ic_panel_language) { showLanguageDialog() })
+        sysCard.addView(row(getString(R.string.settings_open_permissions), R.drawable.ic_panel_shield) { showPermissionsDialog() })
+        sysCard.addView(row(getString(R.string.settings_open_battery), R.drawable.ic_panel_battery) { showBatteryOptimizationDialog() })
         container.addView(sysCard)
-
-        container.addView(sectionTitle(getString(R.string.settings_section_ui)))
-        val uiCard = card()
-        val selectedThemeLabel = getString(when (AppTheme.selectedMode(this)) {
-            AppTheme.MODE_DARK -> R.string.settings_theme_dark
-            AppTheme.MODE_WHITE -> R.string.settings_theme_white
-            else -> R.string.settings_theme_follow_system
-        })
-        uiCard.addView(row(getString(R.string.settings_theme), selectedThemeLabel) {
-            showThemeModeDialog()
-        })
-        container.addView(uiCard)
 
         // ── Сервис ──
         container.addView(sectionTitle(getString(R.string.settings_section_service)))
         val svcCard = card()
-        svcCard.addView(row(getString(R.string.layout_reports_menu)) { showReportsMenu() })
-        svcCard.addView(row(getString(R.string.settings_import_workspace),
+        svcCard.addView(row(getString(R.string.layout_reports_menu), R.drawable.ic_panel_list) { showReportsMenu() })
+        svcCard.addView(row(getString(R.string.settings_import_workspace), R.drawable.ic_device_folder,
             getString(R.string.settings_import_workspace_sub)) { startImportFilePicker() })
-        svcCard.addView(row(getString(R.string.settings_clear_workspace),
+        svcCard.addView(row(getString(R.string.settings_clear_workspace), R.drawable.ic_panel_trash,
             getString(R.string.settings_clear_workspace_sub)) { confirmClearWorkspace() })
-        svcCard.addView(row(getString(R.string.settings_about),
+        svcCard.addView(row(getString(R.string.settings_about), R.drawable.ic_panel_info,
             getString(R.string.settings_about_sub, appVersionName())) { showAboutDialog() })
         container.addView(svcCard)
 
@@ -3758,29 +3662,6 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.settings_telegram_sub)
         ) { openExternalLink(TELEGRAM_URL) })
         container.addView(linksCard)
-    }
-
-    private fun showThemeModeDialog() {
-        val modes = arrayOf(
-            AppTheme.MODE_FOLLOW_SYSTEM,
-            AppTheme.MODE_DARK,
-            AppTheme.MODE_WHITE
-        )
-        val options = arrayOf(
-            getString(R.string.settings_theme_follow_system),
-            getString(R.string.settings_theme_dark),
-            getString(R.string.settings_theme_white)
-        )
-        val checked = modes.indexOf(AppTheme.selectedMode(this)).coerceAtLeast(0)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_theme_dialog_title)
-            .setSingleChoiceItems(options, checked) { dialog, which ->
-                if (which in modes.indices) AppTheme.setMode(this, modes[which])
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.cancel_upper, null)
-            .show()
     }
 
     private fun openExternalLink(url: String) {
@@ -3801,8 +3682,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmClearWorkspace() {
         if (!ensureWorkspaceReady()) return
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.settings_clear_workspace))
+        ConnectionUi(this).dialog()
             .setMessage(getString(R.string.settings_clear_workspace_confirm, workspacePath.absolutePath))
             .setNegativeButton(getString(R.string.cancel_upper), null)
             .setPositiveButton(getString(R.string.settings_clear_workspace_do)) { _, _ ->
@@ -3814,7 +3694,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     } catch (error: Exception) {
                         android.util.Log.w("NekoFlash", "Unable to enumerate or delete workspace files", error)
-                        viewModel.log("⚠️ Workspace folder was partially cleared: ${error.javaClass.simpleName}")
+                        viewModel.log(getString(R.string.notice_part_cleaned, error.javaClass.simpleName))
                     }
                 }
                 if (cleared) {
@@ -3823,15 +3703,15 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, R.string.rev18_workspace_busy, Toast.LENGTH_LONG).show()
                 }
             }
-            .show()
+            .showPanel(getString(R.string.settings_clear_workspace), R.drawable.ic_panel_trash)
     }
 
     private fun showAboutDialog() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.settings_about))
-            .setMessage(getString(R.string.settings_about_body, appVersionName()))
-            .setPositiveButton(getString(R.string.close_upper), null)
-            .show()
+        AppPanel(this, R.string.settings_about, R.drawable.ic_panel_info).apply {
+            info(getString(R.string.settings_about_sub, appVersionName()), getString(R.string.settings_about_body))
+            info(getString(R.string.panel_risk), getString(R.string.panel_about_warning), R.color.log_warning)
+            disclosure(R.string.panel_licenses, getString(R.string.panel_attribution))
+        }.show()
     }
 
     private data class QuickFlashSlotTargetInfo(
@@ -3862,7 +3742,8 @@ class MainActivity : AppCompatActivity() {
                 val button = view as MaterialButton
                 val selected = n == selectedFastbootSection
                 button.isSelected = selected
-                button.setTextColor(getColor(if (selected) R.color.accent else R.color.text_secondary))
+                button.backgroundTintList = ColorStateList.valueOf(getColor(if (selected) R.color.accent else R.color.bg_card))
+                button.setTextColor(getColor(if (selected) R.color.on_accent else R.color.text_primary))
                 button.strokeWidth = dp(1)
                 button.strokeColor = ColorStateList.valueOf(getColor(if (selected) R.color.accent else R.color.stroke))
             }
@@ -3926,12 +3807,16 @@ class MainActivity : AppCompatActivity() {
             val partition = if (selected == namedPartitions.size) {
                 findViewById<EditText>(R.id.edQuickManualPartition).text.toString().trim()
             } else namedPartitions.getOrNull(selected).orEmpty()
-            if (!PARTITION_NAME_PATTERN.matches(partition)) {
+            val valid = PARTITION_NAME_PATTERN.matches(partition)
+            val explicit = valid && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
+            slotSpinner.isVisible = !explicit
+            findViewById<TextView>(R.id.tvQuickSlotLabel).isVisible = !explicit
+            if (!valid) {
                 targetLabel.setText(R.string.flash_rev7_target_unselected)
                 return
             }
-            if (FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) {
-                targetLabel.text = partition
+            if (explicit) {
+                targetLabel.text = getString(R.string.quick_exact_target, partition)
             } else {
                 val slot = slotNames[slotSpinner.selectedItemPosition.coerceIn(slotNames.indices)]
                 targetLabel.text = getString(R.string.flash_rev7_target_display, partition, slot)
@@ -3949,10 +3834,19 @@ class MainActivity : AppCompatActivity() {
             chooseQuickImageSource()
         }
         viewModel.quickFlashSource.observe(this) { state ->
-            findViewById<TextView>(R.id.tvQuickSelectedImage).text = when {
+            val selectedImage = findViewById<TextView>(R.id.tvQuickSelectedImage)
+            selectedImage.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            selectedImage.setTextColor(getColor(
+                if (!state.checking && state.error != null) R.color.log_error else R.color.text_secondary
+            ))
+            selectedImage.text = when {
                 state.checking -> getString(R.string.rev24_source_checking, state.selection?.displayName.orEmpty())
                 state.error != null -> state.error
-                state.selection != null -> getString(R.string.flash_rev7_file_chosen, state.selection.displayName)
+                state.selection != null -> getString(
+                    R.string.flash_rev7_file_chosen,
+                    state.selection.displayName + state.selection.expectedSizeBytes
+                        ?.let { " · " + formatFileSize(it) }.orEmpty()
+                )
                 else -> getString(R.string.flash_rev7_no_image)
             }
             findViewById<View>(R.id.btnQuickExecute).isEnabled = state.ready
@@ -3985,8 +3879,13 @@ class MainActivity : AppCompatActivity() {
                     chosenSlot == null -> getString(R.string.pro_review_slot_default)
                     else -> getString(slotLabel)
                 }
-                val summary = ProfessionalOperationReviewPolicy.displayTarget(partition, displayedSlot) +
-                    "\n" + selection.displayName + " (" + selection.expectedSizeBytes + " bytes)"
+                val summary = buildString {
+                    append(ProfessionalOperationReviewPolicy.displayTarget(partition, displayedSlot))
+                    append('\n').append(selection.displayName)
+                    selection.expectedSizeBytes?.let { bytes ->
+                        append('\n').append(resources.firmwareSourceSize(bytes))
+                    }
+                }
                 reviewProfessionalOperation(
                     ProfessionalOperationReviewPolicy.Action.QUICK_FLASH, summary, startQuickFlash
                 )
@@ -4138,11 +4037,9 @@ class MainActivity : AppCompatActivity() {
         if (draft.isEmpty) return
         val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1)
         adapter.add(getString(R.string.mass_flash_preview_loading))
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.mass_flash_preview_title)
+        val dialog = ConnectionUi(this).dialog()
             .setAdapter(adapter, null)
-            .setNegativeButton(R.string.close_upper, null)
-            .show()
+            .showPanel(getString(R.string.mass_flash_preview_title), R.drawable.ic_panel_list)
         massFlashPreviewDialog = dialog
         val loadJob = lifecycleScope.launch {
             val plan = viewModel.previewFlashQueueDraft(draft)
@@ -4275,7 +4172,7 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(TextView(this).apply {
             text = getString(R.string.quick_flash_slot_dialog_message)
-            setTextColor("#AEB8C5".toColorInt())
+            setTextColor(getColor(R.color.text_secondary))
             textSize = 16f
             setPadding(0, dp(4), 0, dp(16))
         })
@@ -4308,11 +4205,10 @@ class MainActivity : AppCompatActivity() {
         content.addView(activeSlotButton, buttonParams)
         content.addView(allSlotsButton, LinearLayout.LayoutParams(buttonParams))
 
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.quick_flash_slot_dialog_title, partition))
+        val dialog = ConnectionUi(this).dialog()
             .setView(content)
             .setNegativeButton(getString(R.string.cancel_upper), null)
-            .create()
+            .createPanel(getString(R.string.quick_flash_slot_dialog_title, partition), R.drawable.ic_panel_layers)
 
         activeSlotButton.setOnClickListener {
             dialog.dismiss()
@@ -4327,23 +4223,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun showManualQuickFlashTargetDialog() {
         val input = EditText(this).apply {
+            minHeight = dp(48)
+            setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
             hint = getString(R.string.quick_flash_manual_hint)
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.quick_flash_manual_title))
+        ConnectionUi(this).dialog()
             .setView(input)
             .setNegativeButton(getString(R.string.cancel_upper), null)
             .setPositiveButton(getString(R.string.continue_upper)) { _, _ ->
                 val partition = input.text?.toString()?.trim().orEmpty()
                 if (!PARTITION_NAME_PATTERN.matches(partition)) {
-                    viewModel.log("❌ Invalid Fastboot partition name: $partition")
+                    viewModel.log(getString(R.string.notice_partition_invalid, partition))
                     return@setPositiveButton
                 }
                 startDirectFlash(partition)
             }
-            .show()
+            .showPanel(getString(R.string.quick_flash_manual_title), R.drawable.ic_panel_terminal)
     }
 
     private fun refreshDeviceDataFromUi() {
@@ -4396,7 +4293,7 @@ class MainActivity : AppCompatActivity() {
         if (!ensureWorkspaceReady()) return
         val reportsDir = File(workspacePath, "reports")
         if (!reportsDir.exists() && !reportsDir.mkdirs()) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not create folder reports: ${reportsDir.absolutePath}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_report_create, reportsDir.absolutePath))
             return
         }
 
@@ -4418,7 +4315,7 @@ class MainActivity : AppCompatActivity() {
             )
             startActivity(intent)
         } catch (e: Exception) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not open DocumentsUI for reports: ${e.message ?: e.javaClass.simpleName}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_report_open, e.message ?: e.javaClass.simpleName))
             copyTextToClipboard(
                 getString(R.string.reports_clipboard_label),
                 reportsDir.absolutePath,
@@ -4441,7 +4338,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(intent, getString(R.string.share_file_chooser)))
             true
         } catch (e: Exception) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not send file: ${e.message ?: e.javaClass.simpleName}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_file_send, e.message ?: e.javaClass.simpleName))
             false
         }
     }
@@ -4462,7 +4359,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             } catch (e: Exception) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, "ERROR: could not prepare a sanitized log copy: ${e.message ?: e.javaClass.simpleName}")
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_log_sanitize, e.message ?: e.javaClass.simpleName))
                 return@launch
             }
 
@@ -4488,9 +4385,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun copyTextToClipboard(label: String, text: String, logMessage: String) {
+        if (putSensitiveClip(label, text)) {
+            viewModel.log(logMessage)
+        } else {
+            Toast.makeText(this, R.string.notice_clipboard_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun putSensitiveClip(label: String, text: String): Boolean = try {
+        val clip = ClipData.newPlainText(label, text)
+        // The literal also works on releases before the named API 33 constant.
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-        viewModel.log(logMessage)
+        clipboard.setPrimaryClip(clip)
+        true
+    } catch (_: RuntimeException) {
+        // Clipboard policy or Binder size can reject a request. Never silently truncate it.
+        false
     }
 
 
@@ -4542,19 +4455,15 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.permission_status_not_supported)
         }
 
-        val message = getString(
-            R.string.permissions_dialog_message,
-            storage,
-            notifications,
-            battery,
-            overlay
-        )
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.dialog_permissions_title))
-            .setMessage(message)
-            .setPositiveButton(getString(R.string.ok_understood_upper), null)
-            .setNeutralButton(getString(R.string.open_app_settings_upper)) { _, _ ->
+        val needsStorage = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
+        AppPanel(this, R.string.dialog_permissions_title, R.drawable.ic_panel_shield).apply {
+            info(getString(R.string.panel_storage), storage)
+            info(getString(R.string.panel_notifications), notifications)
+            info(getString(R.string.panel_power), battery)
+            info(getString(R.string.panel_overlay), overlay)
+            disclosure(R.string.panel_access_detail, getString(R.string.permissions_dialog_message))
+            primary(if (needsStorage) R.string.panel_storage_settings else R.string.open_app_settings_upper,
+                R.drawable.ic_nav_settings) {
                 // An explicit file operation may need MANAGE_EXTERNAL_STORAGE.
                 // Prefer the exact Android special-access page, then fall back.
                 val requests = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
@@ -4581,8 +4490,7 @@ class MainActivity : AppCompatActivity() {
                     R.string.app_settings_open_error, "Android settings unavailable"
                 ))
             }
-            .setNegativeButton(getString(R.string.close_upper), null)
-            .show()
+        }.show()
     }
 
     private fun logBatteryOptimizationState() {
@@ -4599,12 +4507,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.dialog_battery_title))
-            .setMessage(getString(R.string.battery_optimization_message))
-            .setPositiveButton(getString(R.string.open_upper)) { _, _ -> requestDisableBatteryOptimization() }
-            .setNegativeButton(getString(R.string.later_upper), null)
-            .show()
+        AppPanel(this, R.string.dialog_battery_title, R.drawable.ic_panel_battery).apply {
+            text(getString(R.string.battery_optimization_message))
+            primary(R.string.panel_battery_button, R.drawable.ic_nav_settings) { requestDisableBatteryOptimization() }
+        }.show()
     }
 
     @android.annotation.SuppressLint("BatteryLife")
@@ -4640,9 +4546,7 @@ class MainActivity : AppCompatActivity() {
         val currentTag = prefs.getString(PREF_LANGUAGE_TAG, "") ?: ""
         val checked = tags.indexOf(currentTag).takeIf { it >= 0 } ?: 0
 
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.language_dialog_title))
-            .setMessage(getString(R.string.language_dialog_message))
+        ConnectionUi(this).dialog()
             .setSingleChoiceItems(options, checked) { dialog, which ->
                 val selectedTag = tags[which]
                 prefs.edit { putString(PREF_LANGUAGE_TAG, selectedTag) }
@@ -4651,8 +4555,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.log(getString(R.string.language_changed))
                 recreate()
             }
-            .setNegativeButton(getString(R.string.cancel_upper), null)
-            .show()
+            .showPanel(getString(R.string.language_dialog_title), R.drawable.ic_panel_language)
     }
 
     // ─── UI ──────────────────────────────────────────────────────────────────
@@ -4833,6 +4736,12 @@ class MainActivity : AppCompatActivity() {
         parent.removeView(cardOperationCenter)
         operationCenterDialog = BottomSheetDialog(this).apply {
             setContentView(cardOperationCenter)
+            // The card owns the rounded surface. A second elevated Material sheet
+            // under it leaves square corners and a grey overlay in dark mode.
+            (cardOperationCenter.parent as? View)?.apply {
+                background = null
+                elevation = 0f
+            }
             behavior.skipCollapsed = true
             behavior.isDraggable = false
             behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -4868,12 +4777,15 @@ class MainActivity : AppCompatActivity() {
             )
         ) return
 
+        hideRestoredTerminalResultOnColdLaunch = false
+        // Show a newly detected interruption once, without replay or reopening a dialog.
+        if (progress != null && viewModel.takeRestartNotice(progress)) return
+
         // Hide the old on-screen result only. DeviceViewModel retains the exact
         // persisted VERIFY_PENDING/SUCCESS/FAILURE and unmodified diagnostic logs.
         operationStoredProgressHidden = true
         operationHiddenProgressFingerprint = operationProgressFingerprint(progress)
         operationStripDismissedSignature = operationProgressSignature(progress)
-        hideRestoredTerminalResultOnColdLaunch = false
     }
 
     private fun operationProgressForUi(
@@ -5121,7 +5033,6 @@ class MainActivity : AppCompatActivity() {
             autoShowGuiOperation = false
             openOperationCenter()
         }
-        if (rawProgress != null && selectedWindow == "unlock") buildUnlockPage()
     }
 
     private fun renderOperationSteps(steps: List<DeviceViewModel.OperationStep>) {
@@ -5255,13 +5166,10 @@ class MainActivity : AppCompatActivity() {
                 !trimmed.contains("Full terminal", ignoreCase = true)
         }
         val recentText = recent?.let { if (it.length > 260) it.take(257) + "…" else it }
-        val recentIsError = recentText != null && (
-            recentText.contains("❌") || recentText.contains("ERROR", ignoreCase = true) ||
-                recentText.contains("FAILED", ignoreCase = true)
-            )
-        val recentIsWarning = recentText != null && (
-            recentText.contains("⚠") || recentText.contains("WARN", ignoreCase = true)
-            )
+        // The text of a successful command can itself contain ERROR or FAILED.
+        val recentLevel = recentText?.let { DiagnosticLogPolicy.classify(it).level }
+        val hasAlert = recentLevel == DiagnosticLogPolicy.Level.ERROR ||
+            recentLevel == DiagnosticLogPolicy.Level.WARNING
 
         val (statusRes, colorRes) = when {
             operationRunning && operationCancelRequested ->
@@ -5281,8 +5189,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         val statusText = getString(statusRes)
-        tvOperationCenterStatus.text = statusText
-        tvOperationCenterStatus.setTextColor(getColor(colorRes))
+        if (tvOperationCenterStatus.text != statusText || tvOperationCenterStatus.compoundDrawablesRelative[0] == null) {
+            tvOperationCenterStatus.text = statusText
+            val icon = when (colorRes) {
+                R.color.log_success -> R.drawable.ic_status_check_green
+                R.color.log_error, R.color.log_warning -> R.drawable.ic_panel_warning
+                R.color.accent_soft -> R.drawable.ic_panel_activity
+                else -> R.drawable.ic_panel_info
+            }
+            tvOperationCenterStatus.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
+                tvOperationCenterStatus,
+                if (colorRes == R.color.log_success) null else ColorStateList.valueOf(getColor(colorRes))
+            )
+            tvOperationCenterStatus.setTextColor(getColor(colorRes))
+        }
         cardOperationCenter.strokeColor = getColor(R.color.stroke)
         val hintRes = when {
             operationRunning && operationCancelRequested -> R.string.layout_operation_center_cancelling_detail
@@ -5326,7 +5247,7 @@ class MainActivity : AppCompatActivity() {
         tvOperationCenterStepSummary.text = stepSummary.orEmpty()
         tvOperationCenterStepSummary.visibility = if (stepSummary != null) View.VISIBLE else View.GONE
 
-        val showLastEvent = (recentIsError || recentIsWarning) && when {
+        val showLastEvent = hasAlert && when {
             operationRunning -> true
             progress?.finished == true -> progress.outcome == DeviceViewModel.OperationOutcomeKind.FAILED ||
                 progress.outcome == DeviceViewModel.OperationOutcomeKind.VERIFY_PENDING ||
@@ -5336,6 +5257,11 @@ class MainActivity : AppCompatActivity() {
         tvOperationCenterLastEvent.text = recentText?.let {
             getString(R.string.layout_operation_center_last_event, it)
         } ?: getString(R.string.layout_operation_center_last_event_empty)
+        if (showLastEvent) {
+            tvOperationCenterLastEvent.setTextColor(getColor(
+                if (recentLevel == DiagnosticLogPolicy.Level.ERROR) R.color.log_error else R.color.log_warning
+            ))
+        }
         tvOperationCenterLastEvent.visibility = if (showLastEvent) View.VISIBLE else View.GONE
 
         renderTerminalOperationStatus(active, effectiveProgress)
@@ -5539,9 +5465,8 @@ class MainActivity : AppCompatActivity() {
     private fun renderLog(lines: List<String>) {
         // DeviceViewModel already owns a bounded, immutable transcript snapshot.
         // Do not copy/format 3,000 lines or touch RecyclerView while the dock is
-        // closed. Keep just the newest snapshot and update its compact preview.
+        // closed. Keep just the newest snapshot.
         pendingConsoleSnapshot = lines
-        consoleDockController.updatePeek(lines.lastOrNull().orEmpty())
         if (!consoleDockController.isExpanded) {
             if (consoleRenderScheduled) {
                 consoleRenderHandler.removeCallbacks(flushConsoleRenderRunnable)
@@ -5570,15 +5495,14 @@ class MainActivity : AppCompatActivity() {
         // A user can reopen the panel before ViewModel's 75 ms publication;
         // query its live transcript in that case, never display stale output.
         val followAfterCommand = !pinToTop && followConsoleAfterCommand
-        val lines = CompactLogRenderPolicy.boundedSnapshot(
-            if (pinToBottom || pinToTop || followAfterCommand) viewModel.terminalSnapshot()
+        val snapshot = if (pinToBottom || pinToTop || followAfterCommand) viewModel.terminalSnapshot()
             else pendingConsoleSnapshot ?: return
-        )
         pendingConsoleSnapshot = null
         if (followAfterCommand) followConsoleAfterCommand = false
 
-        val decision = CompactLogRenderPolicy.decide(lines, compactLogRenderState)
+        val decision = CompactLogRenderPolicy.decide(snapshot, compactLogRenderState)
         compactLogRenderState = decision.nextState
+        val lines = decision.nextState.renderedLines
 
         val layoutManager = rvConsoleOutput.layoutManager as? LinearLayoutManager
         val keepPinnedToBottom = !pinToTop && ConsoleAutoFollowPolicy.followOutput(
@@ -5598,7 +5522,7 @@ class MainActivity : AppCompatActivity() {
             consoleLogAdapter.replaceAll(lines)
         } else {
             consoleLogAdapter.removeFirst(decision.removeCount)
-            consoleLogAdapter.append(lines.drop(decision.startIndex))
+            consoleLogAdapter.append(lines.subList(decision.startIndex, lines.size))
         }
 
         when {
@@ -5755,7 +5679,7 @@ class MainActivity : AppCompatActivity() {
         private const val MODE_SWITCH_SCAN_ATTEMPTS = 16
         private const val PREFS_NAME = "settings"
         private const val PREF_TERMINAL_TEXT_SIZE_SP = "terminal_text_size_sp"
-        private const val TERMINAL_TEXT_SIZE_DEFAULT = 12f
+        private const val TERMINAL_TEXT_SIZE_DEFAULT = 10f
         private const val TERMINAL_TEXT_SIZE_MIN = 9f
         private const val TERMINAL_TEXT_SIZE_MAX = 20f
         private const val PREF_LANGUAGE_TAG = "language_tag"
@@ -5765,11 +5689,14 @@ class MainActivity : AppCompatActivity() {
         private const val SIDELOAD_SELECTED_NAME = "name"
         private const val SIDELOAD_SELECTED_SIZE = "size"
         private const val STATE_SIDELOAD_URI = "sideload_source_uri"
+        private const val STATE_SIDELOAD_RESELECT = "sideload_reselect"
         private const val STATE_SIDELOAD_NAME = "sideload_source_name"
         private const val STATE_SIDELOAD_SIZE = "sideload_source_size"
         private const val STATE_HOME_DETAILS_EXPANDED = "home_details_expanded"
+        private const val STATE_UNLOCK_OPTIONS = "unlock_options_expanded"
         private const val STATE_ADB_WIFI_DRAFT = "adb_wifi_draft"
         private const val STATE_ADB_FILES_OPEN = "adb_files_open"
+        private const val STATE_ADB_FILES_POSITION = "adb_files_position"
         private const val STATE_ADB_WIFI_OPEN = "adb_wifi_open"
         private const val STATE_SELECTED_WINDOW = "state_selected_window"
         private const val STATE_OPERATION_SESSION_ID = "state_operation_session_id"

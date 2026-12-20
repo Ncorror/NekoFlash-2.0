@@ -321,7 +321,14 @@
             app:textAllCaps="false"
             android:textColor="@color/accent"
             app:backgroundTint="@color/bg_elevated"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_home" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_home"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
 
         <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/stroke" />
 
@@ -348,7 +355,14 @@
             app:textAllCaps="false"
             android:textColor="@color/text_secondary"
             app:backgroundTint="@color/bg_card"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_flash" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_flash"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
 
         <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/stroke" />
 
@@ -375,7 +389,14 @@
             app:textAllCaps="false"
             android:textColor="@color/text_secondary"
             app:backgroundTint="@color/bg_card"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_sideload" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_sideload"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
 
         <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/stroke" />
 
@@ -402,7 +423,14 @@
             app:textAllCaps="false"
             android:textColor="@color/text_secondary"
             app:backgroundTint="@color/bg_card"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_unlock" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_unlock"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
 
         <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/stroke" />
 
@@ -429,7 +457,14 @@
             app:textAllCaps="false"
             android:textColor="@color/text_secondary"
             app:backgroundTint="@color/bg_card"
-            app:cornerRadius="0dp" app:icon="@drawable/ic_nav_settings" app:iconGravity="textTop" app:iconSize="20dp" app:iconPadding="4dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:letterSpacing="0" />
+            app:cornerRadius="0dp"
+            app:icon="@drawable/ic_nav_settings"
+            app:iconGravity="textTop"
+            app:iconSize="20dp"
+            app:iconPadding="4dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:letterSpacing="0" />
     </LinearLayout>
 
     </LinearLayout>
@@ -453,7 +488,7 @@
         <FrameLayout
             android:id="@+id/consoleResizeHandle"
             android:layout_width="match_parent"
-            android:layout_height="20dp"
+            android:layout_height="12dp"
             android:clickable="true"
             android:contentDescription="@string/console_resize_handle_desc"
             android:focusable="true">
@@ -472,8 +507,8 @@
             android:layout_height="wrap_content"
             android:background="@drawable/bg_console_header"
             android:gravity="center_vertical"
-            android:paddingStart="14dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="4dp"
             android:orientation="horizontal"
             android:clickable="true"
             android:focusable="true" android:minHeight="56dp">
@@ -486,37 +521,33 @@
                 android:text="@string/layout_icon_down"
                 android:textColor="@color/accent"
                 android:textSize="11sp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="4dp"
                 android:fontFamily="monospace" />
 
             <TextView
+                android:id="@+id/terminalTarget"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
+                android:breakStrategy="balanced"
                 android:layout_height="wrap_content"
+                android:hyphenationFrequency="none"
                 android:text="@string/layout_console_title"
-                android:textColor="@color/accent"
-                android:textSize="11sp"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
                 android:textStyle="bold"
-                android:letterSpacing="0.04"
-                android:fontFamily="monospace" />
+                android:fontFamily="sans-serif" />
 
-            <!-- Превью последней строки (видно когда свёрнуто) -->
-            <TextView
-                android:id="@+id/tvConsolePeek"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="10dp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="@color/text_muted"
-                android:textSize="11sp"
-                android:fontFamily="monospace" />
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/btnTerminalInfo"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/terminal_welcome_title"
+                android:padding="13dp"
+                android:tooltipText="@string/terminal_welcome_title"
+                app:srcCompat="@drawable/ic_panel_info"
+                app:tint="@color/text_secondary" />
 
-            <!-- Открывает сохранённые логи и диагностические сессии.
-                 Это действие, а не переключатель режима Console/Terminal. -->
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnConsoleLogs"
                 android:layout_width="48dp"
@@ -525,61 +556,35 @@
                 android:contentDescription="@string/console_logs_button"
                 android:padding="13dp"
                 android:visibility="gone"
+                android:tooltipText="@string/console_logs_button"
                 app:srcCompat="@drawable/ic_nf_reports"
                 app:tint="@color/accent" />
 
-            <!-- Кнопки истории (видны когда развёрнуто) -->
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnHistoryUp"
-                android:visibility="gone"
+                android:id="@+id/btnTerminalCopy"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
+                android:contentDescription="@string/rev26_terminal_copy"
+                android:insetLeft="0dp"
+                android:insetRight="0dp"
+                android:insetTop="5dp"
+                android:insetBottom="5dp"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:gravity="center"
-                app:icon="@drawable/ic_queue_up"
-                app:iconGravity="textStart"
-                app:iconTint="@color/text_secondary"
+                android:paddingHorizontal="6dp"
+                app:icon="@drawable/ic_terminal_copy"
+                app:iconSize="21dp"
+                app:iconTint="@color/accent"
                 app:iconPadding="0dp"
-                app:iconSize="20dp"
-                android:textSize="16sp"
-                android:textColor="@color/text_muted"
-                android:stateListAnimator="@null"
-                app:strokeWidth="1dp"
-                app:strokeColor="@color/stroke"
-                app:backgroundTint="@color/bg_card"
-                app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_previous" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnHistoryDown"
-                android:visibility="gone"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:minHeight="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:gravity="center"
-                app:icon="@drawable/ic_queue_down"
                 app:iconGravity="textStart"
-                app:iconTint="@color/text_secondary"
-                app:iconPadding="0dp"
-                app:iconSize="20dp"
-                android:textSize="16sp"
-                android:textColor="@color/text_muted"
-                android:layout_marginStart="4dp"
-                android:stateListAnimator="@null"
-                app:strokeWidth="1dp"
-                app:strokeColor="@color/stroke"
+                android:textAllCaps="true"
+                android:textColor="@color/accent"
+                android:textSize="11sp"
                 app:backgroundTint="@color/bg_card"
-                app:cornerRadius="9dp" android:contentDescription="@string/rev18_history_next" />
-
+                app:cornerRadius="8dp"
+                android:letterSpacing="0"
+                android:stateListAnimator="@null"
+                android:elevation="0dp" />
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnConsoleClose"
                 android:layout_width="48dp"
@@ -618,27 +623,28 @@
                     android:layout_weight="1"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:ellipsize="end" />
                 <!-- Explicit Cancel action: a visible label is clearer than a lone square icon. -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTerminalStop"
-                    android:layout_width="88dp"
-                    android:layout_height="48dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:contentDescription="@string/layout_operation_cancel"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
+                    android:minWidth="88dp"
+                    android:minHeight="48dp"
                     android:paddingHorizontal="8dp"
                     android:text="@string/terminal_stop_button"
-                    android:textAllCaps="true"
+                    android:textAllCaps="false"
                     android:textColor="@color/log_error"
                     android:textSize="13sp"
                     android:textStyle="bold"
+                    android:letterSpacing="0"
                     app:backgroundTint="@color/error_action_background"
                     app:cornerRadius="12dp"
                     app:strokeColor="@color/log_error"
@@ -657,6 +663,17 @@
                 android:orientation="horizontal"
                 android:visibility="visible" android:minHeight="56dp">
 
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/btnTerminalPalette"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/terminal_palette"
+                    android:tooltipText="@string/terminal_palette"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:padding="13dp"
+                    app:srcCompat="@drawable/ic_terminal_search"
+                    app:tint="@color/text_secondary" />
+
                 <ru.forum.adbfastboottool.PtyInputEditText
                     android:id="@+id/etCommand"
                     android:layout_width="0dp"
@@ -674,11 +691,21 @@
                     android:maxLines="1"
                     android:paddingHorizontal="10dp" android:minHeight="48dp" />
 
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/btnTerminalTools"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/terminal_tools"
+                    android:tooltipText="@string/terminal_tools"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:padding="13dp"
+                    app:srcCompat="@drawable/ic_terminal_keys"
+                    app:tint="@color/text_secondary" />
+
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSend"
-                    android:layout_width="50dp"
+                    android:layout_width="48dp"
                     android:layout_height="48dp"
-                    android:layout_marginStart="7dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:minWidth="0dp"
@@ -696,108 +723,160 @@
                     app:strokeWidth="1dp" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/terminalToolbar"
+            <HorizontalScrollView
+                android:id="@+id/terminalTools"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_below="@id/terminalOperationStatus"
-                android:background="@color/bg_header"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="10dp">
+                android:layout_height="wrap_content"
+                android:layout_above="@id/consoleInputBar"
+                android:fillViewport="true"
+                android:scrollbars="none"
+                android:visibility="gone">
 
-                <TextView
+                <LinearLayout
+                    android:id="@+id/terminalToolbar"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/terminal_text_label"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp"
-                    android:fontFamily="monospace" />
+                    android:paddingHorizontal="8dp"
+                    android:gravity="center_vertical"
+                    android:background="@color/bg_header"
+                    android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnTerminalZoomOut"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="7dp"
-                    android:contentDescription="@string/terminal_zoom_out"
-                    android:insetLeft="0dp"
-                    android:insetRight="0dp"
-                    android:insetTop="5dp"
-                    android:insetBottom="5dp"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:padding="0dp"
-                    android:text="@string/terminal_zoom_out_symbol"
-                    android:textAllCaps="false"
-                    android:textColor="@color/text_primary"
-                    android:textSize="17sp"
-                    app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" />
+                    <LinearLayout
+                        android:id="@+id/terminalKeys"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:visibility="gone" />
 
-                <TextView
-                    android:id="@+id/tvTerminalTextSize"
-                    android:layout_width="42dp"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp"
-                    android:fontFamily="monospace" />
+                    <!-- History and PTY navigation -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnHistoryUp"
+                        android:visibility="gone"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp"
+                        android:gravity="center"
+                        app:icon="@drawable/ic_queue_up"
+                        app:iconGravity="textStart"
+                        app:iconTint="@color/text_secondary"
+                        app:iconPadding="0dp"
+                        app:iconSize="20dp"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_muted"
+                        android:stateListAnimator="@null"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="@color/stroke"
+                        app:backgroundTint="@color/bg_card"
+                        app:cornerRadius="9dp"
+                        android:contentDescription="@string/rev18_history_previous"
+                        android:letterSpacing="0"
+                        android:elevation="0dp" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnTerminalZoomIn"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:contentDescription="@string/terminal_zoom_in"
-                    android:insetLeft="0dp"
-                    android:insetRight="0dp"
-                    android:insetTop="5dp"
-                    android:insetBottom="5dp"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:padding="0dp"
-                    android:text="@string/terminal_zoom_in_symbol"
-                    android:textAllCaps="false"
-                    android:textColor="@color/text_primary"
-                    android:textSize="17sp"
-                    app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnHistoryDown"
+                        android:visibility="gone"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp"
+                        android:gravity="center"
+                        app:icon="@drawable/ic_queue_down"
+                        app:iconGravity="textStart"
+                        app:iconTint="@color/text_secondary"
+                        app:iconPadding="0dp"
+                        app:iconSize="20dp"
+                        android:textSize="16sp"
+                        android:textColor="@color/text_muted"
+                        android:layout_marginStart="4dp"
+                        android:stateListAnimator="@null"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="@color/stroke"
+                        app:backgroundTint="@color/bg_card"
+                        app:cornerRadius="9dp"
+                        android:contentDescription="@string/rev18_history_next"
+                        android:letterSpacing="0"
+                        android:elevation="0dp" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnTerminalCopy"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:contentDescription="@string/rev26_terminal_copy"
-                    android:insetLeft="0dp"
-                    android:insetRight="0dp"
-                    android:insetTop="5dp"
-                    android:insetBottom="5dp"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:paddingHorizontal="6dp"
-                    app:icon="@drawable/ic_terminal_copy"
-                    app:iconSize="21dp"
-                    app:iconTint="@color/accent"
-                    app:iconPadding="0dp"
-                    app:iconGravity="textStart"
-                    android:textAllCaps="true"
-                    android:textColor="@color/accent"
-                    android:textSize="11sp"
-                    app:backgroundTint="@color/bg_card"
-                    app:cornerRadius="8dp" />
-            </LinearLayout>
+                    <View
+                        android:layout_width="12dp"
+                        android:layout_height="1dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTerminalZoomOut"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/terminal_zoom_out"
+                        android:insetLeft="0dp"
+                        android:insetRight="0dp"
+                        android:insetTop="5dp"
+                        android:insetBottom="5dp"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:padding="0dp"
+                        android:text="@string/terminal_zoom_out_symbol"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp"
+                        app:backgroundTint="@color/bg_card"
+                        app:cornerRadius="8dp"
+                        android:letterSpacing="0"
+                        android:stateListAnimator="@null"
+                        android:elevation="0dp" />
+
+                    <TextView
+                        android:id="@+id/tvTerminalTextSize"
+                        android:layout_width="wrap_content"
+                        android:minWidth="48dp"
+                        android:maxLines="1"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp"
+                        android:fontFamily="monospace" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTerminalZoomIn"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/terminal_zoom_in"
+                        android:insetLeft="0dp"
+                        android:insetRight="0dp"
+                        android:insetTop="5dp"
+                        android:insetBottom="5dp"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:padding="0dp"
+                        android:text="@string/terminal_zoom_in_symbol"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp"
+                        app:backgroundTint="@color/bg_card"
+                        app:cornerRadius="8dp"
+                        android:letterSpacing="0"
+                        android:stateListAnimator="@null"
+                        android:elevation="0dp" />
+
+                </LinearLayout>
+            </HorizontalScrollView>
 
             <!-- RecyclerView wraps output to the available screen width. -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvConsoleOutput"
+                android:background="@color/bg_console"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_below="@id/terminalToolbar"
-                android:layout_above="@id/consoleInputBar"
+                android:layout_below="@id/terminalOperationStatus"
+                android:layout_above="@id/terminalTools"
                 android:clipToPadding="false"
                 android:overScrollMode="ifContentScrolls"
                 android:paddingHorizontal="10dp"

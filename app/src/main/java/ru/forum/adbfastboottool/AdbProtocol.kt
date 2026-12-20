@@ -98,6 +98,8 @@ class AdbProtocol private constructor(
 
     private val interactiveShellLock = Any()
     private var interactiveShellSession: InteractiveShellSession? = null
+    var onInteractiveChanged: ((Boolean) -> Unit)? = null
+    var onPtyPreview: ((String) -> Unit)? = null
 
     val isConnected: Boolean
         get() = !dispatcherTransportFailed && (wirelessReady ||
@@ -197,6 +199,9 @@ class AdbProtocol private constructor(
             remoteBanner.startsWith("device::", ignoreCase = true) -> PeerMode.DEVICE
             else -> PeerMode.UNKNOWN
         }
+
+    val interactiveIdentity: Any?
+        get() = synchronized(interactiveShellLock) { interactiveShellSession }
 
     val hasInteractiveShell: Boolean
         get() = synchronized(interactiveShellLock) { interactiveShellSession != null }
@@ -1880,13 +1885,17 @@ class AdbProtocol private constructor(
             onLog(AdbShellRedirectPolicy.skippedLine(end, redirect.target, result.exitCode))
             return AdbShellRedirectPolicy.succeeded(end)
         }
+        // Preserve the original destination on failures, including partial reads.
+        // An intentional Stop still saves a streaming capture such as logcat.
         return try {
+            val destination = AdbShellRedirectPublisher.destination(redirect.target, end)
+            val append = destination == redirect.target && redirect.append
             val saved = AdbShellRedirectPublisher.publish(
-                raw, redirect.target, redirect.append,
+                raw, destination, append,
                 availableSpace = { android.os.StatFs(it.absolutePath).availableBytes }
             )
             onLog(AdbShellRedirectPolicy.savedLine(
-                end, redirect.target, redirect.append,
+                end, destination, append,
                 saved.copiedBytes, saved.targetBytes, elapsedMs, result.exitCode
             ))
             AdbShellRedirectPolicy.succeeded(end)
@@ -1947,6 +1956,7 @@ class AdbProtocol private constructor(
     private fun queueInteractiveShellBytes(payload: ByteArray): Boolean {
         return synchronized(interactiveShellLock) {
             val session = interactiveShellSession ?: return false
+            if (session.stopRequested || session.stdinQueue.size >= 256 || payload.size > 32768) return false
             session.stdinQueue.add(payload)
             true
         }
@@ -1956,7 +1966,10 @@ class AdbProtocol private constructor(
         synchronized(interactiveShellLock) {
             val session = interactiveShellSession ?: return false
             session.stopRequested = true
-            session.stdinQueue.add("exit\n".toByteArray(Charsets.UTF_8))
+            session.stdinQueue.clear()
+            // The owner closes this ADB stream in finally. Do not send Enter or
+            // an EOF to a foreground program that might consume a partial line.
+            cancelled = true
         }
         onLog("⏹ Interactive adb shell close requested")
         return true
@@ -1974,14 +1987,18 @@ class AdbProtocol private constructor(
             interactiveShellSession = InteractiveShellSession()
         }
 
+        onInteractiveChanged?.invoke(true)
         val useShellV2 = supportsShellV2
         val service = if (useShellV2) "shell,v2,pty:" else "shell:"
         onLog("=== ADB INTERACTIVE SHELL START ===")
         onLog("-> adb open: $service")
-        onLog("ℹ️ Enter commands in the input line below. To exit: exit, adb shell-stop, or the Stop button.")
-        onLog("ℹ️ Process interrupt: :ctrl-c, :interrupt, or adb shell-ctrl-c. EOF: :ctrl-d.")
-
-        val stream = openAdbStream(service, logOpen = false) ?: run {
+        onLog("ℹ️ ADB PTY · exit / Ctrl+C / Ctrl+D")
+        val stream = try {
+            openAdbStream(service, logOpen = false)
+        } catch (error: Exception) {
+            clearInteractiveShellSession()
+            throw error
+        } ?: run {
             clearInteractiveShellSession()
             return false
         }
@@ -2000,7 +2017,7 @@ class AdbProtocol private constructor(
 
     private fun runInteractiveShellV2(stream: AdbStream): Boolean {
         var exitCode: Int? = null
-        val stdoutDisplay = ShellOutputTextRenderer(false, onLog)
+        val stdoutDisplay = ShellOutputTextRenderer(false, onLog).apply { preview = onPtyPreview }
         val stderrDisplay = ShellOutputTextRenderer(true, onLog)
         try {
         while (!cancelled && !stream.closed) {
@@ -2010,6 +2027,7 @@ class AdbProtocol private constructor(
 
             val header = readHeader(timeoutMs = 250)
             if (header == null) {
+                if (!isConnected) return false
                 // Publish newline-free prompts without finalizing a partially
                 // received UTF-8 character.
                 stdoutDisplay.flushVisibleFragment()
@@ -2017,6 +2035,7 @@ class AdbProtocol private constructor(
                 continue
             }
 
+            if (skipOtherShellStream(header, stream)) continue
             when (header.command) {
                 A_WRTE -> {
                     val data = readData(header.dataLength) ?: return false
@@ -2046,7 +2065,8 @@ class AdbProtocol private constructor(
             stderrDisplay.finish()
             onLog("=== ADB INTERACTIVE SHELL EXIT: $it ===")
         }
-        return !cancelled
+        if (exitCode == null && !cancelled) onLog("❌ Interactive shell closed without a valid EXIT")
+        return ShellV2EarlyClosePolicy.succeeded(exitCode, cancelled)
         } finally {
             stdoutDisplay.finish()
             stderrDisplay.finish()
@@ -2066,11 +2086,6 @@ class AdbProtocol private constructor(
                 break
             }
             consumeInteractiveShellV2Packets(stream, stdoutDisplay, stderrDisplay, onExit)
-        }
-        if (shouldCloseInteractiveShell() && !isInteractiveShellCloseStdinSent()) {
-            if (writeShellPacket(stream, SHELL_ID_CLOSE_STDIN, EMPTY_PAYLOAD)) {
-                markInteractiveShellCloseStdinSent()
-            }
         }
     }
 
@@ -2118,8 +2133,9 @@ class AdbProtocol private constructor(
                 SHELL_ID_STDOUT -> stdoutDisplay.accept(payload)
                 SHELL_ID_STDERR -> stderrDisplay.accept(payload)
                 SHELL_ID_EXIT -> {
-                    val code = payload.firstOrNull()?.toInt()?.and(0xFF) ?: 0
-                    onExit(code)
+                    val code = ShellV2EarlyClosePolicy.completeExitCode(length, payload)
+                    if (code != null) onExit(code)
+                    else onLog("❌ Interactive shell received an invalid EXIT")
                     stream.closed = true
                     return
                 }
@@ -2129,9 +2145,17 @@ class AdbProtocol private constructor(
         }
     }
 
+    private fun skipOtherShellStream(header: AdbHeader, stream: AdbStream): Boolean {
+        if (packetTargetsLocalStream(header, stream.localId) &&
+            (header.arg0 == stream.remoteId || (header.command == A_CLSE && header.arg0 == 0))) return false
+        if (header.dataLength > 0) readData(header.dataLength)
+        if (header.command == A_WRTE) acknowledgeRemoteClose(header.arg1, header.arg0)
+        return true
+    }
+
     private fun runInteractiveLegacyShell(stream: AdbStream): Boolean {
         onLog("ℹ️ legacy shell: stdout/stderr and exit code are not separated")
-        val display = ShellOutputTextRenderer(false, onLog)
+        val display = ShellOutputTextRenderer(false, onLog).apply { preview = onPtyPreview }
         try {
         while (!cancelled && !stream.closed) {
             drainInteractiveLegacyOutput(stream, display)
@@ -2140,10 +2164,12 @@ class AdbProtocol private constructor(
 
             val header = readHeader(timeoutMs = 250)
             if (header == null) {
+                if (!isConnected) return false
                 display.flushVisibleFragment()
                 continue
             }
 
+            if (skipOtherShellStream(header, stream)) continue
             when (header.command) {
                 A_WRTE -> {
                     stream.remoteId = header.arg0
@@ -2158,7 +2184,7 @@ class AdbProtocol private constructor(
                 A_CLSE -> {
                     if (header.dataLength > 0) readData(header.dataLength)
                     stream.closed = true
-                    break
+                    return !cancelled
                 }
                 else -> {
                     if (header.dataLength > 0) readData(header.dataLength)
@@ -2166,7 +2192,7 @@ class AdbProtocol private constructor(
                 }
             }
         }
-        return !cancelled
+        return false
         } finally {
             display.finish()
         }
@@ -2192,23 +2218,12 @@ class AdbProtocol private constructor(
 
     private fun pollInteractiveShellInput(): ByteArray? = synchronized(interactiveShellLock) {
         val session = interactiveShellSession ?: return@synchronized null
-        if (session.stdinQueue.isEmpty()) null else session.stdinQueue.removeFirst()
-    }
-
-    private fun shouldCloseInteractiveShell(): Boolean = synchronized(interactiveShellLock) {
-        interactiveShellSession?.stopRequested == true
-    }
-
-    private fun isInteractiveShellCloseStdinSent(): Boolean = synchronized(interactiveShellLock) {
-        interactiveShellSession?.closeStdinSent == true
-    }
-
-    private fun markInteractiveShellCloseStdinSent() {
-        synchronized(interactiveShellLock) { interactiveShellSession?.closeStdinSent = true }
+        if (session.stopRequested || session.stdinQueue.isEmpty()) null else session.stdinQueue.removeFirst()
     }
 
     private fun clearInteractiveShellSession() {
         synchronized(interactiveShellLock) { interactiveShellSession = null }
+        onInteractiveChanged?.invoke(false)
     }
 
     data class CapturedShellResult(
@@ -2329,11 +2344,9 @@ class AdbProtocol private constructor(
         val service = "shell,v2,raw:$command"
         if (logOutput) onLog("-> adb shell/v2: $command")
         val stream = openAdbStream(service, logOpen = false) ?: run {
-            if (logOutput) onLog("⚠️ shell_v2 could not open; trying legacy shell")
-            return runShellCommandForResult(
-                command, logOutput = logOutput, forceLegacy = true, captureOutput = captureOutput,
-                redirect = redirect
-            )
+            // OPEN carries the command itself. An absent ACK does not prove it never ran.
+            if (logOutput) onLog("❌ ADB shell outcome unknown. Command was not retried.")
+            return ShellResult("", "", null, false)
         }
 
         val record = newShellRecord("shell_v2", command) ?: run {
@@ -2463,7 +2476,11 @@ class AdbProtocol private constructor(
         }
         try {
             while (!cancelled && !stream.closed) {
-                val header = readHeader(timeoutMs = 30_000) ?: break
+                val header = readHeader(timeoutMs = 30_000) ?: run {
+                    if (!cancelled) onLog("❌ Legacy ADB shell lost its reply before close")
+                    return result(false)
+                }
+                if (skipOtherShellStream(header, stream)) continue
                 when (header.command) {
                     A_WRTE -> {
                         stream.remoteId = header.arg0
@@ -2488,7 +2505,7 @@ class AdbProtocol private constructor(
                     }
                 }
             }
-            return result(!cancelled)
+            return result(false)
         } catch (error: Exception) {
             onLog("❌ ADB legacy shell failure or evidence storage error: ${error.message ?: error.javaClass.simpleName}")
             return try {
@@ -2508,7 +2525,6 @@ class AdbProtocol private constructor(
     private class InteractiveShellSession {
         val stdinQueue: ArrayDeque<ByteArray> = ArrayDeque()
         var stopRequested: Boolean = false
-        var closeStdinSent: Boolean = false
     }
 
     private data class AdbStream(
@@ -3050,6 +3066,7 @@ class AdbProtocol private constructor(
         var idleTimeouts = 0
         var rebootOpenWritten = false
         var rebootAccepted = false
+        val rootReply = if (normalizedService == "root:" || normalizedService == "unroot:") StringBuilder() else null
 
         onLog("-> adb service: $normalizedService")
         try {
@@ -3096,8 +3113,8 @@ class AdbProtocol private constructor(
                     }
                     idleTimeouts++
                     if (idleTimeouts >= 3) {
-                        onLog("ℹ️ ADB service stopped sending data; after $idleTimeouts idle cycles the operation is considered complete.")
-                        return true
+                        onLog("❌ ADB service stopped responding before close")
+                        return false
                     }
                     continue
                 }
@@ -3118,11 +3135,18 @@ class AdbProtocol private constructor(
                         remoteId = header.arg0
                         val data = readData(header.dataLength)
                         sendMessageInternal(A_OKAY, localId, remoteId, EMPTY_PAYLOAD)
+                        if (data == null) return false
+                        if (rootReply != null && rootReply.length < 4096) rootReply.append(String(data, Charsets.UTF_8).take(4096 - rootReply.length))
                         logServiceOutput(data)
                     }
                     A_CLSE -> {
                         if (header.dataLength > 0) readData(header.dataLength)
                         if (remoteId != 0) sendMessageInternal(A_CLSE, localId, remoteId, EMPTY_PAYLOAD)
+                        if (!opened && !oneWayReboot) return false
+                        if (rootReply != null && !AdbServiceCompletionPolicy.rootAccepted(normalizedService, rootReply.toString())) {
+                            onLog("❌ adbd: " + rootReply.toString().trim().ifEmpty { "No confirmation" })
+                            return false
+                        }
                         rebootAccepted = oneWayReboot
                         onLog("=== ADB SERVICE CLOSED ===")
                         return true

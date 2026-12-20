@@ -48,7 +48,7 @@ Direct dependencies declared by the current project include:
 
 Transitive dependencies are resolved by Gradle and may carry additional notices.
 
-The declared adb-kt runtime dependencies include spake2-kt `v1.0.2` (Apache License 2.0), Bouncy Castle Java `1.85` (Bouncy Castle license), Okio JVM `3.18.1` (Apache License 2.0) and Kotlin standard library `2.4.10` (Apache License 2.0).
+The app’s wireless ADB dependencies after applying Gradle constraints include spake2-kt `v1.0.2` (Apache License 2.0), Bouncy Castle Java `1.87` (bcprov, bcpkix, bcutil and bctls, Bouncy Castle license), Okio JVM `3.18.1` (Apache License 2.0) and Kotlin standard library `2.4.10` (Apache License 2.0).
 
 Upstream license references:
 

@@ -25,6 +25,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.descendants
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -130,12 +131,15 @@ class TerminalAndImportAndroidTest {
             scenario.onActivity {
                 assertEquals("Closed Console must not bind hundreds of rows", hiddenRows,
                     it.findViewById<RecyclerView>(R.id.rvConsoleOutput).adapter!!.itemCount)
-                assertTrue(it.findViewById<TextView>(R.id.tvConsolePeek).text.contains("rev27-hidden-219"))
                 it.findViewById<View>(R.id.btnTerminalOpen).performClick()
             }
-            waitUi(scenario) {
-                expanded(it) && it.findViewById<RecyclerView>(R.id.rvConsoleOutput)
-                    .adapter!!.itemCount == vm().terminalSnapshot().size
+            waitUi(scenario, "newest deferred output is visible on open") { activity ->
+                val output = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                expanded(activity) && output.adapter!!.itemCount == vm().terminalSnapshot().size &&
+                    (0 until output.childCount).any { index ->
+                        val row = output.getChildAt(index) as? TextView
+                        row != null && row.text.contains("rev27-hidden-219") && row.getGlobalVisibleRect(Rect())
+                    }
             }
             scenario.onActivity { it.findViewById<View>(R.id.btnConsoleClose).performClick() }
             waitUi(scenario) {
@@ -184,6 +188,93 @@ class TerminalAndImportAndroidTest {
         }
     }
 
+    /** Reproducible load, with no USB commands, root, or access to personal files.
+     * Timings are observations, never pass/fail thresholds on shared CI runners.
+     */
+    @Test fun terminalLoadKeepsNewestRowsAndFiltersShareCopy() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val session = vm()
+            val runtime = Runtime.getRuntime()
+            fun heapKiB() = (runtime.totalMemory() - runtime.freeMemory()) / 1024
+            fun measure(label: String, work: (() -> Unit) -> Unit) {
+                val frames = mutableListOf<Long>()
+                var dropped = 0
+                val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
+                    val duration = metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+                    if (duration > 0) frames.add(duration)
+                    dropped += lost
+                }
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                val initial = heapKiB()
+                var high = initial
+                val pss = android.os.Debug.getPss()
+                scenario.onActivity { it.window.addOnFrameMetricsAvailableListener(listener, handler) }
+                val start = System.nanoTime()
+                try {
+                    work { high = maxOf(high, heapKiB()) }
+                } finally {
+                    scenario.onActivity { it.window.removeOnFrameMetricsAvailableListener(listener) }
+                }
+                val elapsed = (System.nanoTime() - start) / 1_000_000
+                instrumentation.waitForIdleSync()
+                val sorted = frames.sorted()
+                val p95 = if (sorted.isEmpty()) -1L else sorted[(sorted.size * 95 - 1) / 100] / 1000
+                val summary = "stage=$label elapsedMs=$elapsed heapStartKiB=$initial " +
+                    "sampledHeapHighKiB=$high pssStartKiB=$pss pssEndKiB=" + android.os.Debug.getPss() +
+                    " frames=" + sorted.size + " p95Us=$p95 lostMetrics=$dropped"
+                instrumentation.sendStatus(2, android.os.Bundle().apply { putString("nf_profile", summary) })
+            }
+
+            val count = CompactLogRenderPolicy.MAX_VISIBLE_LINES + 200
+            fun burst(label: String) = measure(label) { sample ->
+                repeat(count) { index ->
+                    session.log("> profile-$label-$index")
+                    if (index % 80 == 79) {
+                        sample()
+                        Thread.sleep(25)
+                    }
+                }
+                val last = "> profile-$label-" + (count - 1)
+                waitUntil("full transcript burst") { session.terminalLines.value?.contains(last) == true }
+                val rows = session.terminalSnapshot()
+                assertEquals(CompactLogRenderPolicy.MAX_VISIBLE_LINES, rows.size)
+                assertFalse(rows.contains("> profile-$label-0"))
+                assertTrue(rows.contains(last))
+                sample()
+            }
+
+            scenario.onActivity { assertFalse(expanded(it)) }
+            burst("closed")
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
+            waitUi(scenario) { expanded(it) }
+            burst("open")
+            waitUi(scenario) {
+                it.findViewById<RecyclerView>(R.id.rvConsoleOutput).adapter!!.itemCount ==
+                    CompactLogRenderPolicy.MAX_VISIBLE_LINES
+            }
+
+            val source = File(workspace, "synthetic.log")
+            source.bufferedWriter().use { out ->
+                repeat(8192) { out.appendLine("row=$it adb -s DemoSerial shell id") }
+            }
+            measure("share") { sample ->
+                val copy = SanitizedLogShare.create(source, File(workspace, "copies"),
+                    ReportSanitizer.Scope(workspace = workspace, logFile = source))
+                sample()
+                copy.bufferedReader().useLines { rows ->
+                    var seen = 0
+                    rows.forEach { row ->
+                        assertEquals("row=$seen adb -s " + ReportSanitizer.REDACTED_SERIAL + " shell id", row)
+                        seen++
+                    }
+                    assertEquals(8192, seen)
+                }
+                assertTrue(source.bufferedReader().use { it.readLine() }?.contains("DemoSerial") == true)
+                sample()
+            }
+        }
+    }
+
     @Test fun bareHostEchoRunsWithoutPrefixInAdbTerminal() {
         val previousWindow = prefs.getString("last_window", null)
         try {
@@ -203,6 +294,32 @@ class TerminalAndImportAndroidTest {
                     "A supported host command must not be rejected as ADB batch syntax",
                     vm().logSnapshot().contains(batchHint),
                 )
+                waitUntil("host command complete") { vm().localTerminalRunning.value != true }
+                scenario.onActivity { activity ->
+                    if (!expanded(activity)) activity.findViewById<View>(R.id.btnTerminalOpen).performClick()
+                }
+                waitUi(scenario, "terminal open before live input") { expanded(it) }
+                scenario.onActivity { activity ->
+                    assertEquals(View.GONE, activity.findViewById<View>(R.id.terminalTools).visibility)
+                    activity.findViewById<View>(R.id.btnTerminalTools).performClick()
+                    assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.terminalTools).visibility)
+                    command(activity, "sh")
+                }
+                waitUntil("interactive local session") { vm().interactiveTarget() == "LOCAL · sh" }
+                waitUi(scenario, "contextual shell controls") { activity ->
+                    activity.findViewById<View>(R.id.btnTerminalPalette).visibility == View.GONE &&
+                        activity.findViewById<View>(R.id.terminalKeys).visibility == View.VISIBLE &&
+                        activity.findViewById<TextView>(R.id.btnTerminalStop).text.toString() ==
+                            activity.getString(R.string.terminal_keys_exit)
+                }
+                assertTrue(vm().sendTerminalKeys("export NF_TEST=retained\n".toByteArray()))
+                assertTrue(vm().sendTerminalKeys("echo check-\$NF_TEST\n".toByteArray()))
+                waitUntil("local shell environment") { vm().terminalSnapshot().any { it.contains("check-retained") } }
+                AndroidUiCapture.save(scenario, "terminal-live.png")
+                assertTrue(vm().sendTerminalKeys("exit 7\n".toByteArray()))
+                waitUntil("interactive exit status") {
+                    vm().interactiveTarget() == null && vm().terminalSnapshot().contains("exit: 7")
+                }
             }
         } finally {
             prefs.edit().putString("last_window", previousWindow).commit()
@@ -321,14 +438,19 @@ class TerminalAndImportAndroidTest {
                 active.value = false
                 command(it, "adb shell id")
             }
-            waitUntil { vm().terminalSnapshot().any { it.startsWith("ERROR:") } }
+            val strings = context.withAppLanguage()
+            val offline = strings.getString(R.string.notice_adb_offline)
+            waitUntil { offline in vm().terminalSnapshot() }
+            assertEquals(CompactLogRenderPolicy.Tone.ERROR, CompactLogRenderPolicy.format(offline).tone)
+            val rejected = strings.getString(R.string.notice_command_rejected,
+                strings.getString(R.string.error_no_adb).trimEnd('.'))
             // REV52 rejects an ADB shell with no USB *before* creating a
             // service operation, PREPARING checkpoint, or completion card.
             // The old fixture waited for a service completion which cannot
             // happen by design. Keep the UI regression and verify rejection.
             scenario.onActivity { vm().withTerminalCommand { vm().runAdbShell("id") } }
             waitUntil("REV52 no-USB Shell admission") {
-                vm().terminalSnapshot().any { it.contains("Command was not sent.") }
+                rejected in vm().terminalSnapshot()
             }
             scenario.onActivity {
                 assertTrue("Rejected command collapsed terminal", expanded(it))
@@ -337,17 +459,48 @@ class TerminalAndImportAndroidTest {
                 assertFalse("No-USB rejection created an operation result", vm().operationProgress.value?.finished == true)
                 assertFalse("No-USB rejection persisted PREPARING", File(context.filesDir, "execution-state/last-operation.properties").exists())
                 assertTrue(vm().terminalSnapshot().any { line -> line == "> adb shell id" })
-                assertTrue(vm().terminalSnapshot().any { line -> line.contains("Command was not sent.") })
+                assertTrue(rejected in vm().terminalSnapshot())
                 vm().log("Routine connection inventory fixture")
-                DeviceViewModel::class.java.getDeclaredMethod("notifyLogStorageFailure", Exception::class.java)
-                    .apply { isAccessible = true }.invoke(vm(), java.io.IOException("fixture full disk"))
-                assertTrue(vm().terminalSnapshot().any { line -> line.startsWith("❌ Diagnostic storage error:") })
+                val notifyFailure = DeviceViewModel::class.java
+                    .getDeclaredMethod("notifyLogStorageFailure", Exception::class.java)
+                    .apply { isAccessible = true }
+                val failure = java.io.IOException("fixture full disk")
+                val warning = strings.getString(R.string.notice_storage_write_failed, failure.javaClass.simpleName)
+                repeat(2) { notifyFailure.invoke(vm(), failure) }
+                assertEquals(1, vm().terminalSnapshot().count { line -> line == warning })
+                assertEquals(1, vm().logSnapshot().count { line -> line == warning })
             }
             assertFalse(vm().terminalSnapshot().contains("Routine connection inventory fixture"))
             assertTrue(vm().logSnapshot().contains("Routine connection inventory fixture"))
             scenario.onActivity { vm().clearTerminal(); command(it, "adb devices") }
             waitUntil { vm().terminalSnapshot().any { it == "> adb devices" } }
             AndroidUiCapture.save(scenario, "terminal-command.png")
+            // Reproducible UI sample only. No shell, device or transfer is involved.
+            scenario.onActivity { activity ->
+                val input = activity.findViewById<EditText>(R.id.etCommand)
+                if (input.hasFocus() || ViewCompat.getRootWindowInsets(input)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+                    (field(activity, "consoleDockController") as ConsoleDockController).handleBack()
+                }
+                val model = vm()
+                model.clearTerminal()
+                assertEquals(activity.getString(R.string.log_cleared), model.terminalSnapshot().single())
+                listOf(
+                    "> local pwd", "> [Local] /sdcard/Download/NekoFlash",
+                    "> local ls", "> [Local] error.log", "> [Local] backup.zip",
+                    "> adb shell getprop ro.product.model", "Android SDK", "exit: 0",
+                    "> adb shell ls /sdcard/example.txt", "stderr: No such file or directory", "exit: 1",
+                ).forEach(model::appendLocalTerminalOutput)
+            }
+            waitUi(scenario, "render sample transcript") { activity ->
+                val output = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                // clearTerminal() keeps its localized clearance notice in the live transcript.
+                val snapshot = vm().terminalSnapshot()
+                val position = snapshot.lastIndexOf("exit: 1")
+                val result = output.findViewHolderForAdapterPosition(position)?.itemView as? TextView
+                output.adapter?.itemCount == snapshot.size && result != null &&
+                    result.text.toString() == "exit: 1" && result.currentTextColor == activity.getColor(R.color.log_error)
+            }
+            AndroidUiCapture.save(scenario, "terminal-output.png")
             scenario.onActivity { it.findViewById<View>(R.id.btnConsoleClose).performClick() }
             waitUi(scenario) { BottomSheetBehavior.from(it.findViewById<View>(R.id.consolePanel)).state == BottomSheetBehavior.STATE_COLLAPSED }
             assertFalse(vm().operationActive.value!!)
@@ -441,9 +594,11 @@ class TerminalAndImportAndroidTest {
         }
         scenario.onActivity { activity ->
             assertTrue((field(activity, "consoleDockController") as ConsoleDockController).isExpanded)
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.tvConsolePeek).visibility)
+            visible(activity.findViewById(R.id.terminalTarget))
             assertEquals(activity.getString(R.string.layout_icon_down),
                 activity.findViewById<TextView>(R.id.tvConsoleToggle).text.toString())
+            visible(activity.findViewById(R.id.btnTerminalInfo))
+            visible(activity.findViewById(R.id.btnTerminalCopy))
             visible(activity.findViewById(R.id.btnConsoleLogs))
             visible(activity.findViewById(R.id.btnConsoleClose))
             visible(activity.findViewById(R.id.etCommand))
@@ -484,6 +639,22 @@ class TerminalAndImportAndroidTest {
     }
 
     @Test fun commandsAfterRotationRenderInTheBodyAndKeepTheExpandedHeader() {
+        val key = "terminal_text_size_sp"
+        val previous = if (prefs.contains(key)) prefs.getFloat(key, 0f) else null
+        prefs.edit().remove(key).commit()
+        try {
+            verifyTerminalRotationAndZoom()
+        } finally {
+            if (previous == null) prefs.edit().remove(key).commit()
+            else prefs.edit().putFloat(key, previous).commit()
+        }
+    }
+
+    private fun verifyTerminalRotationAndZoom() {
+        fun assertSize(activity: MainActivity, sp: Int) {
+            assertEquals(activity.getString(R.string.terminal_text_size_value, sp),
+                activity.findViewById<TextView>(R.id.tvTerminalTextSize).text.toString())
+        }
         // Use a parser-level Fastboot error. Unknown Fastboot commands are
         // forwarded as raw wire commands and correctly require a USB device,
         // while this UI test intentionally runs without one.
@@ -493,6 +664,10 @@ class TerminalAndImportAndroidTest {
             showCommandIme(scenario)
             scenario.onActivity { command(it, "fastboot -S invalid_до_поворота49 getvar product") }
             checkRenderedCommand(scenario, "до_поворота49")
+            scenario.onActivity { activity ->
+                val expected = activity.getString(R.string.notice_sparse_limit, "invalid_до_поворота49")
+                assertTrue(vm().terminalSnapshot().any { it.contains(expected) })
+            }
 
             // Keep IME open while rotating, then send through the normal Send
             // button without touching Open again (which could mask the bug).
@@ -502,7 +677,32 @@ class TerminalAndImportAndroidTest {
                 it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && expanded(it)
             }
             showCommandIme(scenario)
-            scenario.onActivity { command(it, "fastboot -S invalid_горизонталь49 getvar product") }
+            // Some keyboards leave only 100 dp in landscape. Verify the input
+            // and output together before hiding the IME, not just after resize.
+            waitUi(scenario, "landscape command line above the keyboard") { activity ->
+                val root = activity.findViewById<View>(R.id.rootCoordinator)
+                val editor = activity.findViewById<View>(R.id.etCommand)
+                val rect = Rect()
+                ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true &&
+                    editor.hasFocus() && editor.getGlobalVisibleRect(rect) && rect.height() == editor.height &&
+                    editor.width > 0 && activity.findViewById<View>(R.id.rvConsoleOutput).height > 0
+            }
+            scenario.onActivity {
+                visible(it.findViewById(R.id.btnSend))
+                visible(it.findViewById(R.id.terminalTarget))
+                command(it, "fastboot -S invalid_горизонталь49 getvar product")
+            }
+            waitUi(scenario, "landscape reply visible before keyboard dismissal") { activity ->
+                val output = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                val position = vm().terminalSnapshot().indexOfLast {
+                    it.startsWith("❌") && it.contains("горизонталь49")
+                }
+                val reply = if (position >= 0) output.findViewHolderForAdapterPosition(position)?.itemView as? TextView else null
+                val rect = Rect()
+                reply != null && reply.text.contains("горизонталь49") &&
+                    reply.getGlobalVisibleRect(rect) && rect.height() > 0
+            }
+            AndroidUiCapture.save(scenario, "terminal-landscape-ime.png")
             checkRenderedCommand(scenario, "горизонталь49")
             AndroidUiCapture.save(scenario, "terminal-rotated-command-landscape.png")
 
@@ -514,7 +714,20 @@ class TerminalAndImportAndroidTest {
             showCommandIme(scenario)
             scenario.onActivity { command(it, "fastboot -S invalid_портрет49 getvar product") }
             checkRenderedCommand(scenario, "портрет49")
+            scenario.onActivity {
+                it.findViewById<View>(R.id.btnTerminalTools).performClick()
+                assertSize(it, 10)
+                it.findViewById<View>(R.id.btnTerminalZoomIn).performClick()
+                assertSize(it, 11)
+            }
             scenario.recreate()
+            scenario.onActivity {
+                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.terminalTools).visibility)
+                assertSize(it, 11)
+                it.findViewById<View>(R.id.btnTerminalZoomOut).performClick()
+                assertSize(it, 10)
+                it.findViewById<View>(R.id.btnTerminalTools).performClick()
+            }
             scenario.onActivity { command(it, "fastboot -S invalid_пересоздание49 getvar product") }
             checkRenderedCommand(scenario, "пересоздание49")
             AndroidUiCapture.save(scenario, "terminal-rotated-command-portrait.png")
@@ -549,6 +762,10 @@ class TerminalAndImportAndroidTest {
         val oldScale = shell("settings get system font_scale").toFloatOrNull() ?: 1f
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             try {
+                scenario.onActivity { activity ->
+                    val route = activity.getString(R.string.terminal_welcome_transport)
+                    assertTrue(vm().terminalSnapshot().first().contains(route))
+                }
                 setFontScaleForTest(1.3f)
                 waitUi(scenario) { it.resources.configuration.fontScale >= 1.29f }
                 scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
@@ -566,6 +783,11 @@ class TerminalAndImportAndroidTest {
                     assertTrue("IME must remain inline on rotation",
                         info.imeOptions and EditorInfo.IME_FLAG_NO_FULLSCREEN != 0)
                     editor.setText("adb shell echo draft")
+                }
+                scenario.onActivity { activity ->
+                    val warning = activity.getString(R.string.battery_long_operation_hint)
+                    assertTrue("Font changes must not repeat the battery warning",
+                        vm().terminalSnapshot().count { it == warning } <= 1)
                 }
                 AndroidUiCapture.save(scenario, "terminal-keyboard.png")
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
@@ -695,6 +917,9 @@ class TerminalAndImportAndroidTest {
             scenario.onActivity { activity ->
                 val editor = activity.findViewById<PtyInputEditText>(R.id.etCommand)
                 val sent = mutableListOf<ByteArray>()
+                val originalReview = requireNotNull(editor.reviewPaste)
+                val reviews = mutableListOf<String>()
+                editor.reviewPaste = { reviews.add(it) }
                 editor.configurePty(
                     rawMode = { true },
                     sink = { bytes -> sent.add(bytes.copyOf()); true }
@@ -722,9 +947,19 @@ class TerminalAndImportAndroidTest {
                     // Test the actual Android context-menu paste route,
                     // not only IME commitText. Never read the user's clipboard.
                     val clipboard = activity.getSystemService(ClipboardManager::class.java)
-                    clipboard.setPrimaryClip(ClipData.newPlainText("REV38 fixture", "echo Байт\n"))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("REV38 fixture", "echo Байт"))
                     assertTrue(editor.onTextContextMenuItem(android.R.id.paste))
-                    assertArrayEquals("echo Байт\n".toByteArray(Charsets.UTF_8), sent.last())
+                    assertArrayEquals("echo Байт".toByteArray(Charsets.UTF_8), sent.last())
+                    assertTrue(reviews.isEmpty())
+                    val count = sent.size
+                    val trailingEnter = "echo Байт\n"
+                    val twoPhones = "adb shell id\r\nlocal id"
+                    clipboard.setPrimaryClip(ClipData.newPlainText("REV38 fixture", trailingEnter))
+                    assertTrue(editor.onTextContextMenuItem(android.R.id.paste))
+                    assertTrue(input.commitText(twoPhones, 1))
+                    assertTrue(input.setComposingText(twoPhones, 1))
+                    assertEquals(listOf(trailingEnter, twoPhones, twoPhones), reviews)
+                    assertEquals("Pasting Enter must not submit a command", count, sent.size)
                     if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
                     else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
 
@@ -749,12 +984,44 @@ class TerminalAndImportAndroidTest {
                     assertTrue(rejected.commitText("local", 1))
                     assertTrue(editor.text.toString().contains("local"))
                 } finally {
+                    editor.reviewPaste = originalReview
                     editor.configurePty(
-                        rawMode = { vm().isInteractiveAdbShellActive() },
-                        sink = { bytes -> vm().sendInteractiveAdbShellBytes(bytes) }
+                        rawMode = { vm().interactiveIdentity() != null },
+                        sink = { bytes -> vm().sendTerminalKeys(bytes) }
                     )
                     editor.text?.clear()
                 }
+            }
+
+            // Exercise the real chooser and palette as well as the raw IME boundary.
+            lateinit var dialog: AlertDialog
+            fun rows() = (dialog.window!!.decorView as android.view.ViewGroup).descendants
+                .filterIsInstance<android.widget.ListView>().first { it.adapter != null && it.isShown }
+            val before = vm().terminalSnapshot().count { it == "> adb shell id" }
+            scenario.onActivity { activity ->
+                val controls = field(activity, "terminalControls") as TerminalControls
+                dialog = requireNotNull(controls.review("adb shell id\nlocal pwd"))
+            }
+            AndroidUiCapture.save(scenario, "terminal-paste.png")
+            scenario.onActivity { activity ->
+                val list = rows()
+                assertEquals(2, list.count)
+                assertTrue(list.getItemAtPosition(0).toString().startsWith("ADB"))
+                assertTrue(list.getItemAtPosition(1).toString().startsWith("LOCAL"))
+                assertTrue(list.performItemClick(list.getChildAt(0), 0, 0L))
+                val editor = activity.findViewById<EditText>(R.id.etCommand)
+                assertEquals("adb shell id", editor.text.toString())
+                assertEquals("ADB", activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
+                editor.setText("adb shell")
+                dialog = (field(activity, "terminalControls") as TerminalControls).search()
+            }
+            AndroidUiCapture.save(scenario, "terminal-palette.png")
+            scenario.onActivity { activity ->
+                val list = rows()
+                val index = (0 until list.count).first { list.getItemAtPosition(it) == "adb shell id" }
+                assertTrue(list.performItemClick(list.getChildAt(index - list.firstVisiblePosition), index, index.toLong()))
+                assertEquals("adb shell id", activity.findViewById<EditText>(R.id.etCommand).text.toString())
+                assertEquals(before, vm().terminalSnapshot().count { it == "> adb shell id" })
             }
         }
     }

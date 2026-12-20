@@ -27,6 +27,14 @@ internal class PtyInputEditText @JvmOverloads constructor(
     private var rawMode: () -> Boolean = { false }
     private var sink: (ByteArray) -> Boolean = { false }
     // Shared by the view's InputConnection wrappers and the paste menu.
+    var reviewPaste: ((String) -> Unit)? = null
+    private fun needsReview(text: CharSequence?): Boolean {
+        val content = text?.toString() ?: return false
+        if ('\n' !in content && '\r' !in content) return false
+        val review = reviewPaste ?: return false
+        review(content)
+        return true
+    }
     private var composing: String = ""
     private var previousRawMode: Boolean? = null
 
@@ -65,6 +73,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
         return object : InputConnectionWrapper(base, true) {
 
             override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                if (needsReview(text)) return true
                 if (!raw()) {
                     composing = ""
                     return super.setComposingText(text, newCursorPosition)
@@ -76,6 +85,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             }
 
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                if (text != "\n" && text != "\r" && needsReview(text)) return true
                 if (!raw()) {
                     composing = ""
                     return super.commitText(text, newCursorPosition)
@@ -174,10 +184,12 @@ internal class PtyInputEditText @JvmOverloads constructor(
     }
 
     override fun onTextContextMenuItem(id: Int): Boolean {
-        if (raw() && (id == android.R.id.paste || id == android.R.id.pasteAsPlainText)) {
+        if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             val clip = clipboard?.primaryClip
             val text = clip?.getItemAt(0)?.coerceToText(context)
+            if (needsReview(text)) return true
+            if (!raw()) return super.onTextContextMenuItem(id)
             if (text == null || !emitText(text)) return false
             composing = ""
             return true

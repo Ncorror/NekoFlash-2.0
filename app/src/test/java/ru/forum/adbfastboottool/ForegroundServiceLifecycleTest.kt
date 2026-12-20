@@ -167,7 +167,10 @@ class ForegroundServiceLifecycleTest {
         assertNull(shadowOf(app).nextStartedService)
         assertEquals(previous, journal.readOperation())
         assertFalse(session.operationActive.value!!)
-        assertTrue(session.logSnapshot().any { it.contains("Command was not sent.") })
+        val strings = app.withAppLanguage()
+        val rejected = strings.getString(R.string.notice_command_rejected,
+            strings.getString(R.string.error_no_fastboot).trimEnd('.'))
+        assertTrue(session.logSnapshot().any { it.contains(rejected) })
     }
 
     @Test fun realViewModelRecreationRestoresDraftWithoutSubmittingWork() {

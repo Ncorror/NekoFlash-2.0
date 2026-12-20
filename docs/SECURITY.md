@@ -27,6 +27,10 @@ Raw logs can contain commands, serials, paths, USB metadata, Wireless debugging 
 
 The shareable sanitizer covers structured serial/account/device fields, sensitive properties and explicit ADB/Fastboot `-s SERIAL` selectors. The historical signed alpha11 APK predates the selector-specific hardening, so alpha11 users should still manually review sanitized material before publication.
 
+In the Beta 1 branch, FileProvider exposes only the `shared-logs/` cache subdirectory. Log sharing streams a filtered copy with a temporary read grant. The filter also recognizes localized serial mismatch messages, repeated and attached `-s` options, USB bus paths, Wireless debugging endpoints and Mi identifiers in known messages. The `-S` sparse size remains visible.
+
+The full ZIP uses a user-selected document and includes raw diagnostics. Terminal copy and selection preserve the requested text. Marking clipboard data sensitive leaves its content intact. Review it before sharing.
+
 ## Xiaomi session
 
 The optional Xiaomi flow uses official Xiaomi account/unlock endpoints. WebView cookies can persist across launches and are reused when valid. Explicit Logout clears the WebView cookies. Back/cancel is not equivalent to Logout.

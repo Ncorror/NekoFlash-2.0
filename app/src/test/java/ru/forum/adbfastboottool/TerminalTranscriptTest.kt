@@ -94,6 +94,34 @@ class TerminalTranscriptTest {
         )
     }
 
+    @Test fun previewFollowsWrappedBufferWithoutReplacingStoredRows() {
+        val transcript = TerminalTranscript()
+        transcript.preview = "prompt"
+        assertEquals(listOf("prompt"), transcript.snapshot())
+        val limit = CompactLogRenderPolicy.MAX_VISIBLE_LINES
+        repeat(limit + 10) { transcript.append("row-$it") }
+        val snapshot = transcript.snapshot()
+        assertEquals(limit + 1, snapshot.size)
+        assertEquals("row-10", snapshot.first())
+        assertEquals("row-" + (limit + 9), snapshot[limit - 1])
+        assertEquals("prompt", snapshot.last())
+        transcript.preview = ""
+        assertEquals(snapshot.dropLast(1), transcript.snapshot())
+    }
+
+    @Test fun publishingANewPreviewDoesNotMutatePriorSnapshots() {
+        val transcript = TerminalTranscript()
+        transcript.append("first")
+        transcript.preview = "typing"
+        val before = transcript.snapshot()
+        transcript.preview = ""
+        transcript.append("done")
+        assertEquals(listOf("first", "typing"), before)
+        assertEquals(listOf("first", "done"), transcript.snapshot())
+        transcript.clear()
+        assertEquals(listOf("first", "typing"), before)
+    }
+
     @Test fun clipboardTextContainsEveryRetainedLineInOrderIncludingDuplicates() {
         val lines = listOf("first", "same", "same", "last")
         assertEquals("first\nsame\nsame\nlast", TerminalTranscript.plainText(lines))

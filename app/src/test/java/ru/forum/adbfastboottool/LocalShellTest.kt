@@ -63,6 +63,32 @@ class LocalShellTest {
         assertFalse(File(home, "bin/run-as").exists())
     }
 
+    @Test fun shellPreviewReportsOnlyRealTruncationAndKeepsTheExitCode() = withWorkspace { home ->
+        val marker = "! preview shortened"
+        val shell = LocalShell({ it.usableSpace }, home, File("/bin/sh"), truncationNotice = { marker })
+        suspend fun run(line: String, expectedRows: Int, expectedWarnings: Int, exit: Int = 0): List<String> {
+            val stream = mutableListOf<String>()
+            val result = home.runCommand(shell, line, stream)
+            assertEquals(exit, result.exitCode)
+            assertEquals(stream, result.lines)
+            assertEquals(expectedRows + expectedWarnings, stream.size)
+            assertEquals(expectedWarnings, stream.count { it == marker })
+            return stream
+        }
+        fun numbers(n: Int) = "i=0; while [ \"\$i\" -lt $n ]; do i=\$((i+1)); echo \"\$i\"; done"
+        val full = run(numbers(200), 200, 0)
+        val trimmed = run(numbers(205) + "; exit 7", 200, 1, 7)
+        assertEquals(full, trimmed.take(200))
+        assertEquals(marker, trimmed.last())
+        run("printf '%08192d\\n' 0", 1, 0)
+        val wide = run("printf '%08191d🚀\\n%s\\n' 0 done", 2, 1)
+        assertEquals(8191, wide.first().length)
+        assertEquals("done", wide.last())
+        val block = "printf '%08192d\\n' 0 0 0 0 0 0 0 0"
+        run(block, 8, 0)
+        run("$block; echo extra; echo another", 8, 1)
+    }
+
     @Test fun workingDirectoryPersistsBetweenCommands() = withWorkspace { home ->
         val child = File(home, "ROM files").apply { mkdir() }
         val shell = newShell(home)

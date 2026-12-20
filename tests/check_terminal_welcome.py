@@ -18,10 +18,28 @@ assert test_file.is_file()
 assert 'TerminalWelcomeMessage.build(application)' in vm
 assert 'private val transcript = TerminalTranscript().apply {' in vm
 assert 'private val transcript = TerminalTranscript()\n' not in vm
-assert 'TerminalWelcomeMessage.isWelcomeLine(item.text)' in adapter
-assert 'TerminalWelcomeMessage.TEXT_SIZE_SP' in adapter
-assert 'TextUtils.TruncateAt.END' in adapter
-assert 'SpannableString(line)' in adapter
+assert 'item.text == welcomeText' in adapter
+assert 'setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)' in adapter
+assert 'TextUtils.TruncateAt' not in adapter and 'takeToDisplayWidth' not in welcome
+assert 'TerminalWelcomeMessage.showReference(this)' in activity
+assert 'setOnCheckedChangeListener { _, checked -> wrap(checked) }' in activity
+assert 'wrap(true)' in activity and 'HorizontalScrollView' in activity
+res = root / 'app/src/main/res'
+a = '{http://schemas.android.com/apk/res/android}'
+line = ET.parse(res / 'layout/item_console_line.xml').getroot()
+assert line.get(a+'textIsSelectable') == 'true'
+assert not any(a+k in line.attrib for k in ('ellipsize', 'maxLines', 'singleLine'))
+screen = ET.parse(res / 'layout/activity_main.xml')
+header = screen.find(f".//*[@{a}id='@+id/consoleHeader']")
+assert screen.find(f".//*[@{a}id='@+id/terminalTools']").get(a+'visibility') == 'gone'
+assert header.find(f"*[@{a}id='@+id/terminalTarget']") is not None
+toolbar = screen.find(f".//*[@{a}id='@+id/terminalToolbar']")
+assert toolbar is not None
+for name in ('btnTerminalZoomIn', 'btnTerminalZoomOut', 'btnConsoleLogs', 'btnTerminalInfo', 'btnTerminalCopy'):
+    container = toolbar if 'Zoom' in name else header
+    button = container.find(f"*[@{a}id='@+id/{name}']")
+    assert button is not None and button.get(a+'contentDescription')
+    assert all(button.get(a+'layout_'+d) == '48dp' for d in ('height','width'))
 assert 'NEKO_USE_DEVICE_BINARIES' not in welcome + adapter + local_shell + vm + activity
 assert 'device_binaries_enabled' not in local_shell + vm + activity
 assert 'isDeviceBinariesEnabled' not in local_shell + vm + activity
@@ -45,8 +63,7 @@ assert 'fun submitLocalTerminalScriptCommand(' in vm
 assert 'FastbootShellBridge' in vm
 assert 'fastbootCommand = { arguments, directory ->' in vm
 
-assert 'private const val WIDTH = 48' in welcome
-assert 'const val TEXT_SIZE_SP = 9f' in welcome
+assert 'fun summary(' in welcome and 'fun showReference(' in welcome
 for key in (
     'terminal_welcome_title', 'terminal_welcome_subtitle', 'terminal_welcome_environment',
     'terminal_welcome_host_value', 'terminal_welcome_abi_label', 'terminal_welcome_workspace_value',
@@ -108,13 +125,19 @@ for values_file in (root / 'app/src/main/res').glob('values*/*.xml'):
 
 for color_file in (root/'app/src/main/res/values/colors.xml', root/'app/src/main/res/values-notnight/colors.xml'):
     color_root = ET.parse(color_file).getroot()
-    color_names = {item.attrib['name'] for item in color_root.findall('color')}
-    for key in (
-        'terminal_welcome_frame', 'terminal_welcome_title', 'terminal_welcome_cyan',
-        'terminal_welcome_section', 'terminal_welcome_label', 'terminal_welcome_source',
-        'terminal_welcome_enabled', 'terminal_welcome_reset', 'terminal_welcome_help',
-        'terminal_welcome_note', 'terminal_welcome_text',
-    ):
-        assert key in color_names, f'{color_file}: missing {key}'
-
-print('PASS terminal: full framed welcome, environment and routing details, dark/light semantic colors, no obsolete export setup, Android host shell remains default')
+    colors = {item.attrib['name']: item.text for item in color_root.findall('color')}
+    def luminance(code):
+        channels = [int(code[i:i+2],16)/255 for i in (1,3,5)]
+        r,g,b = [x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4 for x in channels]
+        return .2126*r + .7152*g + .0722*b
+    # The same inset color sits behind selected filenames and command panels.
+    assert 'chosen -> R.color.accent_soft' in (java / 'AdbDeviceFilesDialog.kt').read_text(encoding='utf-8')
+    low, high = sorted([luminance(colors['bg_elevated']), luminance(colors['accent_soft'])])
+    assert (high+.05)/(low+.05) >= 4.5, (color_file, 'selected filename')
+    for name in ('command', 'success', 'error', 'warning', 'hint', 'system', 'info', 'local_output',
+                 'transport', 'fastboot', 'file', 'data', 'operation', 'inventory'):
+        bg = 'bg_elevated' if name == 'command' else 'bg_console'
+        low, high = sorted([luminance(colors[bg]), luminance(colors['log_'+name])])
+        contrast = (high+.05)/(low+.05)
+        assert contrast >= 4.5, (color_file, name, contrast)
+print('PASS terminal: wrapping intro, selectable output, toolbar, both palettes, shell and routing')

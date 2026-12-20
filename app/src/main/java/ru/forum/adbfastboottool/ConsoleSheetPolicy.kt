@@ -18,6 +18,15 @@ object ConsoleSheetPolicy {
             chromeHeightPx.coerceAtLeast(0)
         ).coerceAtLeast(0)
 
+    enum class Layout { DOCKED, FULL_HEIGHT, INLINE }
+
+    // Use the resized window, not orientation or a potentially stale IME flag.
+    fun layout(height: Int, usbHeight: Int, minimumPanelHeight: Int): Layout = when {
+        height < minimumPanelHeight -> Layout.INLINE
+        height - usbHeight < minimumPanelHeight -> Layout.FULL_HEIGHT
+        else -> Layout.DOCKED
+    }
+
     enum class StableState {
         COLLAPSED,
         HALF_EXPANDED,

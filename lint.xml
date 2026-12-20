@@ -10,10 +10,12 @@
         <ignore regexp="A newer version of androidx[.]core:core-ktx than 1[.]17[.]0 is available" />
     </issue>
 
-    <!-- Lint flags an unused EST helper and abstract BCJSSE methods in these
-         pinned jars. adb-kt uses lightweight TLS and PEM/X.509 utilities. -->
+    <!-- BC 1.87: JcaJceUtils.getTrustAllTrustManager (EST, unused) and four
+         abstract BCX509ExtendedTrustManager methods. adb-kt v1.0.13 uses
+         lightweight TLS and PEM/X.509 utilities. Scope to the two reviewed
+         Gradle cache entries. Recheck both libraries before any update. -->
     <issue id="TrustAllX509TrustManager">
-        <ignore regexp="(^|/)org[.]bouncycastle/bcpkix-jdk18on/1[.]85/[0-9a-f]+/bcpkix-jdk18on-1[.]85[.]jar$" />
-        <ignore regexp="(^|/)org[.]bouncycastle/bctls-jdk18on/1[.]85/[0-9a-f]+/bctls-jdk18on-1[.]85[.]jar$" />
+        <ignore regexp="(^|/)org[.]bouncycastle/bcpkix-jdk18on/1[.]87/ce798f0dafb058963024bbe1096f77192cf3edd7/bcpkix-jdk18on-1[.]87[.]jar$" />
+        <ignore regexp="(^|/)org[.]bouncycastle/bctls-jdk18on/1[.]87/e70ac83400611572faf3022b96247a1fb3171272/bctls-jdk18on-1[.]87[.]jar$" />
     </issue>
 </lint>

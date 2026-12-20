@@ -21,6 +21,15 @@ object AdbServiceCompletionPolicy {
         USER_CANCELLED
     }
 
+    fun rootAccepted(service: String, response: String): Boolean {
+        val message = response.trim().lowercase(Locale.US)
+        return when (service) {
+            "root:" -> message == "adbd is already running as root" || message.startsWith("restarting adbd as root")
+            "unroot:" -> message == "adbd not running as root" || message.startsWith("restarting adbd as non root")
+            else -> false
+        }
+    }
+
     fun normalizeRebootService(target: String?): String {
         val normalized = target.orEmpty().trim().lowercase(Locale.US)
         return when (normalized) {

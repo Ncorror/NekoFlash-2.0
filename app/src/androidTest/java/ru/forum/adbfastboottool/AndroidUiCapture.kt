@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 
 /** Wait for rendered frames, not just an empty main-thread message queue. */
 internal object AndroidUiCapture {
-    fun save(scenario: ActivityScenario<MainActivity>, name: String, directory: String = "ui-test-output") {
+    fun <A : android.app.Activity> save(scenario: ActivityScenario<A>, name: String, directory: String = "ui-test-output") {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val frames = CountDownLatch(1)
         scenario.onActivity { activity ->
@@ -20,6 +20,12 @@ internal object AndroidUiCapture {
             }
         }
         assertTrue("Window did not render", frames.await(5, TimeUnit.SECONDS))
+        saveDisplay(name, directory)
+    }
+
+    /** Recents belongs to the launcher. A stopped activity cannot post animation frames. */
+    fun saveDisplay(name: String, directory: String = "ui-test-output") {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.uiAutomation.waitForIdle(200, 5000)
         val output = File(instrumentation.targetContext.filesDir, directory).also { it.mkdirs() }
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())

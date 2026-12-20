@@ -15,6 +15,15 @@ def releaseSigningReady = [
 ].every { value -> value != null && !value.trim().isEmpty() } &&
         file(releaseKeystorePath ?: "__missing_keystore__").isFile()
 
+// Number DEV builds within the build workflow, independently of signed releases.
+// A retry has a distinct label, but still represents the same source revision.
+def devNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: System.getenv('NEKOFLASH_BUILD_NUMBER') ?: '').trim()
+def devAttempt = (System.getenv('GITHUB_RUN_ATTEMPT') ?: '1').trim()
+if (devNumber && (!(devNumber ==~ /[1-9][0-9]*/) || !(devAttempt ==~ /[1-9][0-9]*/) ||
+        devNumber.toBigInteger() > 2099000000)) {
+    throw new GradleException('Invalid DEV build number or attempt')
+}
+
 android {
     namespace = 'ru.forum.adbfastboottool'
     compileSdk = 36
@@ -66,13 +75,14 @@ android {
         minSdk = 26
         targetSdk = 34
         testInstrumentationRunner = 'ru.forum.adbfastboottool.NekoFlashAndroidTestRunner'
-        versionCode = 238
-        versionName = "6.0.0-alpha15"
+        versionCode = 239
+        versionName = "6.0.0-beta1"
         def buildCommit = (System.getenv("GITHUB_SHA") ?: System.getenv("NEKOFLASH_BUILD_COMMIT") ?: "local").trim()
         def buildRunId = (System.getenv("GITHUB_RUN_ID") ?: System.getenv("NEKOFLASH_BUILD_RUN_ID") ?: "local").trim()
         buildConfigField("String", "BUILD_COMMIT", "\"${buildCommit.replace('\\', '_').replace('\"', '_')}\"")
         buildConfigField("String", "BUILD_RUN_ID", "\"${buildRunId.replace('\\', '_').replace('\"', '_')}\"")
-        buildConfigField("String", "BUILD_ID", "\"6.0.0-alpha15+${buildCommit.take(12)}.${buildRunId}\"")
+        // androidTest also inherits this field, but its own BuildConfig has no VERSION_NAME.
+        buildConfigField("String", "BUILD_ID", "ru.forum.adbfastboottool.BuildConfig.VERSION_NAME + \"+${buildCommit.take(12)}.${buildRunId}\"")
         externalNativeBuild {
             cmake {
                 cppFlags("-std=c++17 -Wall -Wextra -Werror")
@@ -106,7 +116,12 @@ android {
             // DEV builds coexist with the original signed NekoFlash package.
             // Never require uninstalling the user's proven release version for UI smoke tests.
             applicationIdSuffix = ".dev"
-            versionNameSuffix = "-dev"
+            if (devNumber) {
+                def retry = devAttempt == '1' ? '' : "-r${devAttempt}"
+                versionNameSuffix = ".${devNumber}${retry}-dev"
+            } else {
+                versionNameSuffix = "-dev"
+            }
             minifyEnabled = false
         }
     }
@@ -132,6 +147,13 @@ android {
 
 apply from: 'launcher-palette.gradle'
 androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        if (devNumber) {
+            variant.outputs.each { output ->
+                output.versionCode.set(1000000 + devNumber.toInteger())
+            }
+        }
+    }
     onVariants(selector().all()) { variant ->
         variant.sources.res.addGeneratedSourceDirectory(launcherPaletteTask, { it.outputDirectory })
     }
@@ -154,6 +176,13 @@ dependencies {
     implementation('androidx.recyclerview:recyclerview:1.4.0')
     implementation('com.google.android.material:material:1.14.0')
     implementation('com.github.rhythmcache:adb-kt:1.0.13')
+
+    // Keep the four wireless ADB runtime components on the same patched release.
+    constraints {
+        ['bcprov', 'bcpkix', 'bcutil', 'bctls'].each { module ->
+            implementation("org.bouncycastle:${module}-jdk18on:1.87")
+        }
+    }
 
     // ViewModel + LiveData
     implementation('androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0')

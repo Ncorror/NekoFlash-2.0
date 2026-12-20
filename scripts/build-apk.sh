@@ -156,9 +156,7 @@ mkdir -p forum-build
 rm -f forum-build/*.apk forum-build/checksums-sha256.txt
 
 if [[ "$MODE" == "debug" || "$MODE" == "all" ]]; then
-  DEBUG_APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -1 || true)"
-  [[ -n "$DEBUG_APK" && -f "$DEBUG_APK" ]] || { echo "ERROR: Debug APK not found." >&2; exit 1; }
-  cp "$DEBUG_APK" "forum-build/NekoFlash-${VERSION_NAME}-debug.apk"
+  python3 scripts/stage_debug_apk.py app/build/outputs/apk/debug forum-build
 fi
 
 if [[ "$MODE" == "release" || "$MODE" == "all" ]]; then
