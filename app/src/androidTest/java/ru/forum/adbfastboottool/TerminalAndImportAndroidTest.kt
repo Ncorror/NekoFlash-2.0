@@ -844,6 +844,11 @@ class TerminalAndImportAndroidTest {
                 reply != null && reply.text.contains("горизонталь49") &&
                     reply.getGlobalVisibleRect(rect) && rect.height() > 0
             }
+            waitUi(scenario, "landscape keyboard keeps the base keys reachable") {
+                val keys = it.findViewById<View>(R.id.terminalKeys)
+                val rect = Rect()
+                keys.getGlobalVisibleRect(rect) && rect.width() == keys.width && rect.height() == keys.height
+            }
             AndroidUiCapture.save(scenario, "terminal-landscape-ime.png")
             checkRenderedCommand(scenario, "горизонталь49")
             AndroidUiCapture.save(scenario, "terminal-rotated-command-landscape.png")

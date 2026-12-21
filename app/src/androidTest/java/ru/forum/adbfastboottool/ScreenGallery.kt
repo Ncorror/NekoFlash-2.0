@@ -27,8 +27,8 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         scenario.onActivity { assertTrue(it.findViewById<View>(id).performClick()) }
     }
 
-    private fun waitForUi(description: String, condition: (MainActivity) -> Boolean) {
-        val end = SystemClock.uptimeMillis() + 10_000
+    private fun waitForUi(description: String, timeoutMs: Long = 10_000L, condition: (MainActivity) -> Boolean) {
+        val end = SystemClock.uptimeMillis() + timeoutMs
         do {
             var ready = false
             scenario.onActivity { ready = condition(it) }
@@ -153,7 +153,10 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
             check(SystemClock.uptimeMillis() < deadline) { "Recents did not return to $expectedPackage" }
             SystemClock.sleep(40)
         }
-        waitForUi("resumed task after Recents") {
+        // API 26 can spend the full 10s launch timeout pausing System UI. Give
+        // the same task a chance to resume before ActivityScenario closes it.
+        val resumeTimeout = if (android.os.Build.VERSION.SDK_INT == 26) 20_000L else 10_000L
+        waitForUi("resumed task after Recents", resumeTimeout) {
             it.lifecycle.currentState == Lifecycle.State.RESUMED && it.hasWindowFocus() &&
                 it.taskId == taskId && it.findViewById<View>(R.id.pageHome).isShown
         }

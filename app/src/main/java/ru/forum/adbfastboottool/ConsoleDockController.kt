@@ -26,8 +26,8 @@ internal class ConsoleDockController(
     private val root: View by lazy { activity.findViewById(R.id.rootCoordinator) }
     private val panel: LinearLayout by lazy { activity.findViewById(R.id.consolePanel) }
     private val handle: View by lazy { activity.findViewById(R.id.consoleResizeHandle) }
-    private val header: View by lazy { activity.findViewById(R.id.consoleHeader) }
-    private val body: View by lazy { activity.findViewById(R.id.consoleBody) }
+    private val header: LinearLayout by lazy { activity.findViewById(R.id.consoleHeader) }
+    private val body: LinearLayout by lazy { activity.findViewById(R.id.consoleBody) }
     private val tools: LinearLayout by lazy { activity.findViewById(R.id.terminalTools) }
     private val status: View by lazy { activity.findViewById(R.id.terminalOperationStatus) }
     private var layout = ConsoleSheetPolicy.Layout.DOCKED
@@ -289,10 +289,26 @@ internal class ConsoleDockController(
         )
         // Keep room for a reply and one input line even with a tall landscape IME.
         val available = targetHeight - (if (status.isVisible) status.height else 0)
-        val wide = keysRequested && root.width >= dp(616) && available < dp(184)
+        // A 320dp-tall phone may have only 50dp below the header with the IME open.
+        // Move only the key strip. The editor must keep its InputConnection.
+        val inHeader = available < dp(100) && root.width >= dp(500)
+        val container = if (inHeader) header else body
+        if (tools.parent !== container) {
+            (tools.parent as LinearLayout).removeView(tools)
+            val target = header.findViewById<View>(R.id.terminalTarget)
+            target.layoutParams = (target.layoutParams as LinearLayout.LayoutParams).apply {
+                width = if (inHeader) dp(94) else 0
+                weight = if (inHeader) 0f else 1f
+            }
+            if (inHeader) header.addView(tools, 1, LinearLayout.LayoutParams(0, dp(48), 1f))
+            else body.addView(tools, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val wide = keysRequested && available < dp(184) &&
+            root.width >= dp(if (inHeader) 896 else 616)
         val doubleRow = keysRequested && !wide && available >= dp(144)
-        val height = if (doubleRow || available >= dp(112)) dp(48) else dp(36)
-        tools.isVisible = available >= height + dp(40)
+        val height = if (inHeader || doubleRow || available >= dp(112)) dp(48) else dp(36)
+        tools.isVisible = inHeader || available >= height + dp(40)
         extra.isVisible = doubleRow || wide
         val base = tools.getChildAt(1) as LinearLayout
         if (base.childCount == 8) {

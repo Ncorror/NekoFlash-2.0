@@ -47,6 +47,7 @@ internal class TerminalControls(
     private var lastSession: Any? = null
     private var ticking: DeviceViewModel.TerminalRun? = null
     private var timer: Job? = null
+    private var busyNotice: Toast? = null
 
     init {
         target.setOnClickListener {
@@ -124,12 +125,16 @@ internal class TerminalControls(
     }
 
     fun busy() {
-        Toast.makeText(screen, R.string.terminal_busy_draft, Toast.LENGTH_SHORT).show()
+        busyNotice?.cancel()
+        busyNotice = Toast.makeText(screen, R.string.terminal_busy_draft, Toast.LENGTH_SHORT)
+        busyNotice?.show()
     }
 
     // One ephemeral line per command, independent of the transcript and copy buffer.
     private fun track(owner: DeviceViewModel.TerminalRun?) {
         if (owner === ticking) return
+        busyNotice?.cancel()
+        busyNotice = null
         ticking = owner
         timer?.cancel()
         activityLine.isVisible = false
