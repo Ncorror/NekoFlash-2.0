@@ -85,6 +85,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var usbManager: UsbManager
     private lateinit var rvConsoleOutput: RecyclerView
+    private lateinit var consoleSelection: ConsoleSelection
     private lateinit var consoleLogAdapter: ConsoleLogAdapter
     private lateinit var etCommand: PtyInputEditText
     private lateinit var terminalControls: TerminalControls
@@ -130,7 +131,6 @@ class MainActivity : AppCompatActivity() {
     private var operationStoredProgressHidden: Boolean = false
     private var operationHiddenProgressFingerprint: String? = null
     private var operationCancelRequested: Boolean = false
-    private var terminalShowsLocalCommand = false
     private var homeDetailsExpanded = false
     private var terminalWelcomePending = true
     private var followConsoleAfterCommand = false
@@ -286,8 +286,7 @@ class MainActivity : AppCompatActivity() {
             .coerceIn(TERMINAL_TEXT_SIZE_MIN, TERMINAL_TEXT_SIZE_MAX)
         terminalWelcomePending = savedInstanceState == null
         consoleLogAdapter = ConsoleLogAdapter(
-            terminalTextSizeSp, TerminalWelcomeMessage.build(application).singleOrNull(),
-            File(filesDir, "HOME").absolutePath
+            terminalTextSizeSp, TerminalWelcomeMessage.build(application).singleOrNull()
         )
         rvConsoleOutput.apply {
             layoutManager = LinearLayoutManager(this@MainActivity).apply {
@@ -331,7 +330,17 @@ class MainActivity : AppCompatActivity() {
         ).also { it.initialize() }
         updateTerminalTextSize()
         findViewById<View>(R.id.btnTerminalSettings).setOnClickListener { showTerminalSettings() }
+        consoleSelection = ConsoleSelection(rvConsoleOutput, consoleLogAdapter,
+            copy = { copyTerminalOutput(it) },
+            session = { etCommand.displayedSession },
+            paste = {
+                etCommand.requestFocus()
+                etCommand.onTextContextMenuItem(android.R.id.pasteAsPlainText)
+            },
+            resume = { flushConsoleRender() },
+        )
         findViewById<InlineConsoleLayout>(R.id.inlineConsole).apply {
+            selection = consoleSelection
             hasSelection = { hasSelectedConsoleText() || etCommand.hasSelection() }
             setOnClickListener {
                 consoleFollowTail = true
@@ -339,13 +348,18 @@ class MainActivity : AppCompatActivity() {
                 consoleDockController.focusInput()
             }
         }
-        findViewById<View>(R.id.btnConsoleClose).setOnClickListener { consoleDockController.collapse() }
+        findViewById<View>(R.id.btnConsoleClose).setOnClickListener {
+            consoleSelection.finish()
+            consoleDockController.collapse()
+        }
         findViewById<View>(R.id.btnTerminalStop).setOnClickListener {
-            if (terminalShowsLocalCommand) viewModel.cancelLocalTerminalCommand()
-            else requestOperationCancelFromUi()
+            // Only the external operation owns this button. A PTY exits via its own input.
+            if (viewModel.interactiveIdentity() == null && viewModel.terminalRun == null &&
+                !viewModel.isTerminalOperation && viewModel.operationActive.value == true
+            ) requestOperationCancelFromUi()
         }
         findViewById<View>(R.id.terminalOperationStatus).setOnClickListener {
-            if (!terminalShowsLocalCommand) openOperationCenter()
+            openOperationCenter()
         }
         savedInstanceState?.getStringArrayList("rev26.terminal.history")?.let { commandHistory.addAll(it) }
         historyIndex = savedInstanceState?.getInt("rev26.terminal.historyIndex", commandHistory.size) ?: commandHistory.size
@@ -374,10 +388,10 @@ class MainActivity : AppCompatActivity() {
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
         viewModel = DeviceSessionStore.attachUi(application)
         viewModelReady = true
-        terminalControls = TerminalControls(this, viewModel, etCommand, commandHistory, ::navigateHistory)
+        terminalControls = TerminalControls(this, viewModel, etCommand, commandHistory, ::navigateHistory, ::showUsbPanel)
         etCommand.sessionIdentity = { viewModel.interactiveIdentity() }
         consoleDockController.showExtraKeys(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(TerminalSettings.KEYS, true))
+            .getBoolean(TerminalSettings.KEYS, false))
         viewModel.terminalSession.observe(this) {
             renderTerminalOperationStatus()
             if (consoleDockController.isExpanded) flushConsoleRender(pinToBottom = consoleFollowTail)
@@ -423,7 +437,7 @@ class MainActivity : AppCompatActivity() {
             if (selectedWindow == "unlock") buildUnlockPage()
         }
 
-        viewModel.connectionInfo.observe(this) { updateDeviceOverview() }
+        viewModel.connectionInfo.observe(this) { refreshConnectionStatusLabel(); updateDeviceOverview() }
         viewModel.adbAndroidRelease.observe(this) { updateDeviceOverview() }
         viewModel.fastbootDiagnostics.observe(this) {
             // Диагностика приходит после connectionState — переобновим точный режим.
@@ -441,6 +455,7 @@ class MainActivity : AppCompatActivity() {
             updateDeviceOverview()
         }
         viewModel.transportSessionId.observe(this) {
+            refreshConnectionStatusLabel()
             updateDeviceOverview()
             if (selectedWindow == "unlock") buildUnlockPage()
         }
@@ -761,6 +776,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.log("← Back pressed (current tab: $current)")
                 when {
                     // Console owns IME and sheet-state navigation before pages.
+                    consoleSelection.finish() -> Unit
                     consoleDockController.handleBack() -> Unit
                     // Не на главной — возвращаемся на главный экран.
                     current != "home" -> switchTab("home")
@@ -4947,7 +4963,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun connectionStatusPresentation(): Pair<String, Int> {
+    private fun connectionDisplayMode(): ConnectionModeUiPolicy.DisplayMode {
         val transport = when (viewModel.connectionState.value ?: DeviceViewModel.ConnectionState.NONE) {
             DeviceViewModel.ConnectionState.NONE -> ConnectionModeUiPolicy.Transport.NONE
             DeviceViewModel.ConnectionState.CONNECTING -> ConnectionModeUiPolicy.Transport.CONNECTING
@@ -4970,7 +4986,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        return when (ConnectionModeUiPolicy.resolve(transport, adbMode, fastbootd)) {
+        return ConnectionModeUiPolicy.resolve(transport, adbMode, fastbootd)
+    }
+
+    private fun connectionStatusPresentation(
+        mode: ConnectionModeUiPolicy.DisplayMode = connectionDisplayMode()
+    ): Pair<String, Int> {
+        return when (mode) {
             ConnectionModeUiPolicy.DisplayMode.NO_DEVICE -> getString(R.string.status_no_device) to R.color.text_muted
             ConnectionModeUiPolicy.DisplayMode.CONNECTING -> getString(R.string.status_connecting) to R.color.log_warning
             ConnectionModeUiPolicy.DisplayMode.FASTBOOT_BOOTLOADER -> getString(R.string.status_fastboot) to R.color.accent
@@ -4986,9 +5008,42 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshConnectionStatusLabel() {
         if (!::tvStatus.isInitialized) return
-        val (text, color) = connectionStatusPresentation()
+        val mode = connectionDisplayMode()
+        val (text, color) = connectionStatusPresentation(mode)
         tvStatus.text = text
         tvStatus.setTextColor(getColor(color))
+
+        // Keep this independent of the draft, shell and last command.
+        val link = when (viewModel.connectionState.value) {
+            DeviceViewModel.ConnectionState.ADB -> {
+                val route = when (viewModel.adbProtocol?.isWireless) {
+                    true -> "Wi-Fi"
+                    false -> "USB"
+                    null -> null
+                }
+                val peer = when (viewModel.adbPeerMode.value) {
+                    AdbProtocol.PeerMode.RECOVERY -> "Recovery"
+                    AdbProtocol.PeerMode.SIDELOAD -> "Sideload"
+                    else -> "ADB"
+                }
+                listOfNotNull("● $peer", route).joinToString(" · ")
+            }
+            DeviceViewModel.ConnectionState.FASTBOOT -> when {
+                mode == ConnectionModeUiPolicy.DisplayMode.FASTBOOTD -> "● Fastbootd"
+                mode == ConnectionModeUiPolicy.DisplayMode.FASTBOOT_BOOTLOADER -> "● Fastboot"
+                else -> "● Fastboot?"
+            }
+            DeviceViewModel.ConnectionState.ERROR -> when (viewModel.adbProtocol?.isWireless) {
+                true -> "● " + getString(R.string.adb_wifi_lost_short)
+                false -> "● " + getString(R.string.terminal_usb_lost)
+                null -> text
+            }
+            else -> text
+        }
+        findViewById<TextView>(R.id.terminalTarget).apply {
+            this.text = link
+            setTextColor(getColor(color))
+        }
     }
 
     private fun renderOperationProgressUi(rawProgress: DeviceViewModel.OperationProgress?) {
@@ -5124,7 +5179,6 @@ class MainActivity : AppCompatActivity() {
     ) {
         val session = viewModel.interactiveIdentity() != null
         val external = active && !viewModel.isTerminalOperation && viewModel.terminalRun == null
-        terminalShowsLocalCommand = session && viewModel.terminalRun?.local == true
         findViewById<View>(R.id.terminalOperationStatus).visibility =
             if (external && !session) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.tvTerminalOperation).text = when {
@@ -5132,8 +5186,8 @@ class MainActivity : AppCompatActivity() {
             else -> progress?.detail?.takeIf { it.isNotBlank() } ?: getString(R.string.layout_operation_center_running)
         }
         findViewById<View>(R.id.btnTerminalStop).apply {
-            visibility = if (external || session) View.VISIBLE else View.GONE
-            isEnabled = (active && !operationCancelRequested) || terminalShowsLocalCommand
+            visibility = if (external && !session) View.VISIBLE else View.GONE
+            isEnabled = external && !session && !operationCancelRequested
             alpha = if (isEnabled) 1f else 0.42f
         }
         renderTerminalInput()
@@ -5504,11 +5558,15 @@ class MainActivity : AppCompatActivity() {
         } else pendingConsoleSnapshot ?: return
         val live = (frame as? TerminalTranscript.WithPreview)?.takeIf { session != null }
         val echo = live?.let { TerminalTranscript.plainText(listOf(it.echo)) }.orEmpty()
-        etCommand.display(session, if (session is LocalPty) {
-            TerminalInput.compactPrompt(echo, viewModel.localTerminalHome.absolutePath)
-        } else echo)
+        etCommand.display(session, echo)
         val snapshot = live?.completed ?: frame
         renderTerminalInput()
+        // The adapter stays stable while the user moves a handle. Keep receiving live
+        // PTY/session changes and apply the latest pending rows when selection ends.
+        if (consoleSelection.active) {
+            pendingConsoleSnapshot = frame
+            return
+        }
         pendingConsoleSnapshot = null
         if (followAfterCommand) followConsoleAfterCommand = false
 
@@ -5552,6 +5610,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hasSelectedConsoleText(): Boolean {
+        if (::consoleSelection.isInitialized && consoleSelection.active) return true
         // The output adapter uses a TextView as each visible row. A selection
         // can be active while a new log line arrives and the list is at bottom.
         // Do not yank the action toolbar or the selected line out of view.
@@ -5605,6 +5664,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        if (::consoleSelection.isInitialized) consoleSelection.finish()
         if (viewModelReady) viewModel.flushDiagnostics("ACTIVITY_BACKGROUND_FLUSH", terminal = false)
         endWelcomeSessionIfTaskClosing()
         super.onStop()

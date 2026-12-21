@@ -93,7 +93,9 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     # Copy the startup journal once and deliver UI snapshots outside the writer lock.
     '13491e14c06eb24a1c753e43b97bc904b9e78d93',
     # Track one-shot route/time and bind interrupts to the running owner.
-    '32720660c7df2395f020f456457a1d3cbee95e81')
+    '32720660c7df2395f020f456457a1d3cbee95e81',
+    # Local PTY prompt formatting and explicit missing-Bash result only.
+    'd7d61710e07fee3ce87484621d14b3eab4b6b87d')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)

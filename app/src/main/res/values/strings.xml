@@ -89,7 +89,7 @@
     <string name="terminal_welcome_host_route">Bare input runs on this phone by default. In an interactive adb shell it goes to the connected device.</string>
     <string name="terminal_welcome_adb_route">adb shell &lt;command&gt; → device</string>
     <string name="terminal_welcome_fastboot_route">fastboot &lt;command&gt; → USB</string>
-    <string name="terminal_welcome_local_alias">local &lt;command&gt; → this phone</string>
+    <string name="terminal_welcome_local_alias">local is optional for everyday commands like ls and id.</string>
     <string name="terminal_welcome_mixed_fastboot">Fastboot scripts use the authenticated USB bridge.</string>
     <string name="terminal_welcome_system_shell">Local commands run with the NekoFlash app UID</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
@@ -98,7 +98,7 @@
     <string name="terminal_welcome_access_value">App UID · not root</string>
     <string name="terminal_welcome_help">More commands</string>
     <string name="terminal_welcome_help_hint">Command examples</string>
-    <string name="terminal_welcome_transport">local → phone · adb shell → device</string>
+    <string name="terminal_welcome_transport">ls → this phone · adb shell → device</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
     <string name="terminal_zoom_in">Increase terminal text size</string>
@@ -219,10 +219,11 @@
     <string name="terminal_paste_raw">Input goes directly to %1$s. Choose one line. Enter is not sent.</string>
     <string name="terminal_input_rejected">Input not sent. Check the session and input length.</string>
     <string name="terminal_no_command">No matches</string>
-    <string name="terminal_pty_guide">sh starts a local session and keeps variables until exit. adb shell opens a session on the other phone. Input and special keys go directly to that session. Exit before switching phones.</string>
-    <string name="terminal_su_guide">su requests root on this phone. Use local su -c id or adb shell su -c id from the normal command line. SU? means a request. Only uid=0 confirms root.</string>
-    <string name="terminal_tools_guide">Search inserts a command from history, an example or a local path. Use the gear for text size, extra keys and copying. Tap the mode for session details. The system shell is sh. Bash syntax requires a real Bash installation.</string>
-    <string name="terminal_keys_exit">Exit</string>
+    <string name="terminal_pty_guide">sh opens a local shell. bash requires a system Bash. adb shell opens the other phone. Use exit or Ctrl+D on an empty line to leave a shell. Ctrl+C interrupts a command.</string>
+    <string name="terminal_su_guide">su requests root on this phone. Check with id in the shell. Only uid=0 confirms root. For a single check use su -c id or adb shell su -c id.</string>
+    <string name="terminal_tools_guide">Tap the connection to manage USB and Wi-Fi. Search inserts a command or path. Hold output and drag the handles across lines to copy. Open settings for text size and extra keys.</string>
+    <string name="terminal_bash_missing">Bash is unavailable in the Android system PATH. Use sh for a system shell.</string>
+    <string name="terminal_usb_lost">USB disconnected</string>
     <string name="terminal_session_title">Interactive mode</string>
     <string name="terminal_bare">Enter a command after %1$s. Use search to choose an example.</string>
     <string-array name="local_terminal_help">
@@ -661,7 +662,7 @@ This cannot be undone.</string>
     <string name="rev26_terminal_close">Close terminal</string>
     <string name="rev26_terminal_completed">Completed.</string>
     <string name="rev26_terminal_copy">Copy terminal output</string>
-    <string name="terminal_copy_description">Copy the terminal buffer. Hold to select part of the output.</string>
+    <string name="terminal_copy_description">Long-press the output to select across lines. Hold Copy all to open the full text.</string>
     <string name="terminal_transcript_title">Terminal transcript</string>
     <string name="terminal_transcript_select_hint">Touch and hold the text to select a fragment.</string>
     <string name="rev26_terminal_copied">Terminal output copied</string>

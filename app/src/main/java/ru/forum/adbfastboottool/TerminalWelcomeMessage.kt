@@ -7,7 +7,7 @@ import java.util.Date
 
 /** The transcript starts with one selectable entry. The full reference is always in terminal settings. */
 internal object TerminalWelcomeMessage {
-    const val HELP_COMMAND = "local help"
+    const val HELP_COMMAND = "help"
     private fun host(context: Context) = context.getString(
         R.string.terminal_welcome_host_value, Build.VERSION.RELEASE, Build.VERSION.SDK_INT,
     )

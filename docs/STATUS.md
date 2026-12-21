@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 20 December 2026
+**Updated:** 21 December 2026
 
 ## Signed release
 
@@ -70,13 +70,17 @@ The [hardware log](HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) recor
 
 The [device record](HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) covers local and ADB shells, cancellation, wireless transfer and intentional disconnection. The tester confirmed USB transfer and background operation separately. The public signed build remains Alpha 15.
 
-### Inline terminal v2 · 20 December 2026 · prototype
+### Inline terminal v2 · 21 December 2026 · prototype
 
 The [terminal experiment](TERMINAL_INLINE_V2.md) is isolated on `feature/terminal-inline-v2` and uses the merged source baseline above. Its preview APK is labelled **NekoFlash Terminal**, package `ru.forum.adbfastboottool.dev.terminal`. DEV 968 remains installed for comparison. No changes to USB/ADB/Fastboot command dispatch, logs or production signing are required. [Draft #124](https://github.com/Ncorror/NekoFlash-2.0/pull/124) remains separate pending phone comparison.
 
 [Preview 972](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50634347175) at `cb6f1e6` passed 576 JVM tests, Android Lint with no findings, and all 33 installed tests on each of API 26 and 34. Its debug APK and DEV 968 have different package IDs, file providers and app-defined permissions. Reviewing the Android 14 capture exposed a partially repeated shell echo despite one correct command result. The follow-up expands the local PTY editing width, shortens the private HOME prompt in the view and distinguishes carriage-return redraws from completed lines. An installed test now checks the rendered echo and result together.
 
 [Preview 973](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50636166542) at `db48103` passed 578 JVM tests and 33 installed tests per emulator (API 26 and 34). On Android 16, the USB test with a POCO X3 Pro completed ADB → bootloader Fastboot → ADB. The log retained all 150 lines. Local `su` opened a shell and exited with code 0. No UID was measured inside that session. Phone testing also exposed a lost draft on busy submission, a misleading LOCAL label during reboot and hard-to-reach input and keys.
+
+[Preview 976](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50775476615) at `84a45b3` passed 580 JVM tests, lint and 34 installed tests per emulator. On Android 16, typed `exit` returned from `su`, while the separate exit button left the terminal unresponsive. The recording also showed no system Bash. The diagnostic archive does not establish a signal failure.
+
+The follow-up removes the forced exit from interactive sessions, hangs up the PTY before nonblocking reaping, labels shell prompts, exposes the actual connection in a full-height console, defaults to one key row and allows selection across rows. Recheck root exit and re-entry on the phone, drag selection under live output, and switch between USB, Wi-Fi and Fastboot. Keep PR #124 open for phone validation.
 
 ### After the terminal · community request for simg2img
 

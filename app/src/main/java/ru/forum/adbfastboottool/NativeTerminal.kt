@@ -1,10 +1,14 @@
 package ru.forum.adbfastboottool
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.InputStream
 import java.util.concurrent.ArrayBlockingQueue
 
 /** One bounded input queue per session. Never replay keys after a session change. */
-internal class LocalPty(val shell: String) {
+internal class LocalPty(val shell: String, val bashPath: String? = null) {
     private val pending = ArrayBlockingQueue<ByteArray>(256)
     fun offer(bytes: ByteArray) = bytes.size <= 32_768 && pending.offer(bytes)
     fun poll(): ByteArray? = pending.poll()
@@ -17,6 +21,20 @@ internal object NativeTerminal {
     private external fun receive(fd: Int, bytes: ByteArray): Int
     private external fun send(fd: Int, bytes: ByteArray, offset: Int): Int
     private external fun finish(pid: Int, fd: Int, cancel: Boolean): Int
+
+    // Only reap our original child after cancellation. No file descriptor,
+    // shell lock, UI reference or worker thread stays pinned during the wait.
+    private val reaper = CoroutineScope(Dispatchers.IO)
+    private fun hangUp(pid: Int, fd: Int) {
+        if (finish(pid, fd, true) >= 0) return
+        reaper.launch {
+            var pause = 25L
+            while (finish(pid, -1, false) < 0) {
+                delay(pause)
+                pause = minOf(pause * 2, 2000L)
+            }
+        }
+    }
 
     private fun pack(values: List<String>): ByteArray {
         require(values.none { '\u0000' in it }) { "NUL in shell argument" }
@@ -91,7 +109,7 @@ internal object NativeTerminal {
                 Thread.sleep(25)
             }
         } finally {
-            if (!reaped) finish(pid, fd, true)
+            if (!reaped) hangUp(pid, fd)
         }
     }
 }

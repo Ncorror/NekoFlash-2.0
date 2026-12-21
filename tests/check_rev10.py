@@ -47,7 +47,7 @@ assert terminal.attrib[a+'singleLine'] == 'true'
 assert terminal.attrib[a+'gravity'] == 'center'
 assert by_id(main,'bottomNavigation').attrib[a+'layout_height'] == 'wrap_content'
 assert by_id(main,'bottomNavigation').attrib[a+'minHeight'] == '@dimen/navigation_min_height'
-title = [x for x in by_id(main,'consoleHeader') if x.attrib.get(a+'text') == '@string/layout_console_title']
+title = [x for x in by_id(main,'consoleHeader') if x.attrib.get(a+'id') == '@+id/terminalTarget' and x.attrib.get(a+'text') == '@string/status_no_device']
 assert len(title) == 1 and title[0].attrib.get(a+'layout_weight') == '1'
 controls = (root/'app/src/main/java/ru/forum/adbfastboottool/TerminalControls.kt').read_text()
 keypad = (root/'app/src/main/java/ru/forum/adbfastboottool/TerminalKeypad.kt').read_text()

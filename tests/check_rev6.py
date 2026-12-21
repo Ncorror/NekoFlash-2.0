@@ -32,7 +32,7 @@ console = next(x for x in main.iter() if x.attrib.get(A+'id')=='@+id/consolePane
 check(console.attrib['{http://schemas.android.com/apk/res-auto}behavior_peekHeight'] == '0dp', 'console retains old peek')
 check(next(x for x in main.iter() if x.attrib.get(A+'id')=='@+id/contentContainer').attrib[A+'paddingBottom'] == '0dp', 'console viewport offset retained')
 controller = (KOTLIN/'ConsoleDockController.kt').read_text()
-check('R.dimen.usb_panel_height' in controller and 'peekHeight = 0' in controller, 'terminal has wrong bounds')
+check('expandedOffset = 0' in controller and 'behavior.expandedOffset = offset' not in controller and 'peekHeight = 0' in controller, 'terminal has wrong bounds')
 check('behavior.isDraggable = false' in controller, 'fullscreen terminal could shrink via drag')
 activity = (KOTLIN/'MainActivity.kt').read_text()
 for expected in ['WindowCompat.setDecorFitsSystemWindows(window, true)', 'R.id.usbPanel).setOnClickListener { showUsbPanel() }','R.id.btnTerminalOpen).setOnClickListener', 'openConsole(requestCommandFocus = true)', 'private fun showUsbPanel()', 'usbManager.deviceList.values.toList()', 'scanForDevices()', 'viewModel.runSideload(source)']:

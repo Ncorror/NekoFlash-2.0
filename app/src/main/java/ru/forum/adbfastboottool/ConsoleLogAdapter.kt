@@ -24,7 +24,6 @@ import androidx.recyclerview.widget.RecyclerView
 internal class ConsoleLogAdapter(
     initialTextSizeSp: Float,
     private val welcomeText: String?,
-    private val home: String,
 ) : RecyclerView.Adapter<ConsoleLogAdapter.LineViewHolder>() {
     internal data class Item(
         val id: Long,
@@ -33,6 +32,18 @@ internal class ConsoleLogAdapter(
     )
 
     private val items = ArrayList<Item>()
+    var startSelection: ((TextView) -> Boolean)? = null
+
+    /** Same UTF-16 offsets as the rendered row, even when the row is recycled. */
+    fun displayedLine(position: Int): String {
+        val item = items[position]
+        if (item.tone == CompactLogRenderPolicy.Tone.COMMAND) {
+            val (prompt, body) = TerminalInput.displayCommand(item.text)
+            return prompt + body
+        }
+        val value = item.text.removePrefix("> [Local] ")
+        return if ('\u001B' in value) ansiPattern.replace(value, "") else value
+    }
     private var nextId = 1L
     var textSizeSp = initialTextSizeSp
         set(value) {
@@ -53,6 +64,7 @@ internal class ConsoleLogAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineViewHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_console_line, parent, false) as TextView
+        view.setOnLongClickListener { startSelection?.invoke(view) == true }
         return LineViewHolder(view)
     }
 
@@ -205,7 +217,7 @@ internal class ConsoleLogAdapter(
                     setSpan(ForegroundColorSpan(context.getColor(R.color.text_primary)), prefix.length, length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-            } else renderAnsi(TerminalInput.compactPrompt(item.text, home).removePrefix("> [Local] "), ink, lightMode)
+            } else renderAnsi(item.text.removePrefix("> [Local] "), ink, lightMode)
         }
     }
 }

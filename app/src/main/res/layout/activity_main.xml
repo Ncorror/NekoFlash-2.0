@@ -518,12 +518,15 @@
                 android:gravity="center_vertical"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="@string/layout_console_title"
+                android:text="@string/status_no_device"
                 android:textColor="@color/accent"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                android:fontFamily="monospace"
-                android:tooltipText="@string/terminal_session_title"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="10sp"
+                android:autoSizeMaxTextSize="14sp"
+                android:autoSizeStepGranularity="1sp"
+                android:tooltipText="@string/shell_usb_details_title"
                 android:background="?attr/selectableItemBackground" />
 
                 <com.google.android.material.button.MaterialButton

@@ -89,7 +89,7 @@
     <string name="terminal_welcome_host_route">Обычный ввод идёт на этот телефон. В интерактивном adb shell он идёт на подключённое устройство.</string>
     <string name="terminal_welcome_adb_route">adb shell &lt;команда&gt; → устройство</string>
     <string name="terminal_welcome_fastboot_route">fastboot &lt;команда&gt; → USB</string>
-    <string name="terminal_welcome_local_alias">local &lt;команда&gt; → этот телефон</string>
+    <string name="terminal_welcome_local_alias">Для обычных команд вроде ls и id префикс local необязателен.</string>
     <string name="terminal_welcome_mixed_fastboot">Скрипты Fastboot работают через защищённый USB-мост.</string>
     <string name="terminal_welcome_system_shell">Локальные команды выполняются с UID приложения NekoFlash</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
@@ -98,7 +98,7 @@
     <string name="terminal_welcome_access_value">UID приложения · без root</string>
     <string name="terminal_welcome_help">Другие команды</string>
     <string name="terminal_welcome_help_hint">Примеры команд</string>
-    <string name="terminal_welcome_transport">local → телефон · adb shell → устройство</string>
+    <string name="terminal_welcome_transport">ls → этот телефон · adb shell → устройство</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
     <string name="terminal_zoom_in">Увеличить размер текста терминала</string>
@@ -219,10 +219,11 @@
     <string name="terminal_paste_raw">Ввод сразу попадёт в %1$s. Выбери одну строку. Enter не отправляется.</string>
     <string name="terminal_input_rejected">Ввод не отправлен. Проверь сессию и длину текста.</string>
     <string name="terminal_no_command">Совпадений нет</string>
-    <string name="terminal_pty_guide">sh открывает сессию на этом телефоне и сохраняет переменные до выхода. adb shell открывает сессию на втором телефоне. Ввод и клавиши идут прямо в сессию. Для смены телефона введи exit.</string>
-    <string name="terminal_su_guide">su запрашивает root на этом телефоне. В обычной строке проверь local su -c id или adb shell su -c id. SU? означает запрос. Только uid=0 подтверждает root.</string>
-    <string name="terminal_tools_guide">Поиск подставляет команду из истории, пример или локальный путь. В настройках терминала доступны размер текста, клавиши и копирование. Нажми на режим для сведений о сессии. Системная оболочка — sh. Для синтаксиса Bash нужен установленный Bash.</string>
-    <string name="terminal_keys_exit">Выйти</string>
+    <string name="terminal_pty_guide">sh открывает местную оболочку. Для bash нужен системный Bash. adb shell открывает оболочку второго телефона. Для выхода введи exit или нажми Ctrl+D на пустой строке. Ctrl+C прерывает команду.</string>
+    <string name="terminal_su_guide">su запрашивает root на этом телефоне. Проверь права командой id в оболочке. Только uid=0 подтверждает root. Для разовой проверки введи su -c id или adb shell su -c id.</string>
+    <string name="terminal_tools_guide">Нажми на статус подключения для управления USB и Wi-Fi. Поиск подставляет команду или путь. Удерживай текст и тяни маркеры для выделения нескольких строк. Размер текста и дополнительные клавиши доступны в настройках.</string>
+    <string name="terminal_bash_missing">Bash недоступен в системном PATH Android. Для системной оболочки введи sh.</string>
+    <string name="terminal_usb_lost">USB отключён</string>
     <string name="terminal_session_title">Интерактивный режим</string>
     <string name="terminal_bare">После %1$s нужна команда. Нажми лупу, чтобы выбрать пример.</string>
     <string-array name="local_terminal_help">
@@ -667,7 +668,7 @@
     <string name="rev26_terminal_close">Закрыть терминал</string>
     <string name="rev26_terminal_completed">Выполнено.</string>
     <string name="rev26_terminal_copy">Копировать вывод терминала</string>
-    <string name="terminal_copy_description">Копировать вывод терминала. Удерживай кнопку, чтобы выделить часть текста.</string>
+    <string name="terminal_copy_description">Удерживай текст в терминале для выделения строк. Долгое нажатие на «Копировать всё» открывает весь вывод.</string>
     <string name="terminal_transcript_title">Вывод терминала</string>
     <string name="terminal_transcript_select_hint">Удерживай текст, чтобы выделить фрагмент.</string>
     <string name="rev26_terminal_copied">Вывод терминала скопирован</string>

@@ -1817,11 +1817,23 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             logLocalTerminal("${localShell.prompt()} $raw")
             try {
                 if (command in setOf("sh", "su", "bash")) {
-                    val session = LocalPty(command)
+                    val bashPath = if (command == "bash") {
+                        localShell.systemBash()?.absolutePath ?: run {
+                            appendLocalTerminalOutput(text(R.string.terminal_bash_missing))
+                            appendLocalTerminalOutput("exit: 127")
+                            return@launchLocalTerminalCommand
+                        }
+                    } else null
+                    val session = LocalPty(command, bashPath)
                     localPty = session
                     _terminalSession.postValue(interactiveTarget())
                     try {
-                        val code = localShell.interactive(session, ::updatePtyPreview) { appendLocalTerminalOutput(it) }
+                        // Tag only recognised prompts from this local PTY. Never infer
+                        // identity from the draft, a past su command or remote output.
+                        fun display(line: String) = TerminalInput.shellPrompt(line, localTerminalHome.absolutePath, command)
+                        val code = localShell.interactive(session, { updatePtyPreview(display(it)) }) {
+                            appendLocalTerminalOutput(display(it))
+                        }
                         appendLocalTerminalOutput("exit: $code")
                     } finally {
                         localPty = null

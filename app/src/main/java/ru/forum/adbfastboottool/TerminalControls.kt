@@ -35,13 +35,13 @@ internal class TerminalControls(
     private val editor: PtyInputEditText,
     private val history: List<String>,
     private val navigate: (Int) -> Unit,
+    private val connection: () -> Unit,
 ) {
     private val ui = ConnectionUi(screen)
     private val target = screen.findViewById<TextView>(R.id.terminalTarget)
     private val palette = screen.findViewById<View>(R.id.btnTerminalPalette)
     private val activityLine = screen.findViewById<TextView>(R.id.terminalActivityLine)
     private val prompt = screen.findViewById<TextView>(R.id.terminalPrompt)
-    private val stop = screen.findViewById<TextView>(R.id.btnTerminalStop)
     private val keypad: TerminalKeypad
     private val output = screen.findViewById<RecyclerView>(R.id.rvConsoleOutput)
     private var lastSession: Any? = null
@@ -52,8 +52,13 @@ internal class TerminalControls(
     init {
         target.setOnClickListener {
             val session = vm.interactiveIdentity()
+            if (session == null && vm.terminalRun == null) {
+                connection()
+                return@setOnClickListener
+            }
             AppPanel(screen, R.string.terminal_mode, R.drawable.ic_panel_terminal).apply {
                 info(target.text, vm.connectionInfo.value ?: vm.connectionState.value.toString())
+                row(screen.getString(R.string.shell_usb_details_title), R.drawable.ic_connection_usb) { connection() }
                 if (session == null) info(screen.getText(R.string.terminal_local_path), vm.localShell.prompt())
                 if (session == null) vm.terminalRun?.let { owner ->
                     row("Ctrl+C", R.drawable.ic_terminal_keys) { vm.interruptTerminal(owner) }
@@ -165,10 +170,6 @@ internal class TerminalControls(
         val run = vm.terminalRun.takeIf { session == null }
         track(run)
         val label = TerminalInput.displayTarget(vm.interactiveTarget(), run?.target, editor.text.toString())
-        if (target.text.toString() != label) {
-            target.text = label
-            target.setTextColor(screen.getColor(if (label.contains("SU?")) R.color.log_warning else R.color.accent))
-        }
         palette.isVisible = session == null
         editor.waiting = run != null
         prompt.isVisible = session == null && (run == null || !editor.text.isNullOrEmpty())
@@ -179,10 +180,6 @@ internal class TerminalControls(
         }
         if (session !== lastSession) {
             lastSession = session
-            stop.setText(if (session == null) R.string.terminal_stop_button else R.string.terminal_keys_exit)
-            stop.contentDescription = screen.getText(
-                if (session == null) R.string.layout_operation_cancel else R.string.terminal_keys_exit
-            )
             keypad.reset()
         }
     }

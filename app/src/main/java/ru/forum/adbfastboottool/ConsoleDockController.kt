@@ -32,7 +32,7 @@ internal class ConsoleDockController(
     private val status: View by lazy { activity.findViewById(R.id.terminalOperationStatus) }
     private var layout = ConsoleSheetPolicy.Layout.DOCKED
     private val extra: View by lazy { activity.findViewById(R.id.terminalMoreKeys) }
-    private var keysRequested = true
+    private var keysRequested = false
 
     fun showExtraKeys(requested: Boolean) {
         keysRequested = requested
@@ -54,17 +54,15 @@ internal class ConsoleDockController(
 
     /** Binds the Material Bottom Sheet and header interactions. */
     fun initialize() {
+        ViewCompat.setAccessibilityPaneTitle(panel, activity.getString(R.string.layout_console_title))
         behavior = BottomSheetBehavior.from<View>(panel).apply {
             isFitToContents = false
             isHideable = false
             skipCollapsed = false
             isDraggable = false
             halfExpandedRatio = HALF_EXPANDED_RATIO
-            // Leave the fixed USB panel accessible while the terminal owns the
-            // entire remaining working area.
-            expandedOffset = activity.resources.getDimensionPixelSize(
-                R.dimen.usb_panel_height,
-            )
+            // The terminal carries its own live transport indicator.
+            expandedOffset = 0
             peekHeight = 0 // REV6: terminal is visible only after explicit open().
             saveFlags = BottomSheetBehavior.SAVE_ALL
             state = BottomSheetBehavior.STATE_COLLAPSED
@@ -243,11 +241,9 @@ internal class ConsoleDockController(
     // A live editor must not be reparented while Android resizes the window.
     private fun fitChrome(usbHeight: Int): Boolean {
         val next = ConsoleSheetPolicy.layout(root.height, usbHeight, dp(160))
-        val offset = if (next == ConsoleSheetPolicy.Layout.DOCKED) usbHeight else 0
-        if (behavior.expandedOffset == offset && next == layout) return false
+        if (next == layout) return false
         handle.isVisible = next != ConsoleSheetPolicy.Layout.INLINE
         layout = next
-        behavior.expandedOffset = offset
         panel.requestLayout()
         return true
     }

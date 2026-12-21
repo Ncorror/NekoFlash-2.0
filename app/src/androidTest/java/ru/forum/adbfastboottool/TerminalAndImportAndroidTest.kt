@@ -134,7 +134,7 @@ class TerminalAndImportAndroidTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
             waitUi(scenario, "default keypad") {
-                expanded(it) && it.findViewById<View>(R.id.terminalMoreKeys).isShown &&
+                expanded(it) && !it.findViewById<View>(R.id.terminalMoreKeys).isShown &&
                     it.findViewById<View>(R.id.terminalKeys).width > 0
             }
             fun keys(activity: MainActivity, id: Int): List<TextView> {
@@ -142,6 +142,17 @@ class TerminalAndImportAndroidTest {
                 return (0 until row.childCount).map { row.getChildAt(it) as TextView }.filter { it.isShown }
             }
             val draft = "local echo still-a-draft"
+            scenario.onActivity {
+                assertEquals(0, it.findViewById<View>(R.id.consolePanel).top)
+                assertEquals(listOf("Tab", "Ctrl", "Alt", "←", "↑", "↓", "→"),
+                    keys(it, R.id.terminalKeys).map { key -> key.text.toString() })
+                val settings = it.showTerminalSettings()
+                val toggle = requireNotNull(settings.findViewById<android.widget.CompoundButton>(R.id.terminalExtraKeys))
+                assertFalse(toggle.isChecked)
+                toggle.performClick()
+                settings.dismiss()
+            }
+            waitUi(scenario, "second row opted in") { it.findViewById<View>(R.id.terminalMoreKeys).isShown }
             scenario.onActivity {
                 assertEquals(listOf("Esc", "/", "-", "Home", "↑", "End", "PgUp"),
                     keys(it, R.id.terminalMoreKeys).map { key -> key.text.toString() })
@@ -224,7 +235,7 @@ class TerminalAndImportAndroidTest {
                 assertEquals(1, vm().terminalSnapshot().count { it == "> [Local] inline-один" })
                 val field = activity.findViewById<PtyInputEditText>(R.id.etCommand)
                 assertEquals("fastboot devices", field.text.toString())
-                assertEquals("FASTBOOT", activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
+                assertEquals(activity.getString(R.string.status_no_device), activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
                 assertEquals(4, field.selectionStart)
                 field.setText("local echo hardware-once")
                 for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
@@ -417,7 +428,7 @@ class TerminalAndImportAndroidTest {
                 }
                 waitUi(scenario, "terminal open before live input") { expanded(it) }
                 scenario.onActivity { activity ->
-                    assertTrue(prefs.getBoolean(TerminalSettings.KEYS, true))
+                    assertFalse(prefs.getBoolean(TerminalSettings.KEYS, false))
                     command(activity, "sh")
                 }
                 waitUntil("interactive local session") { vm().interactiveTarget() == "LOCAL · sh" }
@@ -426,8 +437,11 @@ class TerminalAndImportAndroidTest {
                         activity.findViewById<View>(R.id.terminalPrompt).visibility == View.GONE &&
                         activity.findViewById<View>(R.id.terminalTools).visibility == View.VISIBLE &&
                         activity.findViewById<View>(R.id.terminalKeys).visibility == View.VISIBLE &&
-                        activity.findViewById<TextView>(R.id.btnTerminalStop).text.toString() ==
-                            activity.getString(R.string.terminal_keys_exit)
+                        !activity.findViewById<View>(R.id.btnTerminalStop).isShown
+                }
+                scenario.onActivity {
+                    // A stale click on the hidden external cancel must not terminate the PTY.
+                    it.findViewById<View>(R.id.btnTerminalStop).performClick()
                 }
                 assertTrue(vm().sendTerminalKeys("export NF_TEST=retained\n".toByteArray()))
                 assertTrue(vm().sendTerminalKeys("echo check-\$NF_TEST\n".toByteArray()))
@@ -441,8 +455,20 @@ class TerminalAndImportAndroidTest {
                 AndroidUiCapture.save(scenario, "terminal-live.png")
                 assertTrue(vm().sendTerminalKeys("exit 7\n".toByteArray()))
                 waitUntil("interactive exit status") {
-                    vm().interactiveTarget() == null && vm().terminalSnapshot().contains("exit: 7")
+                    vm().interactiveTarget() == null && vm().terminalSnapshot().contains("exit: 7") &&
+                        vm().terminalRun == null
                 }
+                scenario.onActivity { command(it, "sh") }
+                waitUntil("next shell ready for EOF") {
+                    vm().interactiveIdentity() != null &&
+                        (vm().terminalSnapshot() as? TerminalTranscript.WithPreview)?.echo?.isNotEmpty() == true
+                }
+                assertTrue(vm().sendTerminalKeys(byteArrayOf(4)))
+                waitUntil("Ctrl+D released local session") {
+                    vm().interactiveIdentity() == null && vm().terminalRun == null
+                }
+                scenario.onActivity { command(it, "echo after-eof") }
+                waitUntil("ready after EOF") { vm().terminalSnapshot().contains("> [Local] after-eof") }
             }
         } finally {
             prefs.edit().putString("last_window", previousWindow).commit()
@@ -531,6 +557,67 @@ class TerminalAndImportAndroidTest {
             instrumentation.runOnMainSync { vm().cancelLocalTerminalCommand() }
             waitUntil("workspace command cleanup") { vm().localTerminalRunning.value != true }
             fixture.deleteRecursively()
+        }
+    }
+
+    @Test fun inlineSelectionSpansRowsAndKeepsTheDraftDuringLiveOutput() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.findViewById<View>(R.id.btnTerminalOpen).performClick()
+                vm().clearTerminal()
+                vm().appendLocalTerminalOutput("> ~ echo first")
+                vm().appendLocalTerminalOutput("> [Local] first")
+                vm().appendLocalTerminalOutput("next line")
+                activity.findViewById<EditText>(R.id.etCommand).setText("draft")
+            }
+            waitUi(scenario, "visible rows for selection") { activity ->
+                val list = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                expanded(activity) && (list.findViewHolderForAdapterPosition(3)?.itemView as? TextView)
+                    ?.text?.toString() == "next line"
+            }
+            scenario.onActivity { activity ->
+                val list = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                val first = requireNotNull(list.findViewHolderForAdapterPosition(1)).itemView
+                val selection = requireNotNull(activity.findViewById<InlineConsoleLayout>(R.id.inlineConsole).selection)
+                assertTrue(first.performLongClick())
+                assertTrue(selection.active)
+                selection.selectAll()
+                assertTrue(selection.selectedText().endsWith("~ $ echo first\nfirst\nnext line"))
+                vm().appendLocalTerminalOutput("late response")
+            }
+            waitUi(scenario, "incoming output while selecting") { activity ->
+                (field(activity, "pendingConsoleSnapshot") as? List<*>)?.lastOrNull() == "late response"
+            }
+            scenario.onActivity { activity ->
+                val selection = requireNotNull(activity.findViewById<InlineConsoleLayout>(R.id.inlineConsole).selection)
+                assertTrue(selection.selectedText().endsWith("next line"))
+                assertTrue(selection.finish())
+                assertEquals("draft", activity.findViewById<EditText>(R.id.etCommand).text.toString())
+            }
+            waitUi(scenario, "fresh rows after selection") { activity ->
+                activity.findViewById<RecyclerView>(R.id.rvConsoleOutput).adapter?.itemCount == 5
+            }
+        }
+    }
+
+    @Test fun bashStartsOnlyIfAvailableAndReturnsToThePrompt() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
+            waitUi(scenario) { expanded(it) }
+            val installed = vm().localShell.systemBash() != null
+            var diagnostic = ""
+            scenario.onActivity { diagnostic = it.getString(R.string.terminal_bash_missing); command(it, "bash") }
+            if (installed) {
+                waitUntil("interactive Bash") { vm().interactiveTarget() == "LOCAL · bash" }
+                assertTrue(vm().sendTerminalKeys("exit 0\n".toByteArray()))
+            } else {
+                waitUntil("explicit Bash diagnostic") {
+                    vm().terminalSnapshot().contains("exit: 127") && vm().terminalSnapshot().contains(diagnostic)
+                }
+            }
+            waitUntil("Bash left no session") { vm().terminalRun == null && vm().interactiveIdentity() == null }
+            scenario.onActivity { command(it, "echo after-bash") }
+            waitUntil("host available") { vm().terminalSnapshot().contains("> [Local] after-bash") }
         }
     }
 
@@ -870,9 +957,9 @@ class TerminalAndImportAndroidTest {
                 assertSize(it, 11)
             }
             scenario.recreate()
-            waitUi(scenario, "compact keys restored") {
+            waitUi(scenario, "explicit extra keys restored") {
                 it.findViewById<View>(R.id.terminalTools).isShown &&
-                    it.findViewById<View>(R.id.terminalMoreKeys).visibility == View.GONE
+                    it.findViewById<View>(R.id.terminalMoreKeys).isShown
             }
             scenario.onActivity {
                 assertSize(it, 11)
@@ -959,9 +1046,8 @@ class TerminalAndImportAndroidTest {
                 waitUi(scenario, "expanded landscape terminal") {
                     expanded(it) && it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 }
-                waitUi(scenario, "landscape terminal aligned below USB header") { activity ->
-                    activity.findViewById<View>(R.id.consolePanel).top ==
-                        activity.findViewById<View>(R.id.usbHeader).bottom
+                waitUi(scenario, "landscape terminal uses full height") { activity ->
+                    activity.findViewById<View>(R.id.consolePanel).top == 0
                 }
                 // API34 can report LANDSCAPE and STATE_EXPANDED before its
                 // final system-bar/IME inset frame. Preserve the strict full
@@ -1165,7 +1251,7 @@ class TerminalAndImportAndroidTest {
                 assertTrue(list.performItemClick(list.getChildAt(0), 0, 0L))
                 val editor = activity.findViewById<EditText>(R.id.etCommand)
                 assertEquals("adb shell id", editor.text.toString())
-                assertEquals("ADB", activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
+                assertEquals(activity.getString(R.string.status_no_device), activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
                 editor.setText("adb shell")
                 dialog = (field(activity, "terminalControls") as TerminalControls).search()
             }

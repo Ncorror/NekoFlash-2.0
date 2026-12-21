@@ -24,14 +24,20 @@ class TerminalInputTest {
         assertNull(TerminalInput.modifiedBytes('?', "?", true, false))
     }
 
-    @Test fun compactOnlyKnownPrivateHomePrompts() {
+    @Test fun localPromptsFollowShellOutputWithoutGrantingRootFromCommandText() {
         val home = "/data/user/0/example/files/HOME"
-        assertEquals("~ $ echo hi", TerminalInput.compactPrompt("generic_x86_64:$home $ echo hi", home))
-        assertEquals("~ $ ", TerminalInput.compactPrompt(":$home $ ", home))
-        assertEquals("127|~ # ", TerminalInput.compactPrompt("127|host:$home # ", home))
-        for (line in listOf("$home", ":$home/bin $ ", "host:/sdcard $ ", "path is host:$home $ hi", ":$home.bak $ ")) {
-            assertEquals(line, TerminalInput.compactPrompt(line, home))
+        fun display(line: String, shell: String = "sh") = TerminalInput.shellPrompt(line, home, shell)
+        assertEquals("sh:~ $ echo hi", display("generic_x86_64:$home $ echo hi"))
+        assertEquals("sh:~ $ ", display(":$home $ ", "su"))
+        assertEquals("127|su:~ # ", display("127|host:$home # ", "su"))
+        assertEquals("sh:~/bin $ ", display(":$home/bin $ "))
+        assertEquals("su:/ # id", display("host:/ # id"))
+        assertEquals("sh:/sdcard $ ", display("host:/sdcard $ "))
+        assertEquals("sh:$home.bak $ ", display(":$home.bak $ "))
+        for (line in listOf("$home", "uid=0(root)", "path is host:$home $ hi", "Password:", "bash:~ $ ")) {
+            assertEquals(line, display(line))
         }
+        assertEquals("vayu:/ $ ", display("vayu:/ $ ", "adb"))
     }
 
     @Test fun displayAndCompletionKeepTheInputSeparateFromThePrompt() {

@@ -6,11 +6,11 @@ import java.io.File
 internal object TerminalInput {
     private val whitespace = Regex("\\s+")
     private val starters = listOf(
-        "sh", "su", "local id", "local su -c id", "adb shell", "adb shell id", "adb shell su -c id",
+        "sh", "su", "id", "su -c id", "adb shell", "adb shell id", "adb shell su -c id",
         "adb devices", "adb shell getprop ro.product.model", "adb logcat", "adb push ", "adb pull ",
         "adb install ", "adb shell ls /sdcard/Download/", "fastboot devices", "fastboot getvar product",
         "fastboot getvar current-slot", "fastboot getvar all", "pwd", "ls -la", "cd ", "cat ", "grep ",
-        "find ", "sha256sum ", "clear", "local help"
+        "find ", "sha256sum ", "clear", "help"
     )
 
     fun clock(elapsedMs: Long): String {
@@ -62,22 +62,25 @@ internal object TerminalInput {
         return if (words.getOrNull(first) == "su") "$destination · SU?" else destination
     }
 
-    // The header already names the target. Avoid "adb $ adb shell" while editing.
+    // Keep the command prefix in the editable line exactly once.
     fun prompt(target: String, directory: String): String =
         if (target.substringBefore(' ') == "LOCAL") "$directory $" else "~ $"
 
-    /** Compact only the Android shell prompt for this app's private HOME.
-     * Keep exit status, privilege marker, command and unformatted transcript intact. */
-    fun compactPrompt(line: String, home: String): String {
-        val colon = line.indexOf(':')
-        if (colon < 0 || !line.startsWith(home, colon + 1)) return line
-        val prefix = line.substring(0, colon)
-        val status = prefix.substringBefore('|', "")
-        if ('|' in prefix && (status.isEmpty() || !status.all(Char::isDigit))) return line
-        if (!prefix.substringAfter('|').all { it.isLetterOrDigit() || it in "._-" }) return line
-        val tail = line.substring(colon + 1 + home.length)
-        if (!tail.startsWith(" $ ") && !tail.startsWith(" # ")) return line
-        return (if (status.isEmpty()) "" else "$status|") + "~" + tail
+    // Android mksh may prefix the path with the previous exit status and hostname.
+    // Keep the actual privilege character supplied by the shell. Preserve arbitrary
+    // output, custom prompts and any text following the prompt byte for byte.
+    private val androidPrompt = Regex("""^([0-9]+\|)?[\w.-]*:(/.*?) ([$#]) """)
+    fun shellPrompt(line: String, home: String, shell: String): String {
+        if (shell != "sh" && shell != "su") return line
+        val match = androidPrompt.find(line) ?: return line
+        val (status, path, sign) = match.destructured
+        val directory = when {
+            path == home -> "~"
+            path.startsWith("$home/") -> "~" + path.drop(home.length)
+            else -> path
+        }
+        val source = if (sign == "#") "su" else "sh"
+        return "$status$source:$directory $sign " + line.substring(match.value.length)
     }
 
     /** Format only the display. The on-disk diagnostic and copy buffer retain the raw line. */

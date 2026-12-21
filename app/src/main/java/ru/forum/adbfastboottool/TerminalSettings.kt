@@ -99,10 +99,10 @@ internal class TerminalSettings(
                 if (key == KEYS) showKeys(checked)
             }
         }.also { body.addView(it, MATCH_PARENT, WRAP_CONTENT) }
-        val keys = option(R.id.terminalExtraKeys, R.string.terminal_extras, KEYS, true)
+        val keys = option(R.id.terminalExtraKeys, R.string.terminal_extras, KEYS, false)
         val welcome = option(R.id.terminalStartup, R.string.terminal_startup, WELCOME, true)
         body.addView(ui.action(R.string.terminal_reset, icon = R.drawable.ic_panel_reboot) {
-            keys.isChecked = true
+            keys.isChecked = false
             welcome.isChecked = true
             zoom(defaultSize - current())
             refreshSize()

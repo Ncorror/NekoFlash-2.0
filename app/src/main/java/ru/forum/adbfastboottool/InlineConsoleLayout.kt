@@ -15,6 +15,7 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
     private val prompt by lazy { findViewById<TextView>(R.id.terminalPrompt) }
     private val editor by lazy { findViewById<PtyInputEditText>(R.id.etCommand) }
 
+    var selection: ConsoleSelection? = null
     var hasSelection: () -> Boolean = { false }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var candidate = false
@@ -24,6 +25,10 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
     // Selectable output rows own their touch streams. Observe a tap without
     // intercepting drags, long presses, selection handles or editor gestures.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (selection?.touch(event) == true) {
+            candidate = false
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startX = event.x
