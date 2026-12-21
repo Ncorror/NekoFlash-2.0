@@ -63,9 +63,16 @@ internal object NativeTerminal {
                 private var size = 0
                 private var writing: ByteArray? = null
                 private var offset = 0
+                // Before the shell configures its line editor, the PTY itself echoes
+                // queued input. Sending it then can display a command twice. Prefer
+                // the first prompt, with a bounded fallback for silent shells.
+                private val openedAt = System.nanoTime()
+                private var ready = false
 
                 private fun drainInput() {
                     if (pty == null) return
+                    if (!ready && System.nanoTime() - openedAt < 500_000_000L) return
+                    ready = true
                     repeat(32) {
                         val bytes = writing ?: pty.poll() ?: return
                         if (bytes.isEmpty()) return@repeat
@@ -90,7 +97,7 @@ internal object NativeTerminal {
                         size = receive(fd, buffer)
                         head = 0
                         if (size < 0) return -1
-                        if (size == 0) onIdle()
+                        if (size == 0) onIdle() else ready = true
                     }
                     val n = minOf(len, size - head)
                     buffer.copyInto(bytes, off, head, head + n)

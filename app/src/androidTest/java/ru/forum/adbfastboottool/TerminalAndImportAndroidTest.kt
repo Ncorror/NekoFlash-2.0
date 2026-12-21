@@ -446,13 +446,20 @@ class TerminalAndImportAndroidTest {
                 assertTrue(vm().sendTerminalKeys("export NF_TEST=retained\n".toByteArray()))
                 assertTrue(vm().sendTerminalKeys("echo check-\$NF_TEST\n".toByteArray()))
                 waitUntil("local shell environment") { vm().terminalSnapshot().any { it.contains("check-retained") } }
-                waitUi(scenario, "one complete shell echo and one result") { activity ->
-                    val list = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
-                    val rows = (0 until list.childCount).map { (list.getChildAt(it) as TextView).text.toString() }
-                    rows.count { it.endsWith("echo check-\$NF_TEST") } == 1 &&
-                        rows.count { it == "check-retained" } == 1
+                var counts = ""
+                try {
+                    waitUi(scenario, { "one complete shell echo and one result ($counts)" }) { activity ->
+                        val list = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                        val rows = (0 until list.childCount).map { (list.getChildAt(it) as TextView).text.toString() }
+                        val echoes = rows.count { it.endsWith("echo check-\$NF_TEST") }
+                        val answers = rows.count { it == "check-retained" }
+                        val saved = vm().terminalSnapshot().count { it.endsWith("echo check-\$NF_TEST") }
+                        counts = "visible echoes=$echoes, results=$answers, transcript echoes=$saved"
+                        echoes == 1 && answers == 1 && saved == 1
+                    }
+                } finally {
+                    AndroidUiCapture.save(scenario, "terminal-live.png")
                 }
-                AndroidUiCapture.save(scenario, "terminal-live.png")
                 assertTrue(vm().sendTerminalKeys("exit 7\n".toByteArray()))
                 waitUntil("interactive exit status") {
                     vm().interactiveTarget() == null && vm().terminalSnapshot().contains("exit: 7") &&
