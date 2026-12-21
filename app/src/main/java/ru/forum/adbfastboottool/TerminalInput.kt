@@ -102,9 +102,10 @@ internal object TerminalInput {
 
     fun suggestions(query: String, history: List<String>): List<String> {
         val q = query.trim()
-        val previous = history.asReversed().distinct().filter { it.contains(q, true) }
-        val choices = starters.filter { it.contains(q, true) }
-        return (previous + choices).distinct().sortedBy { !it.startsWith(q, true) }
+        // A new built-in example must never outrank the user's own commands.
+        fun matches(commands: List<String>) = commands.filter { it.contains(q, true) }
+            .sortedBy { !it.startsWith(q, true) }
+        return (matches(history.asReversed()) + matches(starters)).distinct()
     }
 
     // Only host paths. Do not mix local names with paths in a remote ADB command.

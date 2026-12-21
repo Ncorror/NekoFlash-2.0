@@ -66,6 +66,9 @@ class TerminalInputTest {
         assertEquals(lines, TerminalInput.lines("adb shell id\r\n\nlocal id\n"))
         val found = TerminalInput.suggestions("id", lines + "local id")
         assertEquals(lines.reversed(), found.take(2))
+        assertEquals("id", found[2])
+        assertEquals("id", TerminalInput.suggestions("id", emptyList()).first())
+        assertEquals("id", TerminalInput.suggestions("id", lines + "id").first())
         assertEquals(found.distinct(), found)
     }
 
