@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 21 December 2026
+**Updated:** 22 December 2026
 
 ## Signed release
 
@@ -81,6 +81,14 @@ The [terminal experiment](TERMINAL_INLINE_V2.md) is isolated on `feature/termina
 [Preview 976](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50775476615) at `84a45b3` passed 580 JVM tests, lint and 34 installed tests per emulator. On Android 16, typed `exit` returned from `su`, while the separate exit button left the terminal unresponsive. The recording also showed no system Bash. The diagnostic archive does not establish a signal failure.
 
 The follow-up removes the forced exit from interactive sessions, hangs up the PTY before nonblocking reaping, labels shell prompts, exposes the actual connection in a full-height console, defaults to one key row and allows selection across rows. Recheck root exit and re-entry on the phone, drag selection under live output, and switch between USB, Wi-Fi and Fastboot. Keep PR #124 open for phone validation.
+
+### Wireless debugging on a second phone · 22 December 2026
+
+[Preview 980](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50888024721) at `250e88a` is the last verified baseline. The new Wi-Fi changes require a fresh build. The previous matcher required a suffix after an already complete device GUID. [Android adbd](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/daemon/mdns.cpp) can publish the complete GUID unchanged, leaving a successful pairing waiting indefinitely.
+
+The dialog accepts the six digits while discovery runs. The connection must match the paired host and GUID and use a separate live CONNECT port. Ambiguous results never auto-connect. Explicit reconnect uses a fresh service lookup. Only the last service name is added to private preferences. Manual diagnostics remain under Advanced.
+
+Check both discovery orders, old pairing advertisements, two nearby phones, the wrong code, a changed connection port after toggling wireless debugging, blocked multicast and reconnect after app restart. Run the new JVM and installed UI tests and repeat with two physical phones. The UI test simulates discovery and transport callbacks. Keep the existing terminal, USB and Fastboot checks open.
 
 ### After the terminal · community request for simg2img
 

@@ -1,9 +1,11 @@
 package ru.forum.adbfastboottool
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.io.Closeable
@@ -28,6 +30,7 @@ internal class AdbWifiDiscovery(
     }
 
     private val appContext = context.applicationContext
+    private val networks = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val manager = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val main = Handler(Looper.getMainLooper())
     private val lock = (appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
@@ -36,8 +39,12 @@ internal class AdbWifiDiscovery(
     // Service names can reappear with a different port before an old lookup resolves.
     private val seen = mutableMapOf<String, NsdServiceInfo>()
     private val endpoints = linkedMapOf<String, Endpoint>()
-    private val pending = ArrayDeque<Pair<NsdServiceInfo, Kind>>()
-    private var resolving = false
+    private class Lookup(val service: NsdServiceInfo, val kind: Kind, val attempt: Int = 0) {
+        val key = "${kind.name}:${service.serviceName}"
+    }
+
+    private val pending = ArrayDeque<Lookup>()
+    private var resolving: Lookup? = null
     private var running = false
     private var hadFailure = false
 
@@ -68,13 +75,13 @@ internal class AdbWifiDiscovery(
             override fun onDiscoveryStopped(serviceType: String) = Unit
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 main.post {
-                    if (!running) return@post
+                    if (!running || (kind == Kind.PAIR && serviceInfo.serviceName.startsWith("studio-", true))) return@post
                     val key = "${kind.name}:${serviceInfo.serviceName}"
                     if (seen.put(key, serviceInfo) != null) {
-                        pending.removeAll { (info, type) -> type == kind && info.serviceName == serviceInfo.serviceName }
+                        pending.removeAll { it.key == key }
                         if (endpoints.remove(key) != null) publish()
                     }
-                    pending.addLast(serviceInfo to kind)
+                    pending.addLast(Lookup(serviceInfo, kind))
                     resolveNext()
                 }
             }
@@ -83,7 +90,7 @@ internal class AdbWifiDiscovery(
                     val key = "${kind.name}:${serviceInfo.serviceName}"
                     if (!running) return@post
                     seen.remove(key)
-                    pending.removeAll { (info, type) -> type == kind && info.serviceName == serviceInfo.serviceName }
+                    pending.removeAll { it.key == key }
                     endpoints.remove(key)
                     publish()
                 }
@@ -98,34 +105,71 @@ internal class AdbWifiDiscovery(
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun resolveNext() {
-        if (!running || resolving || pending.isEmpty()) return
-        resolving = true
-        val (service, kind) = pending.removeFirst()
-        val key = "${kind.name}:${service.serviceName}"
+        if (!running || resolving != null || pending.isEmpty()) return
+        val lookup = pending.removeFirst()
+        resolving = lookup
+        // A missing callback must not block both queues indefinitely. Late callbacks belong
+        // to the old lookup, even when a new one uses the same service name.
+        val timeout = Runnable { complete(lookup, null) }
+        main.postDelayed(timeout, 4_000L)
         val callback = object : NsdManager.ResolveListener {
             override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                 main.post {
-                    resolving = false
-                    resolveNext()
+                    main.removeCallbacks(timeout)
+                    complete(lookup, null)
                 }
             }
             override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                 main.post {
-                    resolving = false
-                    val host = serviceInfo.host?.hostAddress
-                    if (running && seen[key] === service && !host.isNullOrBlank() && serviceInfo.port in 1..65535) {
-                        endpoints[key] = Endpoint(service.serviceName, host, serviceInfo.port, kind)
-                        publish()
-                    }
-                    resolveNext()
+                    main.removeCallbacks(timeout)
+                    complete(lookup, serviceInfo)
                 }
             }
         }
-        runCatching { manager.resolveService(service, callback) }.onFailure {
-            resolving = false
-            resolveNext()
+        runCatching { manager.resolveService(lookup.service, callback) }.onFailure {
+            main.removeCallbacks(timeout)
+            complete(lookup, null)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun complete(lookup: Lookup, info: NsdServiceInfo?) {
+        if (!running || resolving !== lookup) return
+        resolving = null
+        if (seen[lookup.key] === lookup.service) {
+            val addresses = when {
+                info == null -> emptyList()
+                Build.VERSION.SDK_INT >= 34 -> info.hostAddresses
+                else -> listOfNotNull(info.host)
+            }
+            val local = runCatching {
+                networks.allNetworks.flatMap { network ->
+                    networks.getLinkProperties(network)?.linkAddresses.orEmpty().map { it.address }
+                }
+            }.getOrDefault(emptyList())
+            if (addresses.any { it in local }) {
+                resolveNext()
+                return
+            }
+            val host = AdbWifiEndpointMatch.bestHost(addresses)
+            if (info != null && !host.isNullOrBlank() && info.port in 1..65535) {
+                endpoints[lookup.key] = Endpoint(lookup.service.serviceName, host, info.port, lookup.kind)
+                publish()
+            } else if (lookup.attempt < 2) {
+                main.postDelayed({
+                    if (running && seen[lookup.key] === lookup.service) {
+                        pending.addLast(Lookup(lookup.service, lookup.kind, lookup.attempt + 1))
+                        resolveNext()
+                    }
+                }, 400L * (lookup.attempt + 1))
+            } else {
+                hadFailure = true
+                publish()
+            }
+        }
+        resolveNext()
     }
 
     private fun publish() {
@@ -136,20 +180,13 @@ internal class AdbWifiDiscovery(
 
     override fun close() {
         running = false
+        resolving = null
+        main.removeCallbacksAndMessages(null)
         listeners.forEach { runCatching { manager.stopServiceDiscovery(it) } }
         listeners.clear()
         pending.clear()
         seen.clear()
         endpoints.clear()
         runCatching { if (lock.isHeld) lock.release() }
-    }
-}
-
-/** AOSP mDNS names contain the paired device GUID; never auto-connect to a different device. */
-internal object AdbWifiEndpointMatch {
-    fun isPairMate(serviceName: String, pairedGuid: String): Boolean {
-        val guid = pairedGuid.trim().removePrefix("adb-")
-        return guid.isNotEmpty() &&
-            serviceName.startsWith("adb-$guid-", ignoreCase = true)
     }
 }
