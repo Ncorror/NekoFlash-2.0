@@ -1,14 +1,18 @@
 package ru.forum.adbfastboottool
 
+import android.app.Application
+import android.os.Build
 import android.os.Looper
 import android.widget.TextView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import ru.forum.adbfastboottool.DeviceViewModel.ConnectionState
@@ -26,8 +30,19 @@ class AdbWirelessSessionTest : WirelessDaemonFixture() {
         fail("Unexpected connection state " + vm.connectionState.value + "\n" + vm.logSnapshot().takeLast(10))
     }
 
+    @After fun clearSession() {
+        DeviceSessionStore.viewModelStore.clear()
+        OnboardingGate.endSession()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test fun peerCloseThenReconnectAndManualDisconnectRestoreHome() {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
+        // Older Robolectric SDKs do not automatically grant the app's merged signature permission.
+        if (Build.VERSION.SDK_INT < 33) {
+            val app: Application = RuntimeEnvironment.getApplication()
+            shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
         OnboardingGate.complete()
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
@@ -90,8 +105,6 @@ class AdbWirelessSessionTest : WirelessDaemonFixture() {
             assertFalse(ConnectionState.ERROR in states)
         } finally {
             controller.pause().stop().destroy()
-            DeviceSessionStore.viewModelStore.clear()
-            OnboardingGate.endSession()
         }
     }
 }

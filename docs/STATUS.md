@@ -96,6 +96,8 @@ The dialog accepts the six digits while discovery runs. The connection must matc
 
 A phone screenshot showed a persistent error in both the connection header and the device card after Wi-Fi disconnected. A closed wireless ADB socket now releases the current session, clears device metadata and restores the idle state on Home and in the terminal. Diagnostics retain the reason. A loopback TLS test covers peer closure, reconnect, a late failure from the old connection and manual disconnect on API 26 and 34.
 
+[Preview 984](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51160545244) at `74b009f` passed the new test on API 34. On API 26, Robolectric did not grant the merged AndroidX receiver permission at startup. The next queue test also failed after that startup left a stale session. The fixture now grants the test permission on older SDKs and clears the session even if activity startup fails.
+
 On two phones, turn off wireless debugging on the second phone, check that the idle status returns, reconnect and disconnect from NekoFlash. Check both discovery orders, old pairing advertisements, two nearby phones, the wrong code, a changed connection port after toggling wireless debugging, blocked multicast and reconnect after app restart. The installed pairing test simulates discovery and transport callbacks. Keep the existing terminal, USB and Fastboot checks open.
 
 ### After the terminal · community request for simg2img
