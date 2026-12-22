@@ -12,6 +12,9 @@ import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.TextAttribute
+import android.widget.Toast
+import androidx.annotation.RequiresApi
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.graphics.withTranslation
 import java.nio.charset.StandardCharsets
@@ -212,15 +215,19 @@ internal class PtyInputEditText @JvmOverloads constructor(
 
     private var rawMode: () -> Boolean = { false }
     private var sink: (ByteArray) -> Boolean = { false }
-    // Shared by the view's InputConnection wrappers and the paste menu.
-    var reviewPaste: ((String) -> Unit)? = null
-    private fun needsReview(text: CharSequence?): Boolean {
-        val content = text?.toString() ?: return false
-        if ('\n' !in content && '\r' !in content) return false
-        val review = reviewPaste ?: return false
-        review(content)
-        return true
+    // A PTY accepts bytes immediately. Never send line separators or terminal controls
+    // from a paste, or silently join two unrelated shell commands with a space.
+    private fun inputText(value: CharSequence?): String? {
+        val original = value?.toString().orEmpty()
+        val clean = TerminalInput.pastedText(original)
+        if (original.isNotEmpty() && clean.isEmpty()) return null
+        if (raw() && clean.any { it.isISOControl() }) {
+            Toast.makeText(context, R.string.terminal_paste_single, Toast.LENGTH_SHORT).show()
+            return null
+        }
+        return clean
     }
+
     private var composing: String = ""
     private var previousRawMode: Boolean? = null
 
@@ -270,15 +277,36 @@ internal class PtyInputEditText @JvmOverloads constructor(
                 return true
             }
 
+            // Some IMEs split a clipboard entry into text and a synthetic Enter.
+            // Limit suppression to the edit transaction, never to a timer after it.
+            private var batchDepth = 0
+            private var bulkEdit = false
+
+            override fun beginBatchEdit(): Boolean {
+                batchDepth++
+                return super.beginBatchEdit()
+            }
+
+            override fun endBatchEdit(): Boolean {
+                if (batchDepth > 0) batchDepth--
+                if (batchDepth == 0) bulkEdit = false
+                return super.endBatchEdit()
+            }
+
+            private fun editedText(text: CharSequence?): String? {
+                if (batchDepth > 0 && text != null &&
+                    (text.length > 1 || text.contains('\n') || text.contains('\r'))) bulkEdit = true
+                return inputText(text)
+            }
+
             override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
                 if (owner !== live || !current()) return false
-                if (needsReview(text)) return true
+                val next = editedText(text) ?: return true
                 if (shortcutText(text, true)) return true
                 if (!raw()) {
                     composing = ""
-                    return super.setComposingText(text, newCursorPosition)
+                    return super.setComposingText(next, newCursorPosition)
                 }
-                val next = text?.toString().orEmpty()
                 val ok = emit(PtyInputDelta.rewrite(composing, next))
                 if (ok) composing = next
                 return ok
@@ -286,22 +314,43 @@ internal class PtyInputEditText @JvmOverloads constructor(
 
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
                 if (owner !== live || !current()) return false
-                if (text?.toString() == "\n" || text?.toString() == "\r") return enter()
-                if (needsReview(text)) return true
+                val next = editedText(text) ?: return true
                 if (shortcutText(text, false)) return true
                 if (!raw()) {
                     composing = ""
-                    return super.commitText(text, newCursorPosition)
+                    return super.commitText(next, newCursorPosition)
                 }
-                val next = text?.toString().orEmpty()
-                val bytes = if (composing.isEmpty()) {
-                    next.toByteArray(StandardCharsets.UTF_8)
-                } else {
-                    PtyInputDelta.rewrite(composing, next)
-                }
-                val ok = emit(bytes)
+                val ok = emit(PtyInputDelta.rewrite(composing, next))
                 if (ok) composing = ""
                 return ok
+            }
+
+            // InputConnectionWrapper otherwise delegates the newer overloads straight to base.
+            @RequiresApi(33)
+            override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?) =
+                commitText(text, newCursorPosition)
+
+            @RequiresApi(33)
+            override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?) =
+                setComposingText(text, newCursorPosition)
+
+            @RequiresApi(34)
+            override fun replaceText(
+                start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?
+            ): Boolean {
+                if (owner !== live || !current()) return false
+                if (raw()) return commitText(text, newCursorPosition)
+                val clean = editedText(text) ?: return true
+                return super.replaceText(start, end, clean, newCursorPosition, textAttribute)
+            }
+
+            override fun performContextMenuAction(id: Int): Boolean {
+                if (owner !== live || !current()) return false
+                if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
+                    if (batchDepth > 0) bulkEdit = true
+                    return onTextContextMenuItem(id)
+                }
+                return super.performContextMenuAction(id)
             }
 
             override fun finishComposingText(): Boolean {
@@ -352,27 +401,23 @@ internal class PtyInputEditText @JvmOverloads constructor(
 
             override fun performEditorAction(actionCode: Int): Boolean {
                 if (owner !== live || !current()) return false
-                if (!raw()) {
-                    composing = ""
-                    return if (actionCode == EditorInfo.IME_ACTION_SEND ||
-                        actionCode == EditorInfo.IME_ACTION_DONE) enter()
-                    else super.performEditorAction(actionCode)
+                if (bulkEdit) return true
+                if (actionCode == EditorInfo.IME_ACTION_SEND || actionCode == EditorInfo.IME_ACTION_DONE) {
+                    return enter()
                 }
-                val ok = emit(byteArrayOf('\n'.code.toByte()))
-                if (ok) composing = ""
-                return ok
+                return false
             }
 
             override fun sendKeyEvent(event: KeyEvent): Boolean {
                 if (owner !== live || !current()) return false
+                if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    return bulkEdit || event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || enter()
+                }
                 if (!raw()) {
                     composing = ""
                     return super.sendKeyEvent(event)
                 }
                 if (event.action != KeyEvent.ACTION_DOWN) return true
-                if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                    return event.repeatCount != 0 || enter()
-                }
                 if (handleModifier(event)) return true
                 val accepted = when (event.keyCode) {
                     KeyEvent.KEYCODE_DEL -> deletePtyText(1, 0, inCodePoints = true)
@@ -399,12 +444,22 @@ internal class PtyInputEditText @JvmOverloads constructor(
         if (!current()) return false
         if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
             val clipboard = context.getSystemService(ClipboardManager::class.java)
-            val clip = clipboard?.primaryClip
-            val text = clip?.getItemAt(0)?.coerceToText(context)
-            if (needsReview(text)) return true
-            if (!raw()) return super.onTextContextMenuItem(id)
-            if (text == null || !emitText(text)) return false
-            composing = ""
+            val clip = clipboard?.primaryClip ?: return false
+            val joined = (0 until clip.itemCount).joinToString("\n") { clip.getItemAt(it).coerceToText(context) }
+            val value = inputText(joined) ?: return true
+            if (value.isEmpty()) return true
+            resetModifiers?.invoke()
+            if (raw()) {
+                if (!emitText(value)) return false
+                composing = ""
+            } else {
+                val draft = text ?: return false
+                android.view.inputmethod.BaseInputConnection.removeComposingSpans(draft)
+                val start = minOf(selectionStart, selectionEnd).coerceIn(0, draft.length)
+                val end = maxOf(selectionStart, selectionEnd).coerceIn(start, draft.length)
+                draft.replace(start, end, value)
+                setSelection((start + value.length).coerceAtMost(draft.length))
+            }
             return true
         }
         return super.onTextContextMenuItem(id)

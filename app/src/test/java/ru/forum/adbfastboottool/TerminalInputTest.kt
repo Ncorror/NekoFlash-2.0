@@ -61,9 +61,25 @@ class TerminalInputTest {
             TerminalCommandRoutingPolicy.resolve("adb\tshell id", "home", false))
     }
 
+    @Test fun stripOnlyClipboardTerminatorsAndPreserveShellText() {
+        val command = "  echo 'Привет 🌙' && ls -la  "
+        for (suffix in listOf("", "\n", "\r", "\r\n", "\r\n\n")) {
+            assertEquals(command, TerminalInput.pastedText(command + suffix))
+            assertEquals("", TerminalInput.pastedText(suffix))
+        }
+        assertEquals("printf '\\n'", TerminalInput.pastedText("printf '\\n'\r"))
+        assertEquals("", TerminalInput.firstCommand("\r\n  "))
+    }
+
     @Test fun separateTargetsInClipboardAndRecentHistory() {
         val lines = listOf("adb shell id", "local id")
-        assertEquals(lines, TerminalInput.lines("adb shell id\r\n\nlocal id\n"))
+        val draft = TerminalInput.pastedText("adb shell id\r\n\nlocal id\n")
+        assertEquals("adb shell id\n\nlocal id", draft)
+        assertEquals(lines.first(), TerminalInput.firstCommand(draft))
+        assertEquals(lines.last(), TerminalInput.afterFirstCommand(draft))
+        assertEquals("ADB", TerminalInput.target("adb shell\nsu"))
+        assertEquals("LOCAL", TerminalInput.target(TerminalInput.afterFirstCommand(draft)))
+        assertEquals("", TerminalInput.afterFirstCommand("echo hello"))
         val found = TerminalInput.suggestions("id", lines + "local id")
         assertEquals(lines.reversed(), found.take(2))
         assertEquals("id", found[2])

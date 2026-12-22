@@ -47,7 +47,7 @@ internal object TerminalInput {
     }
 
     fun target(line: String): String {
-        val words = line.trim().split(whitespace, limit = 4)
+        val words = firstCommand(line).split(whitespace, limit = 4)
         val adb = words.first().equals("adb", true)
         val first = when {
             adb && words.getOrNull(1).equals("shell", true) -> 2
@@ -98,7 +98,15 @@ internal object TerminalInput {
         return suggestions(query, history).filter { it.startsWith(query) }.singleOrNull()
     }
 
-    fun lines(input: String) = input.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+    // A clipboard terminator is text, never an editor action. Keep spaces, quotes and UTF-8.
+    fun pastedText(input: String): String =
+        input.replace("\r\n", "\n").replace('\r', '\n').trimEnd('\n')
+
+    // Each explicit Send admits at most one command. Later lines keep their own routing.
+    fun firstCommand(draft: String): String = draft.trimStart().lineSequence().first().trimEnd()
+
+    fun afterFirstCommand(draft: String): String =
+        draft.trimStart().lineSequence().drop(1).dropWhile { it.isBlank() }.joinToString("\n")
 
     fun suggestions(query: String, history: List<String>): List<String> {
         val q = query.trim()

@@ -1157,6 +1157,65 @@ class TerminalAndImportAndroidTest {
             }
         }
     }
+    @Test fun keyboardClipboardDoesNotSubmitAndEnterOnlyRunsOneLine() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
+            waitUi(scenario) { expanded(it) && it.findViewById<View>(R.id.etCommand).hasFocus() }
+            val first = "local echo paste-first"
+            val second = "local echo paste-second"
+            scenario.onActivity { activity ->
+                val editor = activity.findViewById<PtyInputEditText>(R.id.etCommand)
+                val ime = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+                val submit = editor.submitLine
+                var submissions = 0
+                editor.submitLine = { submissions++ }
+                try {
+                    assertTrue(ime.commitText("$first\r\n", 1))
+                    assertTrue(ime.commitText("\r", 1))
+                    assertTrue(ime.commitText("\n", 1))
+                    assertEquals(first, editor.text.toString())
+                    editor.selectAll()
+                    ime.beginBatchEdit()
+                    try {
+                        assertTrue(ime.commitText(first, 1))
+                        assertTrue(ime.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+                        assertTrue(ime.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)))
+                        assertTrue(ime.performEditorAction(EditorInfo.IME_ACTION_SEND))
+                    } finally {
+                        ime.endBatchEdit()
+                    }
+                    assertEquals(first, editor.text.toString())
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        editor.selectAll()
+                        assertTrue(ime.setComposingText("echo проверка\n", 1, null))
+                        assertTrue(ime.commitText("$first\n", 1, null))
+                        assertEquals(first, editor.text.toString())
+                    }
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        assertTrue(ime.replaceText(0, first.length, "$first\r\n", 1, null))
+                        assertEquals(first, editor.text.toString())
+                    }
+                    editor.selectAll()
+                    assertTrue(ime.commitText("$first\r\n$second\n", 1))
+                    assertEquals("$first\n$second", editor.text.toString())
+                    assertEquals(0, submissions)
+                } finally {
+                    editor.submitLine = submit
+                }
+                assertTrue(ime.performEditorAction(EditorInfo.IME_ACTION_SEND))
+                assertEquals(second, editor.text.toString())
+            }
+            waitUntil("only the first pasted command") {
+                vm().localTerminalRunning.value != true && vm().terminalSnapshot().contains("> [Local] paste-first")
+            }
+            scenario.onActivity { activity ->
+                assertEquals(1, vm().terminalSnapshot().count { it == "> [Local] paste-first" })
+                assertFalse(vm().terminalSnapshot().any { "paste-second" in it })
+                assertEquals(second, activity.findViewById<EditText>(R.id.etCommand).text.toString())
+            }
+        }
+    }
+
     @Test fun ptyImeComposingDeletionUnicodeAndPasteDoNotRequireUsb() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
@@ -1164,9 +1223,6 @@ class TerminalAndImportAndroidTest {
             scenario.onActivity { activity ->
                 val editor = activity.findViewById<PtyInputEditText>(R.id.etCommand)
                 val sent = mutableListOf<ByteArray>()
-                val originalReview = requireNotNull(editor.reviewPaste)
-                val reviews = mutableListOf<String>()
-                editor.reviewPaste = { reviews.add(it) }
                 editor.configurePty(
                     rawMode = { true },
                     sink = { bytes -> sent.add(bytes.copyOf()); true }
@@ -1197,16 +1253,19 @@ class TerminalAndImportAndroidTest {
                     clipboard.setPrimaryClip(ClipData.newPlainText("REV38 fixture", "echo Байт"))
                     assertTrue(editor.onTextContextMenuItem(android.R.id.paste))
                     assertArrayEquals("echo Байт".toByteArray(Charsets.UTF_8), sent.last())
-                    assertTrue(reviews.isEmpty())
-                    val count = sent.size
-                    val trailingEnter = "echo Байт\n"
-                    val twoPhones = "adb shell id\r\nlocal id"
-                    clipboard.setPrimaryClip(ClipData.newPlainText("REV38 fixture", trailingEnter))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "echo Байт\r\n"))
                     assertTrue(editor.onTextContextMenuItem(android.R.id.paste))
-                    assertTrue(input.commitText(twoPhones, 1))
-                    assertTrue(input.setComposingText(twoPhones, 1))
-                    assertEquals(listOf(trailingEnter, twoPhones, twoPhones), reviews)
-                    assertEquals("Pasting Enter must not submit a command", count, sent.size)
+                    assertArrayEquals("echo Байт".toByteArray(), sent.last())
+                    assertTrue(input.commitText("pwd\n", 1))
+                    assertArrayEquals("pwd".toByteArray(), sent.last())
+                    assertTrue(input.setComposingText("ls\r\n", 1))
+                    assertArrayEquals("ls".toByteArray(), sent.last())
+                    val count = sent.size
+                    assertTrue(input.commitText("ls\r\n", 1))
+                    assertTrue(input.commitText("\n", 1))
+                    assertTrue(input.commitText("id\r\npwd", 1))
+                    assertTrue(input.setComposingText("echo\u0003", 1))
+                    assertEquals("No clipboard Enter or control bytes", count, sent.size)
                     if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
                     else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
 
@@ -1231,7 +1290,6 @@ class TerminalAndImportAndroidTest {
                     assertTrue(rejected.commitText("local", 1))
                     assertTrue(editor.text.toString().contains("local"))
                 } finally {
-                    editor.reviewPaste = originalReview
                     editor.configurePty(
                         rawMode = { vm().interactiveIdentity() != null },
                         sink = { bytes -> vm().sendTerminalKeys(bytes) }
@@ -1240,23 +1298,26 @@ class TerminalAndImportAndroidTest {
                 }
             }
 
-            // Exercise the real chooser and palette as well as the raw IME boundary.
+            // A paste stays editable in the real field. The command palette is independent.
             lateinit var dialog: AlertDialog
             fun rows() = (dialog.window!!.decorView as android.view.ViewGroup).descendants
                 .filterIsInstance<android.widget.ListView>().first { it.adapter != null && it.isShown }
             val before = vm().terminalSnapshot().count { it == "> adb shell id" }
             scenario.onActivity { activity ->
-                val controls = field(activity, "terminalControls") as TerminalControls
-                dialog = requireNotNull(controls.review("adb shell id\nlocal pwd"))
+                val editor = activity.findViewById<PtyInputEditText>(R.id.etCommand)
+                editor.setText("adb xx id")
+                editor.setSelection(4, 6)
+                val clipboard = activity.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "shell\r\n"))
+                assertTrue(editor.onTextContextMenuItem(android.R.id.pasteAsPlainText))
+                assertEquals(9, editor.selectionEnd)
+                if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
+                else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
             }
             AndroidUiCapture.save(scenario, "terminal-paste.png")
             scenario.onActivity { activity ->
-                val list = rows()
-                assertEquals(2, list.count)
-                assertTrue(list.getItemAtPosition(0).toString().startsWith("ADB"))
-                assertTrue(list.getItemAtPosition(1).toString().startsWith("LOCAL"))
-                assertTrue(list.performItemClick(list.getChildAt(0), 0, 0L))
                 val editor = activity.findViewById<EditText>(R.id.etCommand)
+                assertTrue(editor.hasWindowFocus())
                 assertEquals("adb shell id", editor.text.toString())
                 assertEquals(activity.getString(R.string.status_no_device), activity.findViewById<TextView>(R.id.terminalTarget).text.toString())
                 editor.setText("adb shell")

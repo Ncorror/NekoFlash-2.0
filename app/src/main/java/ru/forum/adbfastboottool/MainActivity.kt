@@ -1120,18 +1120,17 @@ class MainActivity : AppCompatActivity() {
         }
 
     private fun acceptTerminalLine(raw: String) {
-        etCommand.text?.clear()
+        // Consume a line only after admission. Nothing schedules the rest of the draft.
+        val rest = TerminalInput.afterFirstCommand(etCommand.text.toString())
+        etCommand.setText(rest)
+        etCommand.setSelection(rest.indexOf('\n').let { if (it < 0) rest.length else it })
         addToHistory(raw)
         historyDraft = ""
     }
 
     private fun handleTerminalCommandInput() {
-        val raw = etCommand.text.toString().trim()
+        val raw = TerminalInput.firstCommand(etCommand.text.toString())
         if (raw.isEmpty()) return
-        if ('\n' in raw || '\r' in raw) {
-            terminalControls.review(raw)
-            return
-        }
         if (raw.equals("adb", true) || raw.equals("fastboot", true)) {
             viewModel.appendLocalTerminalOutput(getString(R.string.terminal_bare, raw))
             return

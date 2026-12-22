@@ -71,7 +71,6 @@ internal class TerminalControls(
         }
         palette.setOnClickListener { if (vm.interactiveTarget() == null) search() }
         editor.doAfterTextChanged { render() }
-        editor.reviewPaste = { review(it) }
         editor.shortcut = shortcutHandler@ { code ->
             when (code) {
                 KeyEvent.KEYCODE_DPAD_UP -> navigate(-1)
@@ -189,33 +188,6 @@ internal class TerminalControls(
         editor.setText(line)
         editor.setSelection(line.length)
         editor.requestFocus()
-    }
-
-    fun review(input: String): AlertDialog? {
-        val lines = TerminalInput.lines(input)
-        if (lines.isEmpty()) return null
-        // Bind a deferred paste to the exact session that received it.
-        val session = vm.interactiveIdentity()
-        val label = vm.interactiveTarget()
-        val title = if (label == null) screen.getString(R.string.terminal_insert)
-            else screen.getString(R.string.terminal_paste_raw, label)
-        val choices = CommandRows(screen)
-        choices.replace(lines.map { line -> (label ?: TerminalInput.target(line)) + "  ·  " + line })
-        val list = ListView(screen).apply { adapter = choices }
-        val content = column()
-        content.addView(ui.label(R.string.terminal_insert).apply { text = title })
-        content.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
-        val dialog = ui.dialog().setView(content)
-            .showPanel(screen.getText(R.string.terminal_paste), R.drawable.ic_panel_list)
-        list.setOnItemClickListener { _, _, index, _ ->
-            dialog.dismiss()
-            val line = lines[index]
-            if (session !== vm.interactiveIdentity()) return@setOnItemClickListener
-            if (session == null) insert(line)
-            else if (line.none { it.isISOControl() }) vm.sendTerminalKeys(line.toByteArray())
-            else vm.appendLocalTerminalOutput(screen.getString(R.string.terminal_input_rejected))
-        }
-        return dialog
     }
 
     private fun column() = LinearLayout(screen).apply {

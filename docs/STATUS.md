@@ -82,6 +82,12 @@ The [terminal experiment](TERMINAL_INLINE_V2.md) is isolated on `feature/termina
 
 The follow-up removes the forced exit from interactive sessions, hangs up the PTY before nonblocking reaping, labels shell prompts, exposes the actual connection in a full-height console, defaults to one key row and allows selection across rows. Recheck root exit and re-entry on the phone, drag selection under live output, and switch between USB, Wi-Fi and Fastboot. Keep PR #124 open for phone validation.
 
+### Terminal paste · 22 December 2026
+
+On Android 14, preview 980 handled UTF-8, ANSI output, directory changes, local file operations and timed commands. The recording showed a keyboard clipboard suggestion executing immediately and the long-press menu opening a chooser for the same command. Input commits previously treated a separate CR or LF as Enter.
+
+Keyboard and menu paste now keep the draft editable without a chooser. Each explicit Send admits the first command and leaves later lines in the editor. Interactive shells accept a single line without trailing line breaks and reject embedded control characters. The installed tests cover IME edits, selection replacement, shell bytes and explicit Send. Recheck both paths with Gboard on a physical phone.
+
 ### Wireless debugging on a second phone · 22 December 2026
 
 [Preview 980](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50888024721) at `250e88a` is the last verified baseline. The new Wi-Fi changes require a fresh build. The previous matcher required a suffix after an already complete device GUID. [Android adbd](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/daemon/mdns.cpp) can publish the complete GUID unchanged, leaving a successful pairing waiting indefinitely.
@@ -104,7 +110,7 @@ The existing Stop button becomes Exit during a live session. It interrupts the s
 
 Baseline DEV 958 (1dcc90f). An ambiguous ADB OPEN no longer replays a shell command. Legacy timeout is an error. Interrupted redirection keeps the original file and stores nonempty fragments as separate .partial files. Explicit Stop still saves a streaming capture. Nonzero exit codes remain visible. A local command has closed stdin and a cancellable process group.
 
-Use the magnifier for recent commands, examples and local paths. The keyboard button reveals navigation, zoom and interactive keys. Enter `sh` for a persistent local session or `adb shell` for device input. Enter `exit` to leave the shell. Review multi-line pastes one line at a time. A local `su` session requires an existing accessible su provider. The SU? label indicates a request only. From normal input compare `local su -c id` and `adb shell su -c id` on separately authorized phones. Check for uid=0. No automatic root request or bundled root binary.
+Use the magnifier for recent commands, examples and local paths. The keyboard button reveals navigation, zoom and interactive keys. Enter `sh` for a persistent local session or `adb shell` for device input. Enter `exit` to leave the shell. Edit pasted commands inline and press Enter for each line. A local `su` session requires an existing accessible su provider. The SU? label indicates a request only. From normal input compare `local su -c id` and `adb shell su -c id` on separately authorized phones. Check for uid=0. No automatic root request or bundled root binary.
 
 Host simulations reproduced the prior replay, incomplete redirects and child surviving cancellation. After correction a Linux JNI probe retained a UTF-8 variable, interrupted sleep without ending the PTY, and preserved exit 7. Both redirect modes kept the previous file with zero and partial output. Still require real hardware checks for root approval/denial, keyboard, background/resume, USB and Wi-Fi interruption. Test with temporary files. No device write is required for these checks.
 

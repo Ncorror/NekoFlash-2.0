@@ -220,9 +220,7 @@
     <string name="local_terminal_copy_progress">Скопировано %1$s из %2$s</string>
     <string name="terminal_palette">Команды и история</string>
     <string name="terminal_search_hint">Команда или локальный путь</string>
-    <string name="terminal_insert">Выбери строку для редактирования перед отправкой.</string>
-    <string name="terminal_paste">Проверка вставки</string>
-    <string name="terminal_paste_raw">Ввод сразу попадёт в %1$s. Выбери одну строку. Enter не отправляется.</string>
+    <string name="terminal_paste_single">В интерактивной оболочке вставляй по одной строке без управляющих символов.</string>
     <string name="terminal_input_rejected">Ввод не отправлен. Проверь сессию и длину текста.</string>
     <string name="terminal_no_command">Совпадений нет</string>
     <string name="terminal_pty_guide">sh открывает местную оболочку. Для bash нужен системный Bash. adb shell открывает оболочку второго телефона. Для выхода введи exit или нажми Ctrl+D на пустой строке. Ctrl+C прерывает команду.</string>
