@@ -27,9 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class AdbWirelessClientTest {
-    @get:Rule val temporary = TemporaryFolder()
-
+class AdbWirelessClientTest : WirelessDaemonFixture() {
     @Test fun pairsOpensAdbShellAndPushesDocumentsOverTls() {
         val hostKeys = AdbKeyStore(temporary.newFolder("host")) {}
         val daemonKeys = AdbKeyStore(temporary.newFolder("daemon")) {}.getOrCreateKeyPair()
@@ -138,29 +136,6 @@ class AdbWirelessClientTest {
         ByteBuffer.allocate(8 + data.size).order(ByteOrder.LITTLE_ENDIAN)
             .put(command.toByteArray()).putInt(value).put(data).array()
 
-    private fun ServerSocket.acceptWithTimeout(): Socket = accept().apply { soTimeout = 10_000 }
-
-    private data class Packet(val command: String, val arg0: Int, val rawPayload: ByteArray) {
-        val payload: String get() = rawPayload.toString(Charsets.UTF_8)
-    }
-
-    private fun DataInputStream.readPacket(): Packet {
-        val bytes = ByteArray(24).also(::readFully)
-        val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        val arg0 = header.getInt(4)
-        val payload = ByteArray(header.getInt(12)).also(::readFully)
-        return Packet(String(bytes, 0, 4, Charsets.US_ASCII), arg0, payload)
-    }
-
-    private fun OutputStream.sendPacket(command: String, arg0: Int, arg1: Int = 0, body: String = "") {
-        val payload = body.toByteArray()
-        val code = ByteBuffer.wrap(command.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).int
-        write(ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
-            .putInt(code).putInt(arg0).putInt(arg1).putInt(payload.size).putInt(0).putInt(code.inv()).array())
-        write(payload)
-        flush()
-    }
-
     @Test fun rebootClosesWirelessTransportAfterServiceAcknowledgement() {
         checkRebootDisconnect(acknowledgeService = true)
     }
@@ -229,6 +204,52 @@ class AdbWirelessClientTest {
         exercise: (AdbProtocol) -> Unit
     ) {
         val hostKeys = AdbKeyStore(temporary.newFolder()) {}
+        withWirelessServer(serve) { host, port ->
+            val logs = CopyOnWriteArrayList<String>()
+            val protocol = AdbProtocol(
+                hostKeys, host, port, logs::add, rawShellLogsDir = temporary.newFolder()
+            )
+            try {
+                assertTrue(logs.joinToString("\n"), protocol.connect())
+                exercise(protocol)
+            } finally {
+                protocol.disconnect()
+            }
+        }
+    }
+}
+
+/** Loopback ADB peer shared by the wire-level tests and the Home screen lifecycle test. */
+abstract class WirelessDaemonFixture {
+    @get:Rule val temporary = TemporaryFolder()
+
+    protected fun ServerSocket.acceptWithTimeout(): Socket = accept().apply { soTimeout = 10_000 }
+
+    protected data class Packet(val command: String, val arg0: Int, val rawPayload: ByteArray) {
+        val payload: String get() = rawPayload.toString(Charsets.UTF_8)
+    }
+
+    protected fun DataInputStream.readPacket(): Packet {
+        val bytes = ByteArray(24).also(::readFully)
+        val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val arg0 = header.getInt(4)
+        val payload = ByteArray(header.getInt(12)).also(::readFully)
+        return Packet(String(bytes, 0, 4, Charsets.US_ASCII), arg0, payload)
+    }
+
+    protected fun OutputStream.sendPacket(command: String, arg0: Int, arg1: Int = 0, body: String = "") {
+        val payload = body.toByteArray()
+        val code = ByteBuffer.wrap(command.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).int
+        write(ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(code).putInt(arg0).putInt(arg1).putInt(payload.size).putInt(0).putInt(code.inv()).array())
+        write(payload)
+        flush()
+    }
+
+    protected fun withWirelessServer(
+        serve: (DataInputStream, OutputStream) -> Unit,
+        exercise: (String, Int) -> Unit
+    ) {
         val daemonKey = AdbKeyStore(temporary.newFolder()) {}.getOrCreateKeyPair()
         val certificate = X509Generator.toPem(X509Generator.generate(daemonKey))
         val privateKey = X509Generator.privateKeyToPem(daemonKey.private)
@@ -252,17 +273,8 @@ class AdbWirelessClientTest {
                         }
                     }
                 }
-                val logs = CopyOnWriteArrayList<String>()
-                val protocol = AdbProtocol(
-                    hostKeys, address.hostAddress!!, server.localPort, logs::add, rawShellLogsDir = temporary.newFolder()
-                )
-                try {
-                    assertTrue(logs.joinToString("\n"), protocol.connect())
-                    exercise(protocol)
-                    device.get(10, TimeUnit.SECONDS)
-                } finally {
-                    protocol.disconnect()
-                }
+                exercise(address.hostAddress!!, server.localPort)
+                device.get(10, TimeUnit.SECONDS)
             }
         } finally {
             worker.shutdownNow()

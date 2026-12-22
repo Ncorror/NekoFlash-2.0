@@ -955,9 +955,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         proto.onTransportFailure = { code, message ->
             synchronized(operationLaunchLock) {
                 if (!viewModelCleared.get() && generation == connectionGeneration.get()) {
-                    diagnosticSessionTracker.recordTermination("ADB_READER_${code.name}")
-                    _adbAndroidRelease.postValue(null)
+                    val reason = "ADB_READER_${code.name}"
                     diagnosticSessionTracker.recordMilestone("adb.reader.failure", 0L)
+                    if (proto.isWireless && code == AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED) {
+                        // The reader closed its socket. Release this session just as for reboot,
+                        // without cancelling the operation that still owns its final result.
+                        // EOF may arrive during the metadata probe, before adbProtocol is published.
+                        if (adbProtocol != null && adbProtocol !== proto) return@synchronized
+                        adbProtocol = null
+                        log(DiagnosticLogPolicy.Level.WARNING, text(R.string.adb_wifi_lost))
+                        publishDisconnectedState(reason)
+                        return@synchronized
+                    }
+                    diagnosticSessionTracker.recordTermination(reason)
+                    _adbAndroidRelease.postValue(null)
                     persistSessionSummary()
                     _connectionState.postValue(ConnectionState.ERROR)
                     if (proto.isWireless) {
