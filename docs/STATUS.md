@@ -90,7 +90,7 @@ Keyboard and menu paste now keep the draft editable without a chooser. Each expl
 
 ### Wireless debugging on a second phone · 22 December 2026
 
-[Preview 980](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50888024721) at `250e88a` is the last verified baseline. The new Wi-Fi changes require a fresh build. The previous matcher required a suffix after an already complete device GUID. [Android adbd](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/daemon/mdns.cpp) can publish the complete GUID unchanged, leaving a successful pairing waiting indefinitely.
+[Preview 980](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50888024721) at `250e88a` is the last verified baseline. In [preview 981](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51147320559), 585 of 587 JVM tests passed. The same layout assertion on API 26 and 34 expected the automatic code field to be hidden. Its replacement checks immediate input, disabled submission before discovery, manual switching and code clearing. Full CI validation is pending. The previous matcher required a suffix after an already complete device GUID. [Android adbd](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/daemon/mdns.cpp) can publish the complete GUID unchanged, leaving a successful pairing waiting indefinitely.
 
 The dialog accepts the six digits while discovery runs. The connection must match the paired host and GUID and use a separate live CONNECT port. Ambiguous results never auto-connect. Explicit reconnect uses a fresh service lookup. Only the last service name is added to private preferences. Manual diagnostics remain under Advanced.
 
