@@ -253,6 +253,10 @@ internal class LocalShell(
         )
     }
 
+    // A standalone session must never use the legacy script compatibility wrapper.
+    internal fun systemBash(): File? = SYSTEM_PATHS.asSequence()
+        .map { File(it, "bash") }.firstOrNull { it.isFile && it.canExecute() }
+
     suspend fun interactive(pty: LocalPty, preview: ((String) -> Unit)? = null, output: (String) -> Unit): Int = lock.withLock {
         withContext(Dispatchers.IO) {
             val context = currentCoroutineContext()
@@ -261,14 +265,15 @@ internal class LocalShell(
             val shell = shellExecutable.absolutePath
             val builder = when (pty.shell) {
                 "su" -> ProcessBuilder(shell, "-c", "exec su")
-                "bash" -> ProcessBuilder(shell, "-c", "exec bash -i")
+                "bash" -> ProcessBuilder(requireNotNull(pty.bashPath), "-i")
                 "sh" -> ProcessBuilder(shell, "-i")
                 else -> error("Unknown terminal session")
             }.directory(dir)
             builder.environment().apply {
                 put("HOME", root.absolutePath)
                 put("PWD", dir.absolutePath)
-                put("SHELL", shell)
+                put("SHELL", pty.bashPath ?: shell)
+                if (pty.shell == "bash") put("PS1", "bash:\\w \\\$ ")
                 put("TERM", "dumb")
                 put("PATH", SYSTEM_PATHS.joinToString(":"))
                 put("LANG", "C.UTF-8")

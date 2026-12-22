@@ -82,16 +82,29 @@ class NavigationLayoutTest {
             val pairing = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
             assertTrue(pairing.isShowing)
             val controls = (pairing.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
-            val code = pairing.findViewById<View>(R.id.wifiPairingCode)!!
+            val code = pairing.findViewById<android.widget.EditText>(R.id.wifiPairingCode)!!
             val manual = pairing.findViewById<View>(R.id.wifiManual)!!
-            assertFalse(code.isShown)
+            val submit = pairing.findViewById<Button>(R.id.wifiSubmit)!!
+            // Discovery accepts a code immediately but needs a live PAIR service before submission.
+            assertTrue(code.isShown && code.isEnabled)
+            assertFalse(code.isSaveEnabled)
+            assertTrue(submit.isShown)
+            assertFalse(submit.isEnabled)
+            code.setText("012345")
+            assertEquals("012345", code.text.toString())
+            assertFalse(submit.isEnabled)
             assertTrue(manual.performClick())
             assertFalse(code.isShown)
+            assertTrue(code.text.isNullOrEmpty())
             assertTrue(controls.first { it.text == activity.getString(R.string.adb_wifi_use_pairing) }.performClick())
             assertTrue(code.isShown)
             assertFalse(code.isSaveEnabled)
+            code.setText("012345")
+            assertTrue(submit.isEnabled)
             assertTrue(manual.performClick())
-            assertFalse(code.isShown)
+            assertTrue(code.isShown)
+            assertTrue(code.text.isNullOrEmpty())
+            assertFalse(submit.isEnabled)
             assertTrue(pairing.findViewById<View>(R.id.connectionClose)!!.performClick())
             assertFalse(pairing.isShowing)
             assertTrue(activity.findViewById<View>(R.id.pageSettings).isShown)

@@ -21,6 +21,8 @@ permissions:
   contents: read
 
 env:
+  NEKOFLASH_TERMINAL_PREVIEW: ${{ github.head_ref == 'feature/terminal-inline-v2' || github.ref_name == 'feature/terminal-inline-v2' }}
+  DEV_PACKAGE: ${{ (github.head_ref == 'feature/terminal-inline-v2' || github.ref_name == 'feature/terminal-inline-v2') && 'ru.forum.adbfastboottool.dev.terminal' || 'ru.forum.adbfastboottool.dev' }}
   EXPECTED_RELEASE_CERT_SHA256: "3d9d8ec98ff5a0aa5e72a257f02babe19c0ff91f0af431955aa9afe8901cf5b2"
 
 jobs:
@@ -513,16 +515,16 @@ jobs:
             adb install emulator-apk/NekoFlash-*-debug.apk
             adb install emulator-test-apk/app-debug-androidTest.apk
             adb logcat -c || true
-            adb shell am instrument -w -r ru.forum.adbfastboottool.dev.test/ru.forum.adbfastboottool.NekoFlashAndroidTestRunner | tee android-mkfs-tests.txt
+            adb shell am instrument -w -r ${{ env.DEV_PACKAGE }}.test/ru.forum.adbfastboottool.NekoFlashAndroidTestRunner | tee android-mkfs-tests.txt
             adb logcat -d > android-instrumentation-logcat.txt 2>&1 || true
             mkdir -p android-source-ui
-            adb exec-out run-as ru.forum.adbfastboottool.dev cat files/source-test-output/quick-restored.png > android-source-ui/quick-restored.png
-            adb exec-out run-as ru.forum.adbfastboottool.dev cat files/source-test-output/quick-unavailable.png > android-source-ui/quick-unavailable.png
-            adb exec-out run-as ru.forum.adbfastboottool.dev cat files/source-test-output/quick-partition-menu.png > android-source-ui/quick-partition-menu.png
-            adb exec-out run-as ru.forum.adbfastboottool.dev cat files/source-test-output/mass-saf-queue.png > android-source-ui/mass-saf-queue.png
+            adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-restored.png > android-source-ui/quick-restored.png
+            adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-unavailable.png > android-source-ui/quick-unavailable.png
+            adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-partition-menu.png > android-source-ui/quick-partition-menu.png
+            adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/mass-saf-queue.png > android-source-ui/mass-saf-queue.png
             python3 -c "from pathlib import Path; p=Path('android-source-ui'); assert all((p/n).stat().st_size > 0 for n in ('quick-restored.png', 'quick-unavailable.png', 'quick-partition-menu.png', 'mass-saf-queue.png'))"
             python3 tests/collect_android_ui.py --output android-interface-ui
-            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (32 tests)' in s and 'FAILURES' not in s, s"
+            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (38 tests)' in s and 'FAILURES' not in s, s"
             python3 tests/verify_android_filesystems.py --output android-mkfs-images
       # The filesystem regression creates thousands of 16 KiB parts.
       # Uploading them individually can hit artifact-service timeouts.

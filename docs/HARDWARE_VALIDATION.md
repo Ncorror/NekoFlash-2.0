@@ -4,6 +4,12 @@
 
 This document records physical results for the builds and device pairs listed below. The [current status](STATUS.md#development-snapshot) records automated verification of later development changes. The [EN physical ledger](testing/PHYSICAL-TEST-EVIDENCE-LEDGER-2026-11-08-EN.md) and [RU ledger](testing/PHYSICAL-TEST-EVIDENCE-LEDGER-2026-11-08-RU.md) retain the FAIL → fix → PASS chronology.
 
+## Terminal preview 973 · 20 December 2026
+
+Android 16 host and POCO X3 Pro on Android 12. USB ADB → bootloader Fastboot → ADB completed. The session journal retained the sequence through line 150. After local authorization, the interactive su session exited with code 0. No in-session UID measurement was captured. A second Enter during a long command lost the draft on this build.
+
+Recheck the next preview on hardware with the same keyboard. Hide the IME, tap an output row and then try dragging and selecting text. Test portrait and landscape with both key sets. Run a silent command, type a second line, interrupt with Ctrl+C, and confirm the draft waits for Enter. Check Ctrl+C inside sh and adb shell separately. Confirm the next prompt still belongs to the same shell and that the running route matches ADB or Fastboot during a reboot.
+
 ## Qualified results
 
 | Host → target | Scope | Verdict |
@@ -52,7 +58,14 @@ Selecting a ZIP is non-mutating. Transfer starts only after explicit Start/confi
 
 ## Beta 1 validation queue · PR #123
 
-**Pending.** DEV 961 predates these changes. Record the candidate SHA, build number, phone roles, OS versions and connection type. Use disposable files and a test workspace.
+**DEV 968 · 19–20 December 2026** · [661a0f6](https://github.com/Ncorror/NekoFlash-2.0/commit/661a0f6b3cec5e60b69b8ded86f0755dd5a31024) · POCO F7 (Android 16) → POCO X3 Pro (Android 12). The [merge](https://github.com/Ncorror/NekoFlash-2.0/commit/ded05ff9e49046b34814b2e7f331c9cfa37c08d2) retains the same source tree.
+
+- The local shell retained its variable across two reads and exited with code 0. Both 20-second sleeps were interrupted. A new local command returned a ready marker 6 and 7 seconds after the respective starts, including user interaction. These times do not measure cancel latency. The 220-line fixture displayed 200 lines, a truncation warning and the next command's response.
+- Local and remote IDs and models matched the intended devices. Local SU returned UID 0. Remote SU returned 127 with an unavailable executable. Interactive ADB returned to the local prompt after exit.
+- The Wi-Fi transfer fixture had identical SHA-256 values on the host, on the target and in the downloaded workspace copy. The tester confirmed intentionally disabling wireless connectivity. A command was rejected while offline and the new command worked after reconnection.
+- The tester reported USB transfer and operation in the background working. The USB log is pending. No new flashing, wipe or unlock result is inferred from this run.
+
+**Remaining coverage.** Review layout with the keyboard open, check both themes, verify diagnostic sharing and recovery, and compare the USB evidence once available. The table defines the full test scope. Use disposable files and a test workspace.
 
 | Area | Action | Expected result |
 | --- | --- | --- |

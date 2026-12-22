@@ -26,6 +26,16 @@ with tempfile.TemporaryDirectory() as td:
         (source / "output-metadata.json").write_text(json.dumps(data))
         target = stage(source, output, {"GITHUB_RUN_NUMBER": number, "GITHUB_RUN_ATTEMPT": attempt})
         assert target.name == f"NekoFlash-{version}-debug.apk" and target.read_bytes() == b"fixture"
+    preview_env = {"NEKOFLASH_TERMINAL_PREVIEW": "true", "GITHUB_RUN_NUMBER": "601", "GITHUB_RUN_ATTEMPT": "2"}
+    try:
+        stage(source, output, preview_env)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Terminal preview must not overwrite DEV")
+    data["applicationId"] = "ru.forum.adbfastboottool.dev.terminal"
+    (source / "output-metadata.json").write_text(json.dumps(data))
+    assert stage(source, output, preview_env).name == "NekoFlash-Terminal-6.0.0-beta1.601-r2-debug.apk"
     for package, run in [("ru.forum.adbfastboottool.dev", "602"), ("ru.forum.adbfastboottool", "601")]:
         data["applicationId"] = package
         (source / "output-metadata.json").write_text(json.dumps(data))

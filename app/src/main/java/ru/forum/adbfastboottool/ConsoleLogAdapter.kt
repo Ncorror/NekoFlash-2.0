@@ -23,7 +23,7 @@ import androidx.recyclerview.widget.RecyclerView
  */
 internal class ConsoleLogAdapter(
     initialTextSizeSp: Float,
-    private val welcomeText: String,
+    private val welcomeText: String?,
 ) : RecyclerView.Adapter<ConsoleLogAdapter.LineViewHolder>() {
     internal data class Item(
         val id: Long,
@@ -32,6 +32,18 @@ internal class ConsoleLogAdapter(
     )
 
     private val items = ArrayList<Item>()
+    var startSelection: ((TextView) -> Boolean)? = null
+
+    /** Same UTF-16 offsets as the rendered row, even when the row is recycled. */
+    fun displayedLine(position: Int): String {
+        val item = items[position]
+        if (item.tone == CompactLogRenderPolicy.Tone.COMMAND) {
+            val (prompt, body) = TerminalInput.displayCommand(item.text)
+            return prompt + body
+        }
+        val value = item.text.removePrefix("> [Local] ")
+        return if ('\u001B' in value) ansiPattern.replace(value, "") else value
+    }
     private var nextId = 1L
     var textSizeSp = initialTextSizeSp
         set(value) {
@@ -52,6 +64,7 @@ internal class ConsoleLogAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineViewHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_console_line, parent, false) as TextView
+        view.setOnLongClickListener { startSelection?.invoke(view) == true }
         return LineViewHolder(view)
     }
 
@@ -180,17 +193,9 @@ internal class ConsoleLogAdapter(
         fun bind(item: Item, textSizeSp: Float) = with(textView) {
             val intro = item.text == welcomeText
             val command = item.tone == CompactLogRenderPolicy.Tone.COMMAND
-            val panel = intro || command
-            // Restore every style on reuse. A command view may next display a single byte of stdout.
-            setBackgroundResource(if (panel) R.drawable.bg_panel_inset else 0)
-            val horizontal = dp(if (panel) 10 else 4)
-            val vertical = dp(if (panel) 7 else 2)
-            setPaddingRelative(horizontal, vertical, horizontal, vertical)
-            val params = layoutParams as RecyclerView.LayoutParams
-            params.topMargin = dp(if (command) 6 else 0)
-            params.bottomMargin = dp(if (panel) 3 else 0)
+            setPaddingRelative(0, 0, 0, dp(1))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
-            setLineSpacing(dp(if (intro) 4 else 2).toFloat(), 1f)
+            setLineSpacing(0f, 1f)
             val ink = context.getColor(if (intro) R.color.text_secondary else item.tone.colorResource())
             setTextColor(ink)
             text = if (intro) {
@@ -204,7 +209,15 @@ internal class ConsoleLogAdapter(
                         help + TerminalWelcomeMessage.HELP_COMMAND.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-            } else renderAnsi(item.text, ink, lightMode)
+            } else if (command) {
+                val (prefix, body) = TerminalInput.displayCommand(item.text)
+                SpannableStringBuilder(prefix + body).apply {
+                    setSpan(ForegroundColorSpan(context.getColor(R.color.accent)), 0, prefix.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(context.getColor(R.color.text_primary)), prefix.length, length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            } else renderAnsi(item.text.removePrefix("> [Local] "), ink, lightMode)
         }
     }
 }

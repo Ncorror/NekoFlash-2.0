@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Collect every required installed-app UI screenshot; a missing capture fails CI."""
 import argparse
+import os
 from pathlib import Path
 import subprocess
 
@@ -30,7 +31,7 @@ names += [
 missing = []
 for name in names:
     result = subprocess.run([
-        'adb', 'exec-out', 'run-as', 'ru.forum.adbfastboottool.dev',
+        'adb', 'exec-out', 'run-as', 'ru.forum.adbfastboottool.dev' + ('.terminal' if os.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' else ''),
         'cat', f'files/ui-test-output/{name}.png'
     ], timeout=30, capture_output=True)
     data = result.stdout

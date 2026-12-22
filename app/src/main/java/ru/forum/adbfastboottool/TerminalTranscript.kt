@@ -11,13 +11,21 @@ internal class TerminalTranscript {
         while (lines.size > CompactLogRenderPolicy.MAX_VISIBLE_LINES) lines.removeFirst()
     }
     var preview: String = ""
+    /** One immutable publication. Export sees every line, the editor owns only the live tail. */
+    class WithPreview(private val rows: Array<String>) : AbstractList<String>(), RandomAccess {
+        override val size get() = rows.size
+        override fun get(index: Int) = rows[index]
+        val completed get() = subList(0, lastIndex)
+        val echo get() = last()
+    }
+
     fun snapshot(): List<String> {
         if (preview.isEmpty()) return lines.toList()
         // A single, detached array. ArrayDeque fills the prefix and writes a
         // null terminator into the extra slot, which becomes the live row.
         val rows = lines.toArray(arrayOfNulls<String>(lines.size + 1))
         rows[rows.lastIndex] = preview
-        return rows.requireNoNulls().asList()
+        return WithPreview(rows.requireNoNulls())
     }
 
     fun clear() {

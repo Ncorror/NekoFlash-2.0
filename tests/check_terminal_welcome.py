@@ -21,7 +21,8 @@ assert 'private val transcript = TerminalTranscript()\n' not in vm
 assert 'item.text == welcomeText' in adapter
 assert 'setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)' in adapter
 assert 'TextUtils.TruncateAt' not in adapter and 'takeToDisplayWidth' not in welcome
-assert 'TerminalWelcomeMessage.showReference(this)' in activity
+settings = (java/'TerminalSettings.kt').read_text()
+assert 'TerminalWelcomeMessage.showReference(screen)' in settings
 assert 'setOnCheckedChangeListener { _, checked -> wrap(checked) }' in activity
 assert 'wrap(true)' in activity and 'HorizontalScrollView' in activity
 res = root / 'app/src/main/res'
@@ -33,11 +34,17 @@ screen = ET.parse(res / 'layout/activity_main.xml')
 header = screen.find(f".//*[@{a}id='@+id/consoleHeader']")
 assert screen.find(f".//*[@{a}id='@+id/terminalTools']").get(a+'visibility') == 'gone'
 assert header.find(f"*[@{a}id='@+id/terminalTarget']") is not None
-toolbar = screen.find(f".//*[@{a}id='@+id/terminalToolbar']")
-assert toolbar is not None
-for name in ('btnTerminalZoomIn', 'btnTerminalZoomOut', 'btnConsoleLogs', 'btnTerminalInfo', 'btnTerminalCopy'):
-    container = toolbar if 'Zoom' in name else header
-    button = container.find(f"*[@{a}id='@+id/{name}']")
+inline = screen.find(f".//*[@{a}id='@+id/inlineConsole']")
+assert [child.get(a+'id') for child in inline] == ['@+id/rvConsoleOutput', '@+id/consoleInputBar', '@+id/terminalActivityLine']
+assert [child.get(a+'id') for child in inline[1]] == ['@+id/terminalPrompt', '@+id/etCommand']
+assert 'textMultiLine' in inline[1][1].get(a+'inputType')
+assert inline[1][1].get(a+'hint') is None
+assert screen.find(f".//*[@{a}id='@+id/btnSend']") is None
+for name in ('btnTerminalZoomIn','btnTerminalZoomOut','terminalExtraKeys','terminalStartup'):
+    assert 'R.id.'+name in settings
+assert 'ui.dp(48), ui.dp(48)' in settings and 'setOnLongClickListener' in settings
+for name in ('btnTerminalPalette', 'btnTerminalSettings', 'btnConsoleClose'):
+    button = header.find(f"*[@{a}id='@+id/{name}']")
     assert button is not None and button.get(a+'contentDescription')
     assert all(button.get(a+'layout_'+d) == '48dp' for d in ('height','width'))
 assert 'NEKO_USE_DEVICE_BINARIES' not in welcome + adapter + local_shell + vm + activity
@@ -140,4 +147,4 @@ for color_file in (root/'app/src/main/res/values/colors.xml', root/'app/src/main
         low, high = sorted([luminance(colors[bg]), luminance(colors['log_'+name])])
         contrast = (high+.05)/(low+.05)
         assert contrast >= 4.5, (color_file, name, contrast)
-print('PASS terminal: wrapping intro, selectable output, toolbar, both palettes, shell and routing')
+print('PASS terminal: wrapping intro, selectable output, inline prompt and settings, both palettes, shell and routing')

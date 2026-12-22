@@ -30,6 +30,8 @@ internal class ShellOutputTextRenderer(
     // A PTY prompt/echo is editable until newline. Repaint just the pending row.
     var preview: ((String) -> Unit)? = null
     private var lastPreview = ""
+    // A CR can be the first half of CRLF across two reads, or an in-place PTY redraw.
+    private var awaitingLineFeed = false
     private fun updatePreview(value: String) {
         if (value != lastPreview) {
             lastPreview = value
@@ -87,12 +89,16 @@ internal class ShellOutputTextRenderer(
         characters.flip()
         while (characters.hasRemaining()) {
             val char = characters.get()
+            if (awaitingLineFeed) {
+                if (char != '\n' && char != '\r') currentLine.setLength(0)
+                awaitingLineFeed = false
+            }
             when (char) {
                 '\u0000' -> Unit // Keep exact NUL in the raw record, not in terminal text.
                 '\b' -> if (preview != null && currentLine.isNotEmpty()) {
                     currentLine.setLength(Character.offsetByCodePoints(currentLine, currentLine.length, -1))
                 } else if (preview == null) currentLine.append(char)
-                '\r' -> emitLine(trimCr = false) // Progress updates may use CR without LF.
+                '\r' -> if (preview == null) emitLine(trimCr = false) else awaitingLineFeed = true
                 '\n' -> emitLine(trimCr = true)
                 else -> {
                     currentLine.append(char)
