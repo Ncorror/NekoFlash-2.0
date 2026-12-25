@@ -274,7 +274,7 @@ internal class LocalShell(
                 put("PWD", dir.absolutePath)
                 put("SHELL", pty.bashPath ?: shell)
                 if (pty.shell == "bash") put("PS1", "bash:\\w \\\$ ")
-                put("TERM", "dumb")
+                put("TERM", if (pty.screen != null) "xterm-256color" else "dumb")
                 put("PATH", SYSTEM_PATHS.joinToString(":"))
                 put("LANG", "C.UTF-8")
             }
@@ -287,6 +287,7 @@ internal class LocalShell(
                     while (true) {
                         val count = stream.read(buffer)
                         if (count < 0) break
+                        pty.screen?.append(buffer, count)
                         display.accept(buffer.copyOf(count))
                     }
                 }

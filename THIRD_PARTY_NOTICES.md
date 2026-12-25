@@ -13,6 +13,19 @@ English
 
 This file documents third-party material bundled into, linked into, or used to build NekoFlash, plus non-bundled projects that informed implementation choices.
 
+## Termux terminal engine
+
+The Java sources under `app/src/main/java/com/termux` are from
+[termux-app v0.118.3](https://github.com/termux/termux-app/tree/v0.118.3),
+`terminal-emulator` and `terminal-view` (TerminalRenderer only).
+Copyright the Termux and Android Terminal Emulator contributors.
+[Apache 2.0 exception](https://github.com/termux/termux-app/blob/v0.118.3/LICENSE.md)
+[confirmed by the maintainer](https://github.com/termux/termux-app/discussions/4642).
+See LICENSE and the copy in the APK at assets/licenses/termux/Apache-2.0.txt.
+NekoFlash trims whitespace and narrows TerminalSessionClient to the callbacks
+used by the emulator. No Termux app, session launcher, JNI library or shell
+packages are included.
+
 ## Android robot artwork
 
 NekoFlash contains `app/src/main/res/drawable/ic_nf_recovery_green.xml`, a modified depiction of the Android robot.

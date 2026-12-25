@@ -22,7 +22,8 @@ permissions:
 
 env:
   NEKOFLASH_TERMINAL_PREVIEW: ${{ github.head_ref == 'feature/terminal-inline-v2' || github.ref_name == 'feature/terminal-inline-v2' }}
-  DEV_PACKAGE: ${{ (github.head_ref == 'feature/terminal-inline-v2' || github.ref_name == 'feature/terminal-inline-v2') && 'ru.forum.adbfastboottool.dev.terminal' || 'ru.forum.adbfastboottool.dev' }}
+  NEKOFLASH_ENGINE_PREVIEW: ${{ github.head_ref == 'feature/terminal-engine-v3' || github.ref_name == 'feature/terminal-engine-v3' }}
+  DEV_PACKAGE: ${{ (github.head_ref == 'feature/terminal-engine-v3' || github.ref_name == 'feature/terminal-engine-v3') && 'ru.forum.adbfastboottool.dev.engine' || (github.head_ref == 'feature/terminal-inline-v2' || github.ref_name == 'feature/terminal-inline-v2') && 'ru.forum.adbfastboottool.dev.terminal' || 'ru.forum.adbfastboottool.dev' }}
   EXPECTED_RELEASE_CERT_SHA256: "3d9d8ec98ff5a0aa5e72a257f02babe19c0ff91f0af431955aa9afe8901cf5b2"
 
 jobs:

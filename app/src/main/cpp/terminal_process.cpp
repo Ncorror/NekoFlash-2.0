@@ -35,7 +35,7 @@ int error(JNIEnv* env, const char* message) {
 }
 #define NF_FN(name) Java_ru_forum_adbfastboottool_NativeTerminal_##name
 extern "C" JNIEXPORT jlong JNICALL NF_FN(start)(
-    JNIEnv* env, jobject, jbyteArray args, jbyteArray vars, jbyteArray dir, jboolean interactive) {
+    JNIEnv* env, jobject, jbyteArray args, jbyteArray vars, jbyteArray dir, jboolean interactive, jint rows, jint columns) {
     Args command(env,args), environment(env,vars), folder(env,dir);
     if (!command.parts[0] || !folder.parts[0]) return error(env,"Empty terminal command");
     Fd master, slave, input;
@@ -51,7 +51,7 @@ extern "C" JNIEXPORT jlong JNICALL NF_FN(start)(
         // The Android shell can spend almost 80 columns on HOSTNAME + private HOME
         // alone. Let the inline view wrap normal commands before mksh scrolls its
         // editing window horizontally and sends a partial line redraw.
-        winsize size{24,256,0,0};
+        winsize size{static_cast<unsigned short>(rows),static_cast<unsigned short>(columns),0,0};
         ioctl(slave.fd,TIOCSWINSZ,&size);
         termios settings{};
         if (!tcgetattr(slave.fd,&settings)) {
@@ -91,6 +91,11 @@ extern "C" JNIEXPORT jlong JNICALL NF_FN(start)(
     const auto fd=master.fd;
     master.fd=-1;
     return (static_cast<jlong>(child)<<32) | static_cast<unsigned>(fd);
+}
+
+extern "C" JNIEXPORT void JNICALL NF_FN(resize)(JNIEnv*, jobject, jint fd, jint rows, jint columns) {
+    winsize size{static_cast<unsigned short>(rows),static_cast<unsigned short>(columns),0,0};
+    ioctl(fd, TIOCSWINSZ, &size);
 }
 
 extern "C" JNIEXPORT jint JNICALL NF_FN(receive)(JNIEnv* env,jobject,jint fd,jbyteArray buffer) {

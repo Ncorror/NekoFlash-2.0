@@ -465,10 +465,23 @@ class TerminalAndImportAndroidTest {
                     vm().interactiveTarget() == null && vm().terminalSnapshot().contains("exit: 7") &&
                         vm().terminalRun == null
                 }
-                scenario.onActivity { command(it, "sh") }
-                waitUntil("next shell ready for EOF") {
-                    vm().interactiveIdentity() != null &&
-                        (vm().terminalSnapshot() as? TerminalTranscript.WithPreview)?.echo?.isNotEmpty() == true
+                val previousEngine = prefs.getBoolean(TerminalSettings.ENGINE, false)
+                prefs.edit().putBoolean(TerminalSettings.ENGINE, true).commit()
+                try {
+                    scenario.onActivity { command(it, "sh") }
+                    fun screen() = (vm().interactiveIdentity() as? LocalPty)?.screen
+                    waitUntil("live VT grid") { (screen()?.size?.rows ?: 0) > 0 &&
+                        (vm().terminalSnapshot() as? TerminalTranscript.WithPreview)?.echo?.isNotEmpty() == true }
+                    waitUi(scenario, "VT attached and measured") { activity ->
+                        val parent = activity.findViewById<InlineConsoleLayout>(R.id.inlineConsole)
+                        val surface = parent.getChildAt(3) as VtSurface
+                        surface.isShown && surface.height > 0 && surface.screen === screen()
+                    }
+                    assertTrue(vm().sendTerminalKeys("echo mode-\$TERM\n".toByteArray()))
+                    waitUntil("VT shell environment") { screen()?.text()?.contains("mode-xterm-256color") == true }
+                    AndroidUiCapture.save(scenario, "terminal-engine.png")
+                } finally {
+                    prefs.edit().putBoolean(TerminalSettings.ENGINE, previousEngine).commit()
                 }
                 assertTrue(vm().sendTerminalKeys(byteArrayOf(4)))
                 waitUntil("Ctrl+D released local session") {

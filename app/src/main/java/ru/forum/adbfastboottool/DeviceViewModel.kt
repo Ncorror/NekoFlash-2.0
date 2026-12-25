@@ -1835,7 +1835,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             return@launchLocalTerminalCommand
                         }
                     } else null
-                    val session = LocalPty(command, bashPath)
+                    val vt = getApplication<Application>().getSharedPreferences("settings", 0)
+                        .getBoolean(TerminalSettings.ENGINE, false)
+                    val session = LocalPty(command, bashPath, vt)
                     localPty = session
                     _terminalSession.postValue(interactiveTarget())
                     try {

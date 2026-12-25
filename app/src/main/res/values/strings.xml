@@ -932,4 +932,5 @@ This cannot be undone.</string>
     <string name="terminal_select">Select output</string>
     <string name="terminal_logs">Logs and reports</string>
     <string name="terminal_clear">Clear screen</string>
+    <string name="terminal_engine">VT screen for new sh, su and bash sessions</string>
 </resources>

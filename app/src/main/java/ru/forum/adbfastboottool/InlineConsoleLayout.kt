@@ -25,6 +25,7 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
     // Selectable output rows own their touch streams. Observe a tap without
     // intercepting drags, long presses, selection handles or editor gestures.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (childCount > 3 && getChildAt(3).isVisible) return super.dispatchTouchEvent(event)
         if (selection?.touch(event) == true) {
             candidate = false
             return true
@@ -52,6 +53,9 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val exact = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
+        if (childCount > 3 && getChildAt(3).isVisible) {
+            getChildAt(3).measure(exact, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        }
         val input = getChildAt(1)
         val line = editor.lineHeight.coerceAtLeast(1)
         val limit = min(6, (height / 2 / line).coerceAtLeast(1))
@@ -79,5 +83,6 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
             h += status.measuredHeight
         }
         input.layout(0, h, width, h + input.measuredHeight)
+        if (childCount > 3 && getChildAt(3).isVisible) getChildAt(3).layout(0, 0, width, height)
     }
 }

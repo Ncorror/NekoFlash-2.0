@@ -88,6 +88,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var consoleSelection: ConsoleSelection
     private lateinit var consoleLogAdapter: ConsoleLogAdapter
     private lateinit var etCommand: PtyInputEditText
+    private lateinit var vtSurface: VtSurface
     private lateinit var terminalControls: TerminalControls
     private lateinit var consoleDockController: ConsoleDockController
     private lateinit var tvStatus: TextView
@@ -328,6 +329,7 @@ class MainActivity : AppCompatActivity() {
                 flushConsoleRender(pinToBottom = !showWelcome, pinToTop = showWelcome)
             },
         ).also { it.initialize() }
+        vtSurface = VtSurface(this)
         updateTerminalTextSize()
         findViewById<View>(R.id.btnTerminalSettings).setOnClickListener { showTerminalSettings() }
         consoleSelection = ConsoleSelection(rvConsoleOutput, consoleLogAdapter,
@@ -340,6 +342,9 @@ class MainActivity : AppCompatActivity() {
             resume = { flushConsoleRender() },
         )
         findViewById<InlineConsoleLayout>(R.id.inlineConsole).apply {
+            addView(vtSurface)
+            vtSurface.setOnClickListener { performClick() }
+            vtSurface.setOnLongClickListener { showSelectableTerminalTranscript(); true }
             selection = consoleSelection
             hasSelection = { hasSelectedConsoleText() || etCommand.hasSelection() }
             setOnClickListener {
@@ -393,6 +398,7 @@ class MainActivity : AppCompatActivity() {
         consoleDockController.showExtraKeys(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(TerminalSettings.KEYS, false))
         viewModel.terminalSession.observe(this) {
+            vtSurface.bind((viewModel.interactiveIdentity() as? LocalPty)?.screen)
             renderTerminalOperationStatus()
             if (consoleDockController.isExpanded) flushConsoleRender(pinToBottom = consoleFollowTail)
         }
@@ -2993,6 +2999,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateTerminalTextSize() {
         val size = consoleLogAdapter.textSizeSp
         etCommand.textSize = size
+        vtSurface.font(etCommand.textSize)
         findViewById<TextView>(R.id.terminalPrompt).textSize = size
     }
 
@@ -3011,7 +3018,7 @@ class MainActivity : AppCompatActivity() {
     ).show()
 
     private fun copyTerminalOutput() {
-        copyTerminalOutput(TerminalTranscript.plainText(viewModel.terminalSnapshot()))
+        copyTerminalOutput(vtSurface.screen?.text() ?: TerminalTranscript.plainText(viewModel.terminalSnapshot()))
     }
 
     private fun copyTerminalOutput(output: String) {
@@ -3025,7 +3032,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun showSelectableTerminalTranscript() {
-        val output = TerminalTranscript.plainText(viewModel.terminalSnapshot())
+        val output = vtSurface.screen?.text() ?: TerminalTranscript.plainText(viewModel.terminalSnapshot())
         if (output.isBlank() || isFinishing || isDestroyed) return
 
         val transcriptView = object : androidx.appcompat.widget.AppCompatTextView(this@MainActivity) {
