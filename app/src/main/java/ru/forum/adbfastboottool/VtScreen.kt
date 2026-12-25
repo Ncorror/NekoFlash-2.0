@@ -3,6 +3,7 @@ package ru.forum.adbfastboottool
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Typeface
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import com.termux.terminal.TerminalEmulator
@@ -69,7 +70,34 @@ internal class VtSurface(context: Context) : View(context) {
         private set
     private val refresh: () -> Unit = { postInvalidateOnAnimation() }
     private lateinit var renderer: TerminalRenderer
-    private var lastY = 0f
+    private var pendingTap = false
+    private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        private var remainder = 0f
+        override fun onDown(e: MotionEvent): Boolean {
+            remainder = 0f
+            return true
+        }
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            pendingTap = true
+            return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            performLongClick()
+        }
+
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+            remainder += distanceY
+            val rows = (remainder / renderer.fontLineSpacing).toInt()
+            if (rows != 0) {
+                remainder -= rows * renderer.fontLineSpacing
+                screen?.scroll(rows)
+                invalidate()
+            }
+            return true
+        }
+    }).apply { setOnDoubleTapListener(null) }
 
     init {
         visibility = GONE
@@ -122,19 +150,12 @@ internal class VtSurface(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> lastY = event.y
-            MotionEvent.ACTION_MOVE -> {
-                val rows = ((lastY - event.y) / renderer.fontLineSpacing).toInt()
-                if (rows != 0) {
-                    cancelLongPress()
-                    lastY -= rows * renderer.fontLineSpacing
-                    screen?.scroll(rows)
-                    invalidate()
-                }
-            }
+        gestures.onTouchEvent(event)
+        if (pendingTap) {
+            pendingTap = false
+            performClick()
         }
-        return super.onTouchEvent(event)
+        return true
     }
 
     override fun performClick(): Boolean {
