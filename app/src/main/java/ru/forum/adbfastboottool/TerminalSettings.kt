@@ -31,7 +31,6 @@ internal class TerminalSettings(
     private val logs: () -> Unit,
 ) {
     companion object {
-        const val ENGINE = "terminal_vt_screen"
         const val KEYS = "terminal_extra_keys"
         const val WELCOME = "terminal_welcome_on_start"
     }
@@ -101,10 +100,8 @@ internal class TerminalSettings(
             }
         }.also { body.addView(it, MATCH_PARENT, WRAP_CONTENT) }
         val keys = option(R.id.terminalExtraKeys, R.string.terminal_extras, KEYS, false)
-        val engine = option(R.id.terminalEngine, R.string.terminal_engine, ENGINE, false)
         val welcome = option(R.id.terminalStartup, R.string.terminal_startup, WELCOME, true)
         body.addView(ui.action(R.string.terminal_reset, icon = R.drawable.ic_panel_reboot) {
-            engine.isChecked = false
             keys.isChecked = false
             welcome.isChecked = true
             zoom(defaultSize - current())

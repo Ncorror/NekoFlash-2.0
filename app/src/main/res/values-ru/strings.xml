@@ -938,5 +938,4 @@
     <string name="terminal_select">Выделить текст</string>
     <string name="terminal_logs">Журналы и отчёты</string>
     <string name="terminal_clear">Очистить экран</string>
-    <string name="terminal_engine">Экран VT для новых сеансов sh, su и bash</string>
 </resources>

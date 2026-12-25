@@ -39,9 +39,6 @@ internal class LocalShell(
     private data class CommandResult(
         val exitCode: Int,
         val lines: List<String> = emptyList(),
-        val clearTerminal: Boolean = false,
-        val diagnostics: List<String> = emptyList(),
-        val streamedOutput: Boolean = false,
     )
 
     private val lock = Mutex()
@@ -105,27 +102,6 @@ internal class LocalShell(
 
     fun requiresWorkspace(line: String): Boolean = line.trim().let {
         it.isNotEmpty() && it != "help" && it != "clear"
-    }
-
-    private data class ShellInvocation(val name: String, val command: String)
-
-    /**
-     * Detects a shell command only when sh/bash is the first executable.
-     * Plain script arguments are passed directly to the configured system shell;
-     * command substitution and other shell operators retain the original text
-     * and are evaluated through `-c`.
-     */
-    private fun extractShellInvocation(raw: String): ShellInvocation? {
-        var clean = raw.trim()
-        if (clean.startsWith("local") && clean.getOrNull(5)?.isWhitespace() == true) {
-            clean = clean.substring(5).trimStart()
-        }
-        val separator = clean.indexOfFirst(Char::isWhitespace)
-        if (separator <= 0) return null
-        val name = clean.substring(0, separator)
-        if (name !in SHELL_COMMANDS) return null
-        if (clean.substring(separator).isBlank()) return null
-        return ShellInvocation(name, clean)
     }
 
     private fun requiresSystemShellEvaluation(command: String): Boolean {
@@ -204,7 +180,6 @@ internal class LocalShell(
                     val result = executeCommand(
                         name = name,
                         args = tokens.drop(1),
-                        input = null,
                         root = activeHome,
                         directory = cwd ?: activeHome,
                         cancellation = cancellation,
@@ -212,14 +187,10 @@ internal class LocalShell(
                         onCopyProgress = onCopyProgress,
                         confirmOverwrite = confirmOverwrite,
                         confirmDelete = confirmDelete,
-                        fastbootCommand = fastbootCommand,
-                        onShellOutput = onShellOutput,
-                        onCommitted = {},
                     )
                     return@withContext Output(
                         directory = cwd ?: activeHome,
                         lines = result.lines,
-                        clearTerminal = result.clearTerminal,
                         exitCode = result.exitCode,
                     )
                 }
@@ -274,7 +245,7 @@ internal class LocalShell(
                 put("PWD", dir.absolutePath)
                 put("SHELL", pty.bashPath ?: shell)
                 if (pty.shell == "bash") put("PS1", "bash:\\w \\\$ ")
-                put("TERM", if (pty.screen != null) "xterm-256color" else "dumb")
+                put("TERM", "dumb")
                 put("PATH", SYSTEM_PATHS.joinToString(":"))
                 put("LANG", "C.UTF-8")
             }
@@ -287,7 +258,6 @@ internal class LocalShell(
                     while (true) {
                         val count = stream.read(buffer)
                         if (count < 0) break
-                        pty.screen?.append(buffer, count)
                         display.accept(buffer.copyOf(count))
                     }
                 }
@@ -300,7 +270,6 @@ internal class LocalShell(
     private suspend fun executeCommand(
         name: String,
         args: List<FastbootCommandLine.Token>,
-        input: List<String>?,
         root: File?,
         directory: File?,
         cancellation: ImportCancellation,
@@ -308,37 +277,7 @@ internal class LocalShell(
         onCopyProgress: (Long, Long) -> Unit,
         confirmOverwrite: suspend (File) -> Boolean,
         confirmDelete: suspend (File) -> Boolean,
-        fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)?,
-        onShellOutput: (String) -> Unit,
-        onCommitted: (Output) -> Unit,
     ): CommandResult {
-        if (name in SHELL_COMMANDS) {
-            val shellResult = runSystemShell(
-                shellName = name,
-                args = args.map { it.value },
-                directory = directory ?: home ?: File("."),
-                fastbootCommand = fastbootCommand,
-                onOutput = onShellOutput,
-                checkCancelled = checkCancelled,
-            )
-            return CommandResult(shellResult.first, shellResult.second, streamedOutput = true)
-        }
-
-
-        if (name == "clear") {
-            require(input == null && args.isEmpty()) { "Usage: clear" }
-            return CommandResult(0, clearTerminal = true)
-        }
-
-        if (name == "echo") return CommandResult(0, listOf(args.joinToString(" ") { it.value }))
-        if (name == "help") {
-            require(args.isEmpty()) { "Usage: help" }
-            return CommandResult(0, HELP)
-        }
-
-
-        if (name !in COMMANDS) return CommandResult(127, listOf("Unknown local command: $name") + HELP)
-
         val terminalHome = requireNotNull(root) { "Terminal HOME is unavailable" }
         val current = requireNotNull(directory)
         fun path(token: FastbootCommandLine.Token) = resolve(current, token)
@@ -346,11 +285,11 @@ internal class LocalShell(
         checkCancelled()
         return when (name) {
             "pwd" -> {
-                require(input == null && args.isEmpty()) { "Usage: pwd" }
+                require(args.isEmpty()) { "Usage: pwd" }
                 CommandResult(0, listOf(current.path))
             }
             "cd" -> {
-                require(input == null && args.size <= 1) { "Usage: cd [directory|-]" }
+                require(args.size <= 1) { "Usage: cd [directory|-]" }
                 val requested = args.firstOrNull()?.value
                 val next = when (requested) {
                     null, "~" -> terminalHome
@@ -364,41 +303,26 @@ internal class LocalShell(
                 CommandResult(0)
             }
             "ls" -> {
-                require(input == null && args.size <= 1) { "Usage: ls [path]" }
+                require(args.size <= 1) { "Usage: ls [path]" }
                 val item = args.firstOrNull()?.let(::path) ?: current
                 CommandResult(0, listEntries(item, checkCancelled))
             }
             "find" -> {
-                require(input == null) { "find does not accept pipeline input" }
                 CommandResult(0, findEntries(args, current, checkCancelled))
             }
             "grep" -> {
-                require(args.size in 1..2) { "Usage: grep TEXT [FILE] (or pipe input into grep)" }
-                val matches = if (args.size == 2) {
-                    require(input == null) { "grep FILE mode does not accept pipeline input" }
-                    readTextLines(path(args[1]), args[0].value, checkCancelled)
-                        .takeUnless { it == listOf("🔎 No matches") }.orEmpty()
-                } else {
-                    requireNotNull(input) { "Usage: grep TEXT FILE (or pipe input into grep)" }
-                        .filter { checkCancelled(); it.contains(args[0].value) }
-                        .take(MAX_OUTPUT_LINES)
-                }
+                require(args.size == 2) { "Usage: grep TEXT FILE (or pipe input into grep)" }
+                val matches = readTextLines(path(args[1]), args[0].value, checkCancelled)
+                    .takeUnless { it == listOf("🔎 No matches") }.orEmpty()
                 CommandResult(if (matches.isEmpty()) 1 else 0, matches)
             }
             "cat" -> {
-                require(args.size <= 1) { "Usage: cat [FILE] (or pipe input into cat)" }
-                val lines = when {
-                    args.isNotEmpty() -> {
-                        require(input == null) { "cat FILE mode does not accept pipeline input" }
-                        readTextLines(path(args.single()), null, checkCancelled)
-                    }
-                    input != null -> input.take(MAX_OUTPUT_LINES)
-                    else -> throw IllegalArgumentException("Usage: cat FILE (or pipe input into cat)")
-                }
+                require(args.size == 1) { "Usage: cat FILE (or pipe input into cat)" }
+                val lines = readTextLines(path(args.single()), null, checkCancelled)
                 CommandResult(0, lines)
             }
             "mkdir" -> {
-                require(input == null && args.size == 1) { "Usage: mkdir DIR" }
+                require(args.size == 1) { "Usage: mkdir DIR" }
                 val folder = path(args.single())
                 requireMutablePath(folder)
                 val output = Output(cwd, listOf("✅ Created directory: ${folder.path}"))
@@ -406,11 +330,10 @@ internal class LocalShell(
                     checkCancelled()
                     Files.createDirectory(folder.toPath())
                 }
-                onCommitted(output)
                 CommandResult(0, output.lines)
             }
             "cp", "mv" -> {
-                require(input == null && args.size == 2) { "Usage: $name SOURCE DEST" }
+                require(args.size == 2) { "Usage: $name SOURCE DEST" }
                 val output = transfer(
                     move = name == "mv",
                     root = terminalHome,
@@ -420,12 +343,11 @@ internal class LocalShell(
                     checkCancelled = checkCancelled,
                     onCopyProgress = onCopyProgress,
                     confirmOverwrite = confirmOverwrite,
-                    onCommitted = onCommitted,
                 )
                 CommandResult(if (output.lines.any { it.contains("Cancelled") }) 130 else 0, output.lines)
             }
             "rm" -> {
-                require(input == null && args.size == 1 && !args.single().value.startsWith('-')) {
+                require(args.size == 1 && !args.single().value.startsWith('-')) {
                     "Usage: rm FILE (directories and options are not supported)"
                 }
                 val file = path(args.single())
@@ -446,7 +368,6 @@ internal class LocalShell(
                     checkCancelled()
                     Files.delete(file.toPath())
                 }
-                onCommitted(output)
                 CommandResult(0, output.lines)
             }
             else -> error("Command dispatch is incomplete: $name")
@@ -846,7 +767,6 @@ esac
         checkCancelled: () -> Unit,
         onCopyProgress: (Long, Long) -> Unit,
         confirmOverwrite: suspend (File) -> Boolean,
-        onCommitted: (Output) -> Unit,
     ): Output {
         require(source.isFile) { "Not a file: $source" }
         val target = normalizeFile(if (destination.isDirectory) File(destination, source.name) else destination)
@@ -905,7 +825,6 @@ esac
                     else -> FilePublication.replace(staged, target)
                 }
             }
-            onCommitted(output)
             return output
         } finally {
             if (!move) staged.delete()
@@ -952,33 +871,6 @@ esac
         return raw.toAbsolutePath().normalize().toFile()
     }
 
-    private fun splitOutsideQuotes(input: String, operator: String): List<String> {
-        val parts = mutableListOf<String>()
-        var start = 0
-        var quote: Char? = null
-        var escaped = false
-        var index = 0
-        while (index < input.length) {
-            val ch = input[index]
-            when {
-                escaped -> escaped = false
-                ch == '\\' -> escaped = true
-                quote != null -> if (ch == quote) quote = null
-                ch == '\'' || ch == '"' -> quote = ch
-                input.startsWith(operator, index) -> {
-                    parts += input.substring(start, index).trim()
-                    index += operator.length
-                    start = index
-                    continue
-                }
-            }
-            index++
-        }
-        require(quote == null && !escaped) { "Unclosed quote or trailing escape in local command" }
-        parts += input.substring(start).trim()
-        return parts
-    }
-
     private companion object {
         const val MAX_OUTPUT_LINES = 200
         const val MAX_TEXT_PREVIEW_CHARS = 8_192
@@ -991,8 +883,6 @@ esac
             "/vendor/xbin", "/product/bin", "/odm/bin",
         )
         val COMMANDS = setOf("pwd", "ls", "cd", "find", "grep", "cp", "mv", "mkdir", "cat", "rm")
-        val STATEFUL_COMMANDS = setOf("cd", "clear")
-        val SHELL_COMMANDS = setOf("sh", "bash")
         val HELP = listOf(
             "Android host commands run through /system/bin/sh and the system PATH.",
             "Examples: pwd, ls, cd, find, grep, cp, mv, mkdir, cat, rm, getprop.",

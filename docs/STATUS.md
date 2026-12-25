@@ -100,12 +100,9 @@ A phone screenshot showed a persistent error in both the connection header and t
 
 On two phones, turn off wireless debugging on the second phone, check that the idle status returns, reconnect and disconnect from NekoFlash. Check both discovery orders, old pairing advertisements, two nearby phones, the wrong code, a changed connection port after toggling wireless debugging, blocked multicast and reconnect after app restart. The installed pairing test simulates discovery and transport callbacks. Keep the existing terminal, USB and Fastboot checks open.
 
-### Terminal Engine preview · feature/terminal-engine-v3
+### Terminal cleanup · feature/terminal-engine-v3
 
-- Base and rollback point: #124, build 985 (`46b4f3d18b43f3bec150e51a2749c44e35211ca2`). The Engine debug APK installs separately as `.dev.engine`.
-- Enable the experimental screen in terminal settings before starting a new local `sh`, `su` or `bash`. Disable it and reopen the shell for the previous renderer.
-- Termux VT parser and renderer use NekoFlash's existing PTY, input and transcript. ADB and Fastboot continue through their existing routes.
-- Device checks: resize IME with `stty size`, run `top`, Ctrl+C, scroll, long-press for selection, rotate, paste, exit. Check ADB and Fastboot separately with a second phone.
+Build 988 (`2face92`) is the historical VT experiment. The branch now uses the inline screen from #124 (build 985) for every session. The separate Engine debug package stays for side-by-side testing. Removed the VT renderer, native resize hooks, switch, bundled Termux sources and VT-only tests. Removed unused private parsers and unreachable duplicate handlers from LocalShell. Shell expressions including pipelines still use Android sh. No changes to ADB or Fastboot routing.
 
 ### After the terminal · community request for simg2img
 

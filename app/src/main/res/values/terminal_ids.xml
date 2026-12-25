@@ -4,5 +4,4 @@
     <item type="id" name="tvTerminalTextSize"/>
     <item type="id" name="terminalExtraKeys"/>
     <item type="id" name="terminalStartup"/>
-    <item type="id" name="terminalEngine"/>
 </resources>

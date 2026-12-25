@@ -8,9 +8,8 @@ import java.io.InputStream
 import java.util.concurrent.ArrayBlockingQueue
 
 /** One bounded input queue per session. Never replay keys after a session change. */
-internal class LocalPty(val shell: String, val bashPath: String? = null, vt: Boolean = false) {
+internal class LocalPty(val shell: String, val bashPath: String? = null) {
     private val pending = ArrayBlockingQueue<ByteArray>(256)
-    val screen = if (vt) VtScreen { offer(it) } else null
     fun offer(bytes: ByteArray) = bytes.size <= 32_768 && pending.offer(bytes)
     fun poll(): ByteArray? = pending.poll()
 }
@@ -18,8 +17,7 @@ internal class LocalPty(val shell: String, val bashPath: String? = null, vt: Boo
 /** The IO coroutine owns both the fd and PID. No signal or blocking syscall runs on the UI thread. */
 internal object NativeTerminal {
     init { System.loadLibrary("nekoflash_usbfs") }
-    private external fun start(argv: ByteArray, env: ByteArray, cwd: ByteArray, interactive: Boolean, rows: Int, columns: Int): Long
-    private external fun resize(fd: Int, rows: Int, columns: Int)
+    private external fun start(argv: ByteArray, env: ByteArray, cwd: ByteArray, interactive: Boolean): Long
     private external fun receive(fd: Int, bytes: ByteArray): Int
     private external fun send(fd: Int, bytes: ByteArray, offset: Int): Int
     private external fun finish(pid: Int, fd: Int, cancel: Boolean): Int
@@ -54,9 +52,7 @@ internal object NativeTerminal {
         val env = pack(builder.environment().map { "${it.key}=${it.value}" })
         val cwd = pack(listOf(builder.directory().absolutePath))
         checkCancelled()
-        val screen = pty?.screen
-        var applied = screen?.size
-        val handle = start(argv, env, cwd, pty != null, applied?.rows ?: 24, applied?.columns ?: 256)
+        val handle = start(argv, env, cwd, pty != null)
         val pid = (handle ushr 32).toInt()
         val fd = handle.toInt()
         var reaped = false
@@ -75,11 +71,6 @@ internal object NativeTerminal {
 
                 private fun drainInput() {
                     if (pty == null) return
-                    val next = screen?.size
-                    if (next != null && next != applied) {
-                        resize(fd, next.rows, next.columns)
-                        applied = next
-                    }
                     if (!ready && System.nanoTime() - openedAt < 500_000_000L) return
                     ready = true
                     repeat(32) {
