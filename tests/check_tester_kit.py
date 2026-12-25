@@ -36,6 +36,10 @@ with tempfile.TemporaryDirectory() as td:
     data["applicationId"] = "ru.forum.adbfastboottool.dev.terminal"
     (source / "output-metadata.json").write_text(json.dumps(data))
     assert stage(source, output, preview_env).name == "NekoFlash-Terminal-6.0.0-beta1.601-r2-debug.apk"
+    engine_env = {"NEKOFLASH_ENGINE_PREVIEW": "true", "GITHUB_RUN_NUMBER": "601", "GITHUB_RUN_ATTEMPT": "2"}
+    data["applicationId"] = "ru.forum.adbfastboottool.dev.engine"
+    (source / "output-metadata.json").write_text(json.dumps(data))
+    assert stage(source, output, engine_env).name == "NekoFlash-Engine-6.0.0-beta1.601-r2-debug.apk"
     for package, run in [("ru.forum.adbfastboottool.dev", "602"), ("ru.forum.adbfastboottool", "601")]:
         data["applicationId"] = package
         (source / "output-metadata.json").write_text(json.dumps(data))

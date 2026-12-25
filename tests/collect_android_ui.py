@@ -14,7 +14,7 @@ names = ['mass-1000-header', 'mass-999-restored'] + [
     for configuration in ('portrait', 'large', 'landscape-large')
     for page in ('home', 'quick', 'sideload', 'unlock', 'settings', 'mass-empty')
 ]
-names += ['terminal-live', 'terminal-paste', 'terminal-palette']
+names += ['terminal-live', 'terminal-engine', 'terminal-paste', 'terminal-palette']
 names += ['terminal-command', 'terminal-output', 'terminal-reference', 'terminal-keyboard', 'terminal-landscape', 'import-copying', 'import-cancelled']
 names += ['operation-running', 'operation-verify_pending', 'operation-failed', 'operation-success',
           'operation-cancelled', 'operation-interrupted', 'operation-landscape-large', 'operation-cancelling']
@@ -31,7 +31,7 @@ names += [
 missing = []
 for name in names:
     result = subprocess.run([
-        'adb', 'exec-out', 'run-as', 'ru.forum.adbfastboottool.dev' + ('.terminal' if os.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' else ''),
+        'adb', 'exec-out', 'run-as', 'ru.forum.adbfastboottool.dev' + ('.engine' if os.getenv('NEKOFLASH_ENGINE_PREVIEW') == 'true' else '.terminal' if os.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' else ''),
         'cat', f'files/ui-test-output/{name}.png'
     ], timeout=30, capture_output=True)
     data = result.stdout

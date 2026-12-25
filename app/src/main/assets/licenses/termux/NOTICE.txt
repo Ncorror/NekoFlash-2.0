@@ -5,6 +5,6 @@ Copyright the Termux and Android Terminal Emulator contributors.
 [Apache 2.0 exception](https://github.com/termux/termux-app/blob/v0.118.3/LICENSE.md)
 [confirmed by the maintainer](https://github.com/termux/termux-app/discussions/4642).
 See LICENSE and the copy in the APK at assets/licenses/termux/Apache-2.0.txt.
-NekoFlash trims whitespace and narrows TerminalSessionClient to the callbacks
+NekoFlash trims whitespace, uses US locale for protocol formatting and narrows TerminalSessionClient to the callbacks
 used by the emulator. No Termux app, session launcher, JNI library or shell
 packages are included.

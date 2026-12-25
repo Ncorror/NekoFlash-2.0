@@ -64,7 +64,7 @@ def expand(source, target, overlay=False):
 def pull(name):
     target = args.output / name
     with target.open('wb') as stream:
-        subprocess.run(['adb', 'exec-out', 'run-as', 'ru.forum.adbfastboottool.dev' + ('.terminal' if os.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' else ''), 'cat',
+        subprocess.run(['adb', 'exec-out', 'run-as', 'ru.forum.adbfastboottool.dev' + ('.engine' if os.getenv('NEKOFLASH_ENGINE_PREVIEW') == 'true' else '.terminal' if os.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' else ''), 'cat',
                         f'files/mkfs-test-output/{name}'], stdout=stream, check=True)
     return target
 
