@@ -44,12 +44,18 @@
     <string name="adb_device_files_no_entries">No files or folders to display.</string>
     <string name="adb_device_files_connection_changed">The ADB connection changed. Reopen Device files.</string>
     <string name="adb_wifi_title">ADB over Wi-Fi</string>
-    <string name="adb_wifi_discovery_guide">On the other phone, open Wireless debugging. For the first connection, tap Pair device with pairing code.</string>
-    <string name="adb_wifi_discovery_searching">Looking for devices…</string>
-    <string name="adb_wifi_discovery_found">Device found</string>
-    <string name="adb_wifi_discovery_unavailable">Automatic discovery is unavailable. Check Wi-Fi/VPN or enter an address manually.</string>
-    <string name="adb_wifi_discovery_wait_connect">Paired. Waiting for this device connection port…</string>
-    <string name="adb_wifi_manual_expand">Enter address manually</string>
+    <string name="adb_wifi_discovery_guide">Connect both phones to the same Wi-Fi. On the other phone, open Wireless debugging → Pair device with pairing code. Leave the code on screen.</string>
+    <string name="adb_wifi_discovery_searching">Looking for the pairing code window…</string>
+    <string name="adb_wifi_new_code">Pairing failed. Reopen the pairing window on the other phone and enter the new code.</string>
+    <string name="adb_wifi_manual_paired">Paired. Enter the connection port on the main Wireless debugging screen.</string>
+    <string name="adb_wifi_retry_search">Search again</string>
+    <string name="adb_wifi_paired_offline">Code accepted. Check Wireless debugging on the other phone and tap Reconnect.</string>
+    <string name="adb_wifi_paired_timeout">Pairing succeeded. Keep Wireless debugging on and search again. No new code is needed.</string>
+    <string name="adb_wifi_not_found">No pairing window found</string>
+    <string name="adb_wifi_reconnect">Reconnect</string>
+    <string name="adb_wifi_discovery_unavailable">Discovery failed. Check Wi-Fi and retry.</string>
+    <string name="adb_wifi_discovery_wait_connect">Paired. Looking for the connection port…</string>
+    <string name="adb_wifi_manual_expand">Advanced</string>
     <string name="adb_wifi_host">IP address or host</string>
     <string name="adb_wifi_connection_port">Connection port</string>
     <string name="adb_wifi_pairing_port">Pairing port</string>
@@ -89,7 +95,7 @@
     <string name="terminal_welcome_host_route">Bare input runs on this phone by default. In an interactive adb shell it goes to the connected device.</string>
     <string name="terminal_welcome_adb_route">adb shell &lt;command&gt; → device</string>
     <string name="terminal_welcome_fastboot_route">fastboot &lt;command&gt; → USB</string>
-    <string name="terminal_welcome_local_alias">local &lt;command&gt; → this phone</string>
+    <string name="terminal_welcome_local_alias">local is optional for everyday commands like ls and id.</string>
     <string name="terminal_welcome_mixed_fastboot">Fastboot scripts use the authenticated USB bridge.</string>
     <string name="terminal_welcome_system_shell">Local commands run with the NekoFlash app UID</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
@@ -98,10 +104,9 @@
     <string name="terminal_welcome_access_value">App UID · not root</string>
     <string name="terminal_welcome_help">More commands</string>
     <string name="terminal_welcome_help_hint">Command examples</string>
-    <string name="terminal_welcome_transport">local → phone · adb shell → device</string>
+    <string name="terminal_welcome_transport">ls → this phone · adb shell → device</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
-    <string name="terminal_text_size_value">%1$dsp</string>
     <string name="terminal_zoom_in">Increase terminal text size</string>
     <string name="terminal_zoom_out">Decrease terminal text size</string>
     <string name="terminal_copy_short">Copy all</string>
@@ -116,8 +121,6 @@
     <string name="device_not_connected">Device: not connected</string>
     <string name="log_auto_saved">Log is saved automatically: %1$s</string>
     <string name="log_folder_not_ready">log folder is not created yet</string>
-    <string name="debug_enabled">Detailed log enabled</string>
-    <string name="debug_disabled">Detailed log disabled</string>
     <string name="notif_fastboot_diagnostics">Fastboot diagnostics</string>
     <string name="notif_updating_device">Updating device data</string>
     <string name="error_no_fastboot">ERROR: No Fastboot connection</string>
@@ -194,10 +197,6 @@
     <string name="layout_sideload_recovery_hint">Recovery → Apply update → Apply from ADB</string>
     <string name="layout_choose_zip_sideload">▶  Choose .zip for Sideload</string>
     <string name="layout_console_title">TERMINAL</string>
-    <string name="console_logs_button">Logs</string>
-    <string name="layout_icon_up">▲</string>
-    <string name="layout_icon_down">▼</string>
-    <string name="layout_command_hint">Command or help</string>
     <string name="continue_upper">Continue</string>
 
     <!-- 2.5.1 Classic Recovery UI -->
@@ -216,22 +215,17 @@
     <string name="layout_operation_center_last_event">Latest log entry: %1$s</string>
     <string name="layout_operation_console">Open console</string>
     <string name="terminal_stop_button">Cancel</string>
-    <string name="local_terminal_running">Running local command…</string>
-    <string name="local_terminal_interactive_adb_hint">ADB Shell · input goes to the connected device</string>
     <string name="local_terminal_copy_progress">Copying %1$s of %2$s</string>
     <string name="terminal_palette">Commands and history</string>
-    <string name="terminal_tools">History, font size and session keys</string>
     <string name="terminal_search_hint">Command or local path</string>
-    <string name="terminal_insert">Select a line to edit before sending.</string>
-    <string name="terminal_paste">Review pasted lines</string>
-    <string name="terminal_paste_raw">Input goes directly to %1$s. Choose one line. Enter is not sent.</string>
+    <string name="terminal_paste_single">Paste one line at a time in an interactive shell. Control characters cannot be pasted.</string>
     <string name="terminal_input_rejected">Input not sent. Check the session and input length.</string>
-    <string name="terminal_local_live">Interactive shell on this phone</string>
     <string name="terminal_no_command">No matches</string>
-    <string name="terminal_pty_guide">sh starts a local session and keeps variables until exit. adb shell opens a session on the other phone. Input and special keys go directly to that session. Exit before switching phones.</string>
-    <string name="terminal_su_guide">su requests root on this phone. Use local su -c id or adb shell su -c id from the normal command line. SU? means a request. Only uid=0 confirms root.</string>
-    <string name="terminal_tools_guide">Search inserts a command from history, an example or a local path. The keyboard button shows arrows, text size and session keys. The system shell is sh. Bash syntax requires a real Bash installation.</string>
-    <string name="terminal_keys_exit">Exit</string>
+    <string name="terminal_pty_guide">sh opens a local shell. bash requires a system Bash. adb shell opens the other phone. Use exit or Ctrl+D on an empty line to leave a shell. Ctrl+C interrupts a command.</string>
+    <string name="terminal_su_guide">su requests root on this phone. Check with id in the shell. Only uid=0 confirms root. For a single check use su -c id or adb shell su -c id.</string>
+    <string name="terminal_tools_guide">Tap the connection to manage USB and Wi-Fi. Search inserts a command or path. Hold output and drag the handles across lines to copy. Open settings for text size and extra keys.</string>
+    <string name="terminal_bash_missing">Bash is unavailable in the Android system PATH. Use sh for a system shell.</string>
+    <string name="terminal_usb_lost">USB disconnected</string>
     <string name="terminal_session_title">Interactive mode</string>
     <string name="terminal_bare">Enter a command after %1$s. Use search to choose an example.</string>
     <string-array name="local_terminal_help">
@@ -322,7 +316,6 @@ This cannot be undone.</string>
     <string name="usb_generic_fastboot_message">This interface has a vendor-specific bulk IN/OUT pair, but its descriptors do not confirm Android Fastboot. Continue only if the target device is visibly in Fastboot mode.
 
 %s</string>
-    <string name="terminal_send">Send command</string>
     <string name="mi_login_blocked_host">Login was stopped: navigation to an untrusted host (%1$s) was blocked.</string>
     <string name="mi_login_network_error">The Xiaomi Account page could not be loaded.</string>
     <string name="mi_login_ssl_error">Login was stopped because the Xiaomi Account TLS certificate could not be verified.</string>
@@ -611,7 +604,6 @@ This cannot be undone.</string>
     <string name="rev11_log_trace_location_info">Detailed USB/Fastboot traces are stored separately in retained log segments.</string>
     <string name="rev11_fastboot_command_failed">Fastboot command failed: %1$s.</string>
     <string name="rev11_fastboot_download_failed">Fastboot download and execution failed: %1$s.</string>
-    <string name="rev11_fastboot_logical_failed">Fastboot logical partition command failed: %1$s.</string>
     <string name="rev11_fastboot_logical_info_failed">Could not read logical partition information: %1$s.</string>
     <string name="rev12_sideload_no_uri">The Android file picker did not provide a ZIP document.</string>
     <string name="rev12_sideload_unnamed">selected-package.zip</string>
@@ -671,7 +663,7 @@ This cannot be undone.</string>
     <string name="rev26_terminal_close">Close terminal</string>
     <string name="rev26_terminal_completed">Completed.</string>
     <string name="rev26_terminal_copy">Copy terminal output</string>
-    <string name="terminal_copy_description">Copy the terminal buffer. Hold to select part of the output.</string>
+    <string name="terminal_copy_description">Long-press the output to select across lines. Hold Copy all to open the full text.</string>
     <string name="terminal_transcript_title">Terminal transcript</string>
     <string name="terminal_transcript_select_hint">Touch and hold the text to select a fragment.</string>
     <string name="rev26_terminal_copied">Terminal output copied</string>
@@ -756,7 +748,7 @@ This cannot be undone.</string>
     <string name="panel_session_stats">Completed %1$d of %2$d · Errors %3$d\nCancelled %4$d · Awaiting review %5$d</string>
     <string name="panel_message_stats">Info %1$d · Success %2$d\nWarnings %3$d · Errors %4$d</string>
     <string name="terminal_wrap">Wrap long lines</string>
-    <string name="terminal_clipboard_error">Could not copy the output. Hold the copy button and select a shorter fragment.</string>
+    <string name="terminal_clipboard_error">Could not copy the output. Select a shorter fragment in terminal settings.</string>
     <string name="adb_device_files_retry">Retry</string>
     <string name="notice_usb_access_denied">ERROR: USB access denied by user</string>
     <string name="notice_usb_unrecognized">ERROR: Device was not recognized as ADB/Fastboot</string>
@@ -837,8 +829,6 @@ This cannot be undone.</string>
     <string name="notice_mi_detail">💡 See the exact reason above. Check the official Mi Unlock device status.</string>
     <string name="notice_mi_unspecified">💡 Server did not provide a specific reason. Check the network, disable VPN/Private DNS, and repeat the safe step.</string>
     <string name="notice_apply_slot">Could not apply Fastboot slot for %1$s</string>
-    <string name="notice_fetch_separate">Fastboot fetch for multiple slots requires separate output files</string>
-    <string name="notice_fetch_partition">Fastboot fetch: no suitable partition for %1$s</string>
     <string name="notice_fetch_failed">Fastboot fetch failed: %1$s</string>
     <string name="notice_fastboot_command">Fastboot %1$s failed: %2$s</string>
     <string name="notice_adb_service">ADB service failed: %1$s</string>
@@ -914,4 +904,27 @@ This cannot be undone.</string>
     <string name="rom_script_target_unresolved">❌ Fastboot could not determine the target partitions for %1$s</string>
     <string name="notice_clipboard_failed">Could not copy the text. Check clipboard access.</string>
     <string name="notice_storage_write_failed">❌ Could not write diagnostics (%1$s). Check free space. Logs may be incomplete.</string>
+    <string name="terminal_settings">Terminal settings</string>
+    <string name="terminal_mode">Current session</string>
+    <string name="terminal_local_path">Local working directory</string>
+    <string name="terminal_size_preview">~ $ Aa · %1$d sp</string>
+    <string name="terminal_font">Text size</string>
+    <string name="terminal_running">Running</string>
+    <string name="terminal_stopping">Stopping…</string>
+    <string name="terminal_draft">Draft</string>
+    <string name="terminal_busy_draft">Busy. Draft kept. Press Enter again when ready.</string>
+    <string name="terminal_elapsed_done">✓ Finished in %1$s</string>
+    <string name="terminal_usb_authorize">Allow USB debugging on the device</string>
+    <string name="terminal_locked">Bootloader locked. Some commands may be rejected.</string>
+    <string name="terminal_reboot">Reboot accepted. Waiting for the device…</string>
+    <string name="terminal_connected">Connected · %1$s</string>
+    <string name="terminal_fastboot_ok">✓ Fastboot command accepted</string>
+    <string name="terminal_extras">Extra keys · 2 rows</string>
+    <string name="terminal_running_inline">%1$s %2$s · %3$s · Ctrl+C</string>
+    <string name="terminal_startup">Welcome on next launch</string>
+    <string name="terminal_reset">Reset terminal settings</string>
+    <string name="terminal_actions">Actions</string>
+    <string name="terminal_select">Select output</string>
+    <string name="terminal_logs">Logs and reports</string>
+    <string name="terminal_clear">Clear screen</string>
 </resources>

@@ -109,7 +109,6 @@ class FastbootProtocol(
 
     private val transactionLock = ReentrantLock(true)
     private var cachedDiagnostics: DeviceDiagnostics? = null
-    @Volatile private var lastKnownProduct: String? = null
 
     // Monotonic wire timing. Kept separate from wall-clock logging so clock changes cannot
     // corrupt command-to-command turnaround measurements.
@@ -117,9 +116,6 @@ class FastbootProtocol(
     private var lastCommandSentNs: Long? = null
     private var lastCommandName: String? = null
     private var lastCommandSequence: Long = 0L
-
-    val compatibilityProduct: String?
-        get() = cachedDiagnostics?.product?.trim()?.takeIf { it.isNotBlank() } ?: lastKnownProduct
 
     val isConnected: Boolean
         get() = connection != null && endpointIn != null && endpointOut != null && fastbootInterface != null
@@ -258,7 +254,6 @@ class FastbootProtocol(
         onLog("=== FASTBOOT HANDSHAKE ===")
         val product = getVar("product", timeoutMs)?.trim()?.takeIf { it.isNotBlank() }
         if (product != null) {
-            lastKnownProduct = product
             onLog("✅ Fastboot handshake confirmed: product=$product")
             return@withLock product
         }
@@ -783,7 +778,6 @@ class FastbootProtocol(
             brokenReason = lastBrokenReason
         )
         cachedDiagnostics = diagnostics
-        diagnostics.product?.trim()?.takeIf { it.isNotBlank() }?.let { lastKnownProduct = it }
         logDiagnostics(diagnostics)
         return diagnostics
     }
@@ -896,9 +890,6 @@ class FastbootProtocol(
     }
 
     // ─── ПРОШИВКА РАЗДЕЛА ────────────────────────────────────────────────────
-
-    fun flashPartition(partition: String, file: File): Boolean =
-        flashPartitionDetailed(partition, file).success
 
     fun flashPartitionDetailed(partition: String, file: File): FlashResult =
         flashPartitionDetailedInternal(partition, file, file.name, file.length(), null)
@@ -1129,16 +1120,6 @@ class FastbootProtocol(
         return info
     }
 
-    fun runLogicalPartitionCommand(command: String): Boolean = transactionLock.withLock {
-        if (!isConnected) return false
-        val clean = command.trim()
-        if (!isLogicalPartitionManagementCommand(clean)) {
-            onLog("❌ ERROR: command is not a logical partition management command: $clean")
-            return false
-        }
-        return sendCommand(clean)
-    }
-
     fun fetchPartition(partition: String, outputFile: File): Boolean = transactionLock.withLock {
         if (!isConnected) return false
         val normalized = normalizePartitionName(partition) ?: return false
@@ -1318,9 +1299,6 @@ class FastbootProtocol(
      * API) в download-буфер устройства, затем выполняет oem unlock.
      * Это финальный шаг официального протокола Mi Unlock.
      */
-    fun stageAndOemUnlock(encryptDataFile: File): Boolean =
-        stageAndOemUnlockDetailed(encryptDataFile) {} == MiUnlockDeviceOperation.Result.Confirmed
-
     internal fun stageAndOemUnlockDetailed(
         encryptDataFile: File,
         onConfirmed: () -> Unit
@@ -2422,14 +2400,6 @@ class FastbootProtocol(
             return null
         }
         return normalized
-    }
-
-    private fun isLogicalPartitionManagementCommand(command: String): Boolean {
-        val clean = command.trim().lowercase()
-        return clean.startsWith("create-logical-partition:") ||
-            clean.startsWith("delete-logical-partition:") ||
-            clean.startsWith("resize-logical-partition:") ||
-            clean.startsWith("update-super:")
     }
 
     private fun fetchChunk(command: String, out: java.io.OutputStream, alreadyFetched: Long, totalSize: Long, expectedChunkBytes: Long?): Long? {

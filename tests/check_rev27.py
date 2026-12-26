@@ -56,8 +56,11 @@ stop = [node for node in ui.iter() if node.attrib.get(android_ns + 'id') == '@+i
 assert len(stop) == 1 and stop[0].tag == 'com.google.android.material.button.MaterialButton'
 assert stop[0].attrib.get(android_ns + 'text') == '@string/terminal_stop_button'
 terminal_cancel = main.split('findViewById<View>(R.id.btnTerminalStop).setOnClickListener {', 1)[1].split('}', 1)[0]
-assert 'if (terminalShowsLocalCommand) viewModel.cancelLocalTerminalCommand()' in terminal_cancel
-assert 'else requestOperationCancelFromUi()' in terminal_cancel
+assert 'viewModel.interactiveIdentity() == null' in terminal_cancel
+assert 'viewModel.terminalRun == null' in terminal_cancel and '!viewModel.isTerminalOperation' in terminal_cancel
+assert 'requestOperationCancelFromUi()' in terminal_cancel and 'cancelLocalTerminalCommand' not in terminal_cancel
+assert 'visibility = if (external && !session)' in main
+assert 'terminal_keys_exit' not in (java/'TerminalControls.kt').read_text()
 # Explicit command routing keeps host shell, ADB, and Fastboot separate.
 command_input = main.split('private fun handleTerminalCommandInput', 1)[1].split('private fun handleInteractiveAdbShellInput', 1)[0]
 routing_path = java/'TerminalCommandRoutingPolicy.kt'
@@ -78,17 +81,19 @@ assert 'return Route.Local(clean)' in routing, 'Android host binaries must be th
 assert 'implicitLocalCommand' not in routing and 'adbDeviceDiagnostics' not in routing
 local_shell = (java/'LocalShell.kt').read_text()
 assert 'private fun hasUnsupportedShellSyntax' in local_shell
-assert 'listOf("-c", hostLine)' in local_shell, 'local commands must be evaluated by the system shell by default'
-assert 'reportWorkingDirectory = true' in local_shell
+assert 'listOf(shellPath, "-c", buildString {' in local_shell, 'local commands must be evaluated by the system shell by default'
+assert 'append(hostLine)' in local_shell and 'val cwdStateFile = File.createTempFile(' in local_shell
 assert 'cwdStateFile' in local_shell
-assert 'env["NEKOFLASH_CWD_FILE"] = it.absolutePath' in local_shell
+assert 'env["NEKOFLASH_CWD_FILE"] = cwdStateFile.absolutePath' in local_shell
 assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
 assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
 assert 'val shellPath = executable.absolutePath' in local_shell
 assert 'if (explicitLocal && !requiresSystemShellEvaluation(hostLine))' in local_shell
 assert 'if (name != null && name in COMMANDS)' in local_shell
 assert 'line = if (explicitLocal) "local $command" else command' in vm
-assert 'onShellOutput = { line -> logLocalTerminal("[Local] $line") }' in vm
+assert 'onShellOutput = { line ->' in vm and 'hasOutput = true' in vm
+assert 'logLocalTerminal("[Local] $line")' in vm
+assert 'terminal_elapsed_done' in vm and 'interruptTerminal(owner: TerminalRun)' in vm
 assert 'output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")' in vm
 assert 'output.lines.forEach { logLocalTerminal("[Local] $it") }' in vm
 assert 'CWD_MARKER' not in local_shell
@@ -103,7 +108,7 @@ transcript = (java/'TerminalTranscript.kt').read_text()
 assert 'ansiControlSequence.replace(it, "")' in transcript and 'lines.joinToString("\\n")' in transcript
 assert 'setTextIsSelectable(true)' in copy_ui
 assert 'terminal_transcript_select_hint' in copy_ui and 'setView(content)' in copy_ui
-assert 'showSelectableTerminalTranscript()' in main and 'setOnLongClickListener' in main
+assert 'showSelectableTerminalTranscript()' in main and 'setOnLongClickListener' in (java/'TerminalSettings.kt').read_text()
 assert 'private val shellExecutable: File = File("/system/bin/sh")' in local_shell
 assert 'ProcessBuilder(command)' in local_shell
 assert 'env["PATH"] = paths.joinToString(":")' in local_shell

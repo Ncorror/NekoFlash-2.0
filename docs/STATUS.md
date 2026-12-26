@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 19 December 2026
+**Updated:** 22 December 2026
 
 ## Signed release
 
@@ -19,10 +19,10 @@ Public assets are the signed APK, its SHA-256 file and the required filesystem c
 
 1. **Application polish and reliability (implemented, hardware checks pending).** Review Russian and English app messages, theme consistency, Flash and its queue, Sideload, Unlock, the terminal and device files. Address connection lifecycle, cancellation and recovery. Remove redundant UI code while preserving expert operations and raw device output.
 2. **Pre-release preparation (source review complete, hardware checks pending).** Audit dependencies, resource use and security. Align the website, documentation, release notes and test scenarios with the candidate.
-3. **Validation and Beta 1.** Run automation and physical phone checks, resolve regressions, then merge PR #123 and prepare 6.0.0-beta1. Keep the PR open until phone validation.
+3. **Validation and Beta 1.** PR #123 is merged. Complete the remaining hardware checks and resolve regressions before preparing a public 6.0.0-beta1.
 4. **Release.** Triage tester feedback, fix blockers, verify a release candidate and publish 6.0.0 when ready.
 
-DEV signing stays unchanged. The comparison baseline is [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0`. The 10 sp default was committed in `6e2f1f9` after that build.
+DEV signing stays unchanged. The earlier comparison baseline was [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0`. The 10 sp default was committed in `6e2f1f9` after that build.
 
 ### Stage 1 · 17 December 2026
 
@@ -46,51 +46,111 @@ Stage 1 ends at `2749694`. Regression scenarios include restart after interrupti
 
 - Sharing a log grants access to a temporary filtered copy only. Added RU/EN coverage for serial mismatches, USB and Wi-Fi details and Mi identifiers. Full ZIP exports and raw logs stay intact. Terminal Copy all and selection mark clipboard contents sensitive.
 - Log initialization snapshots the existing rows before attempting writes. A write failure can append a warning without invalidating the iteration. UI observers receive snapshots outside the writer lock. Terminal rendering avoids a duplicate bounded copy and sharing reuses the filter across lines.
-- Updated both READMEs, privacy and security notes, the unreleased changelog, [device checks](HARDWARE_VALIDATION.md) and the English and Russian help and ADB guides. The website changes await the Pages workflow after merge. The signed download remains Alpha 15.
+- Updated both READMEs, privacy and security notes, the unreleased changelog, [device checks](HARDWARE_VALIDATION.md) and the English and Russian help and ADB guides. The [Pages workflow](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50604610843) deployed the website on 20 December. The signed download remains Alpha 15.
 - Direct dependencies use fixed versions (12 runtime, 4 test). JitPack is restricted to the two wireless ADB modules. No library versions changed. The previous Wrapper JAR matched Gradle 8.4. The replacement and the distribution pin now both match [Gradle 8.13 checksums](https://gradle.org/release-checksums/). Build and release workflows check the Wrapper JAR before running Gradle. CI also prints the release runtime dependency graph and rejects unresolved entries.
 - Static review found matching argument lists for 854 EN/RU strings. The 18 Pages templates reproduced the existing published HTML before edits. With the new text, 156 internal page and fragment links resolved, 29 JSON-LD blocks parsed and the sitemap covered all 18 pages.
 
 ### Stage 3 · 18 December 2026
 
-[PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) tracks the tested APK, latest Android CI result and outstanding phone checks. Keep this PR open until [hardware validation](HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) is complete.
+The [hardware log](HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) records the phone results and remaining checks.
 
 - [DEV 962](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50159990533) passed 570 JVM tests. Lint found eleven typography issues. The fix preserves literal command-line flags and corrects three ellipses.
 - [DEV 963](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50371627204) at `971dc2e` passed 572 JVM tests. The release dependency report confirmed all four Bouncy Castle modules at 1.87. Five Lint findings in two new JARs blocked that build before the emulator jobs. Review of BC [EST](https://github.com/bcgit/bc-java/blob/r1rv87/pkix/src/main/java/org/bouncycastle/est/jcajce/JcaJceUtils.java) and [BCJSSE](https://github.com/bcgit/bc-java/blob/r1rv87/tls/src/main/java/org/bouncycastle/jsse/BCX509ExtendedTrustManager.java) identified an unused EST helper and four abstract method declarations. [adb-kt 1.0.13](https://github.com/rhythmcache/adb-kt/blob/v1.0.13/lib/src/main/kotlin/io/github/rhythmcache/adb/pairing/PairingTlsSocket.kt) uses lightweight TLS. The existing Lint exceptions now match only the two reviewed Gradle cache paths, including their artifact hashes. Source checks flag direct EST and BCJSSE use. Wireless pairing and device authentication are unchanged.
 - Terminal snapshots with a live prompt use a single detached array. Log sharing skips regex passes when required delimiters are absent. A local JDK 21 comparison with DEV 961 used two warmups and seven samples. Median thread allocations fell from 48.12 to 12.05 MB for 1,000 snapshots with 3,000 rows and a prompt, 88.61 to 30.99 MB for 150 plain-text conversions and 75.00 to 57.50 MB for one filtered 8,192-line export. These are cumulative allocations for the synthetic workloads. Phone memory and UI timings require separate measurements.
-- The installed-app suite sends 3,200 rows each with the terminal closed and open, checks the most recent 3,000 and verifies all 8,192 lines of a filtered copy. The instrumentation log records heap samples, process PSS and available frame timings. Check the latest successful run in the PR before installing. Physical device results are still pending.
+- The installed-app suite sends 3,200 rows each with the terminal closed and open, checks the most recent 3,000 and verifies all 8,192 lines of a filtered copy. The instrumentation log records heap samples, process PSS and available frame timings. See the 20 December snapshot below for the baseline used on hardware.
 - [DEV 965](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50373920749) at `8cc7b5d` passed 572 JVM tests with clean Lint. Direct references in the compiled application and wireless adapter used lightweight TLS, with no direct calls to EST or BCJSSE. Both API 26 and 34 passed 31 of 32 tests, including the 10 sp default, a saved zoom across recreation, a single localized storage warning after two failures and the load test. The second cold launch in the restore test opened Welcome. The test now simulates Continue for each new session and retains the checkpoint and all result assertions. No change to production startup.
 
 - [DEV 966](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50376252805) at `c00ed25` passed all 572 JVM tests, Lint and the cold-start checks on both APIs. API 26 passed 32/32. After a runner checkout retry, API 34 passed 31/32. A landscape keyboard left a 100 px window, the console body measured zero and an existing command reply was invisible. The follow-up uses the resized height to cover the USB bar temporarily and, if necessary, move the terminal header alongside input. The rotation test now checks the editor and rendered reply before dismissing the keyboard as well as after.
 
 ## Development snapshot
 
+### DEV 968 and main · 20 December 2026
+
+[PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) merged as [ded05ff](https://github.com/Ncorror/NekoFlash-2.0/commit/ded05ff9e49046b34814b2e7f331c9cfa37c08d2). Its source tree matches [661a0f6](https://github.com/Ncorror/NekoFlash-2.0/commit/661a0f6b3cec5e60b69b8ded86f0755dd5a31024), the [DEV 968](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50466733591) phone baseline. The build passed all 574 JVM tests and 32 installed tests on each of API 26 and 34. Android Lint reported no issues. [Main CI 969](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50604610891) verified the merge independently.
+
+The [device record](HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) covers local and ADB shells, cancellation, wireless transfer and intentional disconnection. The tester confirmed USB transfer and background operation separately. The public signed build remains Alpha 15.
+
+### Inline terminal v2 · 21 December 2026 · prototype
+
+The [terminal experiment](TERMINAL_INLINE_V2.md) is isolated on `feature/terminal-inline-v2` and uses the merged source baseline above. Its preview APK is labelled **NekoFlash Terminal**, package `ru.forum.adbfastboottool.dev.terminal`. DEV 968 remains installed for comparison. No changes to USB/ADB/Fastboot command dispatch, logs or production signing are required. [Draft #124](https://github.com/Ncorror/NekoFlash-2.0/pull/124) remains separate pending phone comparison.
+
+[Preview 972](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50634347175) at `cb6f1e6` passed 576 JVM tests, Android Lint with no findings, and all 33 installed tests on each of API 26 and 34. Its debug APK and DEV 968 have different package IDs, file providers and app-defined permissions. Reviewing the Android 14 capture exposed a partially repeated shell echo despite one correct command result. The follow-up expands the local PTY editing width, shortens the private HOME prompt in the view and distinguishes carriage-return redraws from completed lines. An installed test now checks the rendered echo and result together.
+
+[Preview 973](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50636166542) at `db48103` passed 578 JVM tests and 33 installed tests per emulator (API 26 and 34). On Android 16, the USB test with a POCO X3 Pro completed ADB → bootloader Fastboot → ADB. The log retained all 150 lines. Local `su` opened a shell and exited with code 0. No UID was measured inside that session. Phone testing also exposed a lost draft on busy submission, a misleading LOCAL label during reboot and hard-to-reach input and keys.
+
+[Preview 976](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50775476615) at `84a45b3` passed 580 JVM tests, lint and 34 installed tests per emulator. On Android 16, typed `exit` returned from `su`, while the separate exit button left the terminal unresponsive. The recording also showed no system Bash. The diagnostic archive does not establish a signal failure.
+
+The follow-up removes the forced exit from interactive sessions, hangs up the PTY before nonblocking reaping, labels shell prompts, exposes the actual connection in a full-height console, defaults to one key row and allows selection across rows. Recheck root exit and re-entry on the phone, drag selection under live output, and switch between USB, Wi-Fi and Fastboot. Keep PR #124 open for phone validation.
+
+### Terminal paste · 22 December 2026
+
+On Android 14, preview 980 handled UTF-8, ANSI output, directory changes, local file operations and timed commands. The recording showed a keyboard clipboard suggestion executing immediately and the long-press menu opening a chooser for the same command. Input commits previously treated a separate CR or LF as Enter.
+
+Keyboard and menu paste now keep the draft editable without a chooser. Each explicit Send admits the first command and leaves later lines in the editor. Interactive shells accept a single line without trailing line breaks and reject embedded control characters. The installed tests cover IME edits, selection replacement, shell bytes and explicit Send. Recheck both paths with Gboard on a physical phone.
+
+### Wireless debugging on a second phone · 22 December 2026
+
+[Preview 980](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50888024721) at `250e88a` was the baseline for code pairing. In [preview 981](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51147320559), 585 of 587 JVM tests passed. The same layout assertion on API 26 and 34 expected the automatic code field to be hidden. Its replacement checks immediate input, disabled submission before discovery, manual switching and code clearing. [Preview 982](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51148763525) at `103da2a` passed all 587 JVM tests and lint. API 34 passed all 38 installed tests, but CI still expected 36. API 26 passed the new terminal and Wi-Fi scenarios but timed out after Recents and rebooted before the suite finished. [Preview 983](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51151560590) at `c836ab1` passed 587 JVM tests, lint and all 38 installed tests on each emulator. The previous matcher required a suffix after an already complete device GUID. [Android adbd](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/daemon/mdns.cpp) can publish the complete GUID unchanged, leaving a successful pairing waiting indefinitely.
+
+The dialog accepts the six digits while discovery runs. The connection must match the paired host and GUID and use a separate live CONNECT port. Ambiguous results never auto-connect. Explicit reconnect uses a fresh service lookup. Only the last service name is added to private preferences. Manual diagnostics remain under Advanced.
+
+A phone screenshot showed a persistent error in both the connection header and the device card after Wi-Fi disconnected. A closed wireless ADB socket now releases the current session, clears device metadata and restores the idle state on Home and in the terminal. Diagnostics retain the reason. A loopback TLS test covers peer closure, reconnect, a late failure from the old connection and manual disconnect on API 26 and 34.
+
+[Preview 984](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51160545244) at `74b009f` passed the new test on API 34. On API 26, Robolectric did not grant the merged AndroidX receiver permission at startup. The next queue test also failed after that startup left a stale session. The fixture now grants the test permission on older SDKs and clears the session even if activity startup fails.
+
+On two phones, turn off wireless debugging on the second phone, check that the idle status returns, reconnect and disconnect from NekoFlash. Check both discovery orders, old pairing advertisements, two nearby phones, the wrong code, a changed connection port after toggling wireless debugging, blocked multicast and reconnect after app restart. The installed pairing test simulates discovery and transport callbacks. Keep the existing terminal, USB and Fastboot checks open.
+
+### Terminal cleanup · feature/terminal-engine-v3
+
+Build 988 (`2face92`) is the historical VT experiment. The branch now uses the inline screen from #124 (build 985) for every session. The separate Engine debug package stays for side-by-side testing. Removed the VT renderer, native resize hooks, switch, bundled Termux sources and VT-only tests. Removed unused private parsers and unreachable duplicate handlers from LocalShell. Shell expressions including pipelines still use Android sh. No changes to ADB or Fastboot routing.
+
+[Build 989](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51867606809) at `4cc1490` passed 589 JVM tests, clean lint and both installed suites. The packaged APK no longer contains Termux classes or assets.
+
+### Interactive ADB on the inline screen
+
+Shell v2 receives the current window size in a separate packet (ID 5). Only the owning session can change it. Legacy shell retains unframed input. The dispatcher wait for interactive input is 16 ms, with original transport and acknowledgement timeouts. TLS loopback tests cover the two protocol modes, UTF-8 input, Ctrl+C, Ctrl+D and teardown. On hardware, run `adb shell`, then `stty size` before and after rotation, interrupt `sleep 10`, and exit. Check both USB and wireless connections.
+
+### Cleanup after [build 990](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51869119787)
+
+Commit `cf4c66e` passed 591 JVM tests, lint and 38 installed tests on each of API 26 and 34. Cleanup keeps the header search as the single entry to commands and history, removes unused transport wrappers, and keeps the diagnostic JSON schema. The one-shot shell now always tracks its working directory. Terminal checks still pending on phones include Gboard paste, rotation, local su/exit, and real USB and Wi-Fi ADB resize, interrupt and disconnect. Further work includes session switching with independent drafts and history, and a stable signing identity for preview updates.
+
+### Interactive shell editing and progress
+
+Starting from Engine 992 (034dfcdd), live output tracks the cursor within the current line. Split ANSI controls, foreground colors, carriage returns and erase operations update a single preview. Completed lines enter the transcript. No separate VT screen.
+
+Device check — in sh, bash or su, edit a command with Left and Backspace, interrupt sleep with Ctrl+C, and check that shell variables survive a trip to the home screen and back. Repeat in adb shell over USB and Wi-Fi.
+
+### After the terminal · community request for simg2img
+
+**Planned, outside PR #124 implementation.** Convert Android sparse images to raw images locally without root or a PC. Use one streaming converter for the terminal (`simg2img input.img output.img`) and file picker. Support images over 4 GiB, validate chunk sizes and expanded length, check free space, show progress and allow cancellation. Preserve the source and any existing destination on failure. Verify RAW, FILL, DONT_CARE and CRC32 chunks, malformed/truncated input, insufficient space, cancellation and output parity against reference fixtures. Document both workflows in Russian and English. Start after terminal validation.
+
 ### Terminal follow-up · 17 December 2026
 
-The terminal now defaults to 10 sp when no zoom preference is stored. The output and transcript share the selected size. Existing manual choices and the 9–20 sp range are unchanged. This change follows [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0` and awaits phone testing.
+The terminal now defaults to 10 sp when no zoom preference is stored. The output and transcript share the selected size. Existing manual choices and the 9–20 sp range are unchanged. This change follows [DEV 961](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/50015092902) at `55bb8c0`. See the DEV 968 phone results above.
 
 On Android 16 (API 36, arm64), a phone screenshot confirms that `local su -c id` returned `uid=0(root)` in a KernelSU context. The ADB command was rejected with no device connected. Remote root and interactive sessions remain unverified on hardware. That build still showed the disconnected ADB notice in English in the Russian UI.
 
 The existing Stop button becomes Exit during a live session. It interrupts the session without appending text to a partial line. Clear screen keeps command history and log files. Expand the ZIP preview before saving to see the current file count, total size and up to 20 entry names. The archive is created later and includes all eligible records, including the latest diagnostic flush.
 
-PR #123 remains open for phone testing. Baseline DEV 958 (1dcc90f). An ambiguous ADB OPEN no longer replays a shell command. Legacy timeout is an error. Interrupted redirection keeps the original file and stores nonempty fragments as separate .partial files. Explicit Stop still saves a streaming capture. Nonzero exit codes remain visible. A local command has closed stdin and a cancellable process group.
+Baseline DEV 958 (1dcc90f). An ambiguous ADB OPEN no longer replays a shell command. Legacy timeout is an error. Interrupted redirection keeps the original file and stores nonempty fragments as separate .partial files. Explicit Stop still saves a streaming capture. Nonzero exit codes remain visible. A local command has closed stdin and a cancellable process group.
 
-Use the magnifier for recent commands, examples and local paths. The keyboard button reveals navigation, zoom and interactive keys. Enter `sh` for a persistent local session or `adb shell` for device input. Enter `exit` to leave the shell. Review multi-line pastes one line at a time. A local `su` session requires an existing accessible su provider. The SU? label indicates a request only. From normal input compare `local su -c id` and `adb shell su -c id` on separately authorized phones. Check for uid=0. No automatic root request or bundled root binary.
+Use the magnifier for recent commands, examples and local paths. The keyboard button reveals navigation, zoom and interactive keys. Enter `sh` for a persistent local session or `adb shell` for device input. Enter `exit` to leave the shell. Edit pasted commands inline and press Enter for each line. A local `su` session requires an existing accessible su provider. The SU? label indicates a request only. From normal input compare `local su -c id` and `adb shell su -c id` on separately authorized phones. Check for uid=0. No automatic root request or bundled root binary.
 
 Host simulations reproduced the prior replay, incomplete redirects and child surviving cancellation. After correction a Linux JNI probe retained a UTF-8 variable, interrupted sleep without ending the PTY, and preserved exit 7. Both redirect modes kept the previous file with zero and partial output. Still require real hardware checks for root approval/denial, keyboard, background/resume, USB and Wi-Fi interruption. Test with temporary files. No device write is required for these checks.
 
 ### Interface audit — 16 December 2026
 
-[PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) stays open until the phone test. The baseline [DEV build 950](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49621153173) passed Android CI. The review covered 71 screenshots per API on Android 8 and 14, including Recents, rotation, 130% text, both themes, all five tabs, secondary dialogs and simulated operation results.
+The baseline [DEV build 950](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49621153173) passed Android CI. The review covered 71 screenshots per API on Android 8 and 14, including Recents, rotation, 130% text, both themes, all five tabs, secondary dialogs and simulated operation results.
 
 - The old terminal banner cut off text before display. The buffer now starts with one wrapping summary. The toolbar opens a separate reference, keeps zoom and logs visible, and supports fragment selection with optional line wrapping. Terminal output in the gallery is a display fixture.
 - [DEV 956](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49773544951) passed 558 JVM tests and 31 installed tests on each API with clean Lint. Review of the 73 images per API caught repeated battery warnings after recreation and English terminal notices in the Russian UI on API 26. The follow-up guards startup notices, reads the app locale for the introduction and clear message, and uses the installed version in the startup log. A JVM probe reproduced silent clipping at 205 lines and 9,000 characters. The local shell preview now reserves a separate warning row and preserves the command exit status.
 - Manual Wi-Fi input keeps pairing and connection ports separate. An unavailable folder offers Retry, and an empty folder still permits uploads. The storage button grows with its label. Sideload groups the preparation instructions.
-- Before merging, verify both themes and large text on a phone, including terminal keyboard, selection, zoom, Back and Recents. Check pairing, host background and return with the network on. Send a harmless file, download it into the host workspace, compare both hashes and confirm the displayed paths. Keep intentional network loss separate from backgrounding.
+- Before release, verify both themes and large text on a phone, including terminal keyboard, selection, zoom, Back and Recents. Check pairing, host background and return with the network on. Send a harmless file, download it into the host workspace, compare both hashes and confirm the displayed paths. Keep intentional network loss separate from backgrounding.
 - Emulator evidence does not establish live USB, recovery, flashing or OEM power-management behavior. Use the existing field test ledger for hardware results. Keep signed release evidence separate from DEV checks.
 
 ### Beta 1 numbering and website — 15 December 2026
 
-[PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) prepares `6.0.0-beta1` (release code 239). The signed download remains Alpha 15. For CI, the DEV version appends the workflow run number and a retry marker from attempt 2, for example `6.0.0-beta1.601-r2-dev`. Its separate package uses version code 1,000,000 plus the run number. Retries keep that code. Local builds can set `NEKOFLASH_BUILD_NUMBER`. The tester APK filename comes from the built variant metadata. Check the version in Settings → About NekoFlash. The session summary retains the source SHA and run ID.
+[PR #123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) prepared `6.0.0-beta1` (release code 239). The signed download remains Alpha 15. For CI, the DEV version appends the workflow run number and a retry marker from attempt 2, for example `6.0.0-beta1.601-r2-dev`. Its separate package uses version code 1,000,000 plus the run number. Retries keep that code. Local builds can set `NEKOFLASH_BUILD_NUMBER`. The tester APK filename comes from the built variant metadata. Check the version in Settings → About NekoFlash. The session summary retains the source SHA and run ID.
 
 The website mirror declares one WebSite identity for both languages, keeps SoftwareApplication tied to the signed release, and uses the app's orange launcher artwork across the site. Search providers control when and how the site name appears.
 
@@ -102,7 +162,7 @@ PR [#122](https://github.com/Ncorror/NekoFlash-2.0/pull/122) merged as `25c40ee`
 
 Settings now offers Light, Dark and Auto in one row. Auto keeps the existing system preference. The CI walkthrough exercises all three choices, recreation, the system Recents view and return to the same task. The two Android filesystem evidence archives contain the PNGs in `android-interface-ui/` and `android-source-ui/`. Files, queues and operation states in the gallery are emulator fixtures. Account sign-in, vendor permission prompts, live targets and device-specific launchers still need phone checks. Do not start a flash or unlock just to preview a screen.
 
-PR [#123](https://github.com/Ncorror/NekoFlash-2.0/pull/123) remains open for phone testing. The [first gallery run](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49378885435) at `fc51c07` provides the comparison baseline. The revision at `5060f31` extended the Wi-Fi and file browser styling to settings, source selection, terminal output, reports, confirmation dialogs and the operation center. Permissions and session details can expand in place. The complete transcript and session summary remain available for copying. Check these flows in both themes and with large text before merging.
+The [first gallery run](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/49378885435) at `fc51c07` provides the comparison baseline. The revision at `5060f31` extended the Wi-Fi and file browser styling to settings, source selection, terminal output, reports, confirmation dialogs and the operation center. Permissions and session details can expand in place. The complete transcript and session summary remain available for copying. Check these flows in both themes and with large text before release.
 
 ### Home and connection panel — 13 December 2026
 

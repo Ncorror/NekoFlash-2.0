@@ -48,7 +48,10 @@ extern "C" JNIEXPORT jlong JNICALL NF_FN(start)(
         snprintf(path,sizeof(path),"/dev/pts/%d",n);
         slave.fd = open(path, O_RDWR | O_CLOEXEC | O_NOCTTY);
         if (slave.fd < 0) return error(env,"Cannot open the slave terminal");
-        winsize size{24,80,0,0};
+        // The Android shell can spend almost 80 columns on HOSTNAME + private HOME
+        // alone. Let the inline view wrap normal commands before mksh scrolls its
+        // editing window horizontally and sends a partial line redraw.
+        winsize size{24,256,0,0};
         ioctl(slave.fd,TIOCSWINSZ,&size);
         termios settings{};
         if (!tcgetattr(slave.fd,&settings)) {
@@ -90,9 +93,9 @@ extern "C" JNIEXPORT jlong JNICALL NF_FN(start)(
     return (static_cast<jlong>(child)<<32) | static_cast<unsigned>(fd);
 }
 
-extern "C" JNIEXPORT jint JNICALL NF_FN(receive)(JNIEnv* env,jobject,jint fd,jbyteArray buffer) {
+extern "C" JNIEXPORT jint JNICALL NF_FN(receive)(JNIEnv* env,jobject,jint fd,jbyteArray buffer,jint timeoutMs) {
     pollfd p{fd,POLLIN,0};
-    int ready=poll(&p,1,45);
+    int ready=poll(&p,1,timeoutMs);
     if (!ready || (ready<0 && errno==EINTR)) return 0;
     if (ready<0) return error(env,"Terminal poll failed");
     jbyte bytes[8192];
@@ -127,11 +130,14 @@ extern "C" JNIEXPORT jint JNICALL NF_FN(finish)(JNIEnv* env,jobject,jint pid,jin
         kill(-pid,SIGKILL);
         kill(pid,SIGKILL);
     }
+    // A privileged shell may reject signals. Hang up its PTY before waiting
+    // and release the session owner even if the child has not exited yet.
+    if (cancel && fd>=0) close(fd);
     int status=0;
     int r;
-    do { r=waitpid(pid,&status,cancel?0:WNOHANG); } while (r<0 && errno==EINTR);
+    do { r=waitpid(pid,&status,WNOHANG); } while (r<0 && errno==EINTR);
     if (r==0) return -1;
-    close(fd);
+    if (!cancel && fd>=0) close(fd);
     if (r<0) return 125;
     return WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);
 }

@@ -6,6 +6,51 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalInputTest {
+    @Test fun activeRouteWinsWhileTheNextLineIsBeingEdited() {
+        assertEquals("FASTBOOT", TerminalInput.displayTarget(null, "FASTBOOT", ""))
+        assertEquals("ADB", TerminalInput.displayTarget(null, "ADB", "local id"))
+        assertEquals("LOCAL · sh", TerminalInput.displayTarget("LOCAL · sh", "LOCAL", "fastboot"))
+        assertEquals("LOCAL", TerminalInput.displayTarget(null, null, "local id"))
+        assertEquals("00:00", TerminalInput.clock(-1L))
+        assertEquals("00:09", TerminalInput.clock(9999L))
+        assertEquals("61:01", TerminalInput.clock(3661000L))
+    }
+
+    @Test fun shellShortcutsUseControlBytesAndEscapePrefixes() {
+        assertArrayEquals(byteArrayOf(3), TerminalInput.modifiedBytes('c', "c", true, false))
+        assertArrayEquals(byteArrayOf(4), TerminalInput.modifiedBytes('d', "d", true, false))
+        assertArrayEquals(byteArrayOf(27, 98), TerminalInput.modifiedBytes('b', "b", false, true))
+        assertArrayEquals(byteArrayOf(27, 3), TerminalInput.modifiedBytes('c', "c", true, true))
+        assertNull(TerminalInput.modifiedBytes('?', "?", true, false))
+    }
+
+    @Test fun localPromptsFollowShellOutputWithoutGrantingRootFromCommandText() {
+        val home = "/data/user/0/example/files/HOME"
+        fun display(line: String, shell: String = "sh") = TerminalInput.shellPrompt(line, home, shell)
+        assertEquals("sh:~ $ echo hi", display("generic_x86_64:$home $ echo hi"))
+        assertEquals("sh:~ $ ", display(":$home $ ", "su"))
+        assertEquals("127|su:~ # ", display("127|host:$home # ", "su"))
+        assertEquals("sh:~/bin $ ", display(":$home/bin $ "))
+        assertEquals("su:/ # id", display("host:/ # id"))
+        assertEquals("sh:/sdcard $ ", display("host:/sdcard $ "))
+        assertEquals("sh:$home.bak $ ", display(":$home.bak $ "))
+        for (line in listOf("$home", "uid=0(root)", "path is host:$home $ hi", "Password:", "bash:~ $ ")) {
+            assertEquals(line, display(line))
+        }
+        assertEquals("vayu:/ $ ", display("vayu:/ $ ", "adb"))
+    }
+
+    @Test fun displayAndCompletionKeepTheInputSeparateFromThePrompt() {
+        assertEquals("~ $", TerminalInput.prompt("LOCAL", "~"))
+        assertEquals("~ $", TerminalInput.prompt("ADB · SU?", "~/test"))
+        assertEquals("~ $", TerminalInput.prompt("FASTBOOT", "~"))
+        assertEquals("~/test $ " to "echo аб", TerminalInput.displayCommand("> ~/test echo аб"))
+        assertEquals("~ $ " to "adb shell id", TerminalInput.displayCommand("> adb shell id"))
+        assertNull(TerminalInput.completion("adb ", emptyList()))
+        assertEquals("fastboot devices", TerminalInput.completion("fastboot dev", emptyList()))
+        assertNull(TerminalInput.completion("", listOf("local id")))
+    }
+
     @Test fun destinationsAreExplicitAndAnSuRequestIsNotAGrant() {
         assertEquals("LOCAL · SU?", TerminalInput.target("su -c id"))
         assertEquals("LOCAL · SU?", TerminalInput.target("local su -c id"))
@@ -16,11 +61,30 @@ class TerminalInputTest {
             TerminalCommandRoutingPolicy.resolve("adb\tshell id", "home", false))
     }
 
+    @Test fun stripOnlyClipboardTerminatorsAndPreserveShellText() {
+        val command = "  echo 'Привет 🌙' && ls -la  "
+        for (suffix in listOf("", "\n", "\r", "\r\n", "\r\n\n")) {
+            assertEquals(command, TerminalInput.pastedText(command + suffix))
+            assertEquals("", TerminalInput.pastedText(suffix))
+        }
+        assertEquals("printf '\\n'", TerminalInput.pastedText("printf '\\n'\r"))
+        assertEquals("", TerminalInput.firstCommand("\r\n  "))
+    }
+
     @Test fun separateTargetsInClipboardAndRecentHistory() {
         val lines = listOf("adb shell id", "local id")
-        assertEquals(lines, TerminalInput.lines("adb shell id\r\n\nlocal id\n"))
+        val draft = TerminalInput.pastedText("adb shell id\r\n\nlocal id\n")
+        assertEquals("adb shell id\n\nlocal id", draft)
+        assertEquals(lines.first(), TerminalInput.firstCommand(draft))
+        assertEquals(lines.last(), TerminalInput.afterFirstCommand(draft))
+        assertEquals("ADB", TerminalInput.target("adb shell\nsu"))
+        assertEquals("LOCAL", TerminalInput.target(TerminalInput.afterFirstCommand(draft)))
+        assertEquals("", TerminalInput.afterFirstCommand("echo hello"))
         val found = TerminalInput.suggestions("id", lines + "local id")
         assertEquals(lines.reversed(), found.take(2))
+        assertEquals("id", found[2])
+        assertEquals("id", TerminalInput.suggestions("id", emptyList()).first())
+        assertEquals("id", TerminalInput.suggestions("id", lines + "id").first())
         assertEquals(found.distinct(), found)
     }
 
@@ -58,7 +122,7 @@ class TerminalInputTest {
     @Test fun pendingPromptIsEditedInsteadOfLoggingOneLineForEachKey() {
         val lines = mutableListOf<String>()
         var shown = ""
-        val renderer = ShellOutputTextRenderer(false) { lines.add(it) }.apply { this.preview = { shown = it } }
+        val renderer = ShellOutputTextRenderer(false) { lines.add(it) }.apply { this.preview = { text, _ -> shown = text } }
         for (part in listOf("host$ ", "m", "🚀", "\b", "y")) {
             renderer.accept(part.toByteArray())
             renderer.flushVisibleFragment()

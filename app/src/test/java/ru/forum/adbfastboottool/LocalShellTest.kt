@@ -89,6 +89,14 @@ class LocalShellTest {
         run("$block; echo extra; echo another", 8, 1)
     }
 
+    @Test fun hostProgressUpdatesOneLineWithoutLosingBlankLinesOrStatus() = withWorkspace { home ->
+        val output = mutableListOf<String>()
+        val status = home.runCommand(newShell(home),
+            "printf 'ready\\n\\nloading 1%%\\rloading 50%%\\r\\033[2KOK\\r\\n'; false", output)
+        assertEquals(listOf("ready", "", "OK"), output)
+        assertEquals(1, status.exitCode)
+    }
+
     @Test fun workingDirectoryPersistsBetweenCommands() = withWorkspace { home ->
         val child = File(home, "ROM files").apply { mkdir() }
         val shell = newShell(home)
@@ -164,6 +172,19 @@ class LocalShellTest {
         assertTrue(shell.requiresWorkspace("toybox ls"))
         assertFalse(shell.requiresWorkspace("help"))
         assertFalse(shell.requiresWorkspace("clear"))
+    }
+
+    @Test fun failedCommandKeepsChangedDirectoryAndRemovesItsStateFile() = withWorkspace { home ->
+        val shell = newShell(home)
+        val child = File(home, "path with spaces")
+        assertTrue(child.mkdir())
+        val result = home.runCommand(shell, "cd 'path with spaces' && false", mutableListOf())
+        assertEquals(1, result.exitCode)
+        assertEquals(child.canonicalFile, result.directory?.canonicalFile)
+        val output = mutableListOf<String>()
+        home.runCommand(shell, "pwd", output)
+        assertEquals(child.canonicalFile, File(output.single()).canonicalFile)
+        assertTrue(requireNotNull(File(home, "tmp").list()).none { it.startsWith("cwd-") })
     }
 
     @Test fun processExitCodesAndCancellationArePreserved() = withWorkspace { home ->

@@ -2,6 +2,9 @@
     <item type="id" name="connectionClose" />
     <item type="id" name="wifiManual" />
     <item type="id" name="wifiPairingCode" />
+    <item type="id" name="wifiSubmit" />
+    <item type="id" name="wifiReconnect" />
+    <item type="id" name="wifiRetry" />
     <item type="id" name="deviceEntries" />
     <item type="id" name="transferAction" />
     <item type="id" name="transferDownload" />

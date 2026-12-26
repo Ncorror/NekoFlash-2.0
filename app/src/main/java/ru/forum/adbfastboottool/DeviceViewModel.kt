@@ -314,6 +314,23 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val _terminalLines = MutableLiveData(transcript.snapshot())
     internal val terminalLines: LiveData<List<String>> = _terminalLines
     private val terminalSubmission = ThreadLocal<Boolean>()
+    private val submittedTarget = ThreadLocal<String>()
+
+    // Keep only the route and monotonic time. The command can contain secrets.
+    internal class TerminalRun(val target: String, val local: Boolean) {
+        private val started = System.nanoTime()
+        fun elapsedMs() = (System.nanoTime() - started) / 1_000_000L
+        @Volatile var stopping = false
+    }
+
+    @Volatile internal var terminalRun: TerminalRun? = null
+        private set
+
+    internal fun interruptTerminal(owner: TerminalRun) = synchronized(operationLaunchLock) {
+        if (terminalRun !== owner || interactiveIdentity() != null || owner.stopping) return@synchronized
+        owner.stopping = true
+        if (owner.local) cancelLocalTerminalCommand() else cancelActiveOperation()
+    }
     @Volatile private var terminalOperationId: String? = null
     internal val isTerminalOperation: Boolean get() = terminalOperationId != null
     private var terminalPublishScheduled = false
@@ -326,24 +343,32 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         _terminalLines.value = snapshot
     }
 
-    internal fun <T> withTerminalCommand(action: () -> T): T {
+    internal fun <T> withTerminalCommand(target: String? = null, action: () -> T): T {
         val previous = terminalSubmission.get()
+        val previousTarget = submittedTarget.get()
         terminalSubmission.set(true)
-        return try { action() } finally { terminalSubmission.set(previous) }
+        submittedTarget.set(target ?: previousTarget)
+        return try { action() } finally {
+            terminalSubmission.set(previous)
+            submittedTarget.set(previousTarget)
+        }
     }
 
     private fun appendTerminalLocked(message: String) {
         transcript.append(message)
         scheduleTerminalPublish()
     }
-    private fun updatePtyPreview(line: String) = synchronized(logLock) {
+    private fun updatePtyPreview(line: String, tail: Int = 0) = synchronized(logLock) {
+        if (transcript.preview == line && transcript.cursorTail == tail) return@synchronized
         transcript.preview = line
+        transcript.cursorTail = tail
         scheduleTerminalPublish()
     }
     private fun scheduleTerminalPublish() {
         if (!terminalPublishScheduled) {
             terminalPublishScheduled = true
-            mainHandler.postDelayed(publishTerminal, CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
+            val live = transcript.preview.isNotEmpty() || localPty != null || _terminalSession.value != null
+            mainHandler.postDelayed(publishTerminal, if (live) 16L else CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
         }
     }
     internal fun terminalSnapshot(): List<String> = synchronized(logLock) { transcript.snapshot() }
@@ -415,7 +440,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingUsbTargetKey: String? = null
     @Volatile
     private var connectedDeviceInfo: String? = null
-    private var debugLoggingEnabled: Boolean = false
     private var operationWakeLock: PowerManager.WakeLock? = null
 
     private val operationGeneration = AtomicLong(0L)
@@ -527,8 +551,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun logInternal(message: String, declaredLevel: DiagnosticLogPolicy.Level?, protocol: Boolean = false) {
         synchronized(logLock) {
-            TerminalTranscript.select(message, declaredLevel, terminalSubmission.get() == true,
-                protocol, isTerminalOperation)?.let(::appendTerminalLocked)
+            val input = terminalSubmission.get() == true
+            val visible = when {
+                message.startsWith("⏳ USB shutdown requested (") -> null
+                protocol && message.startsWith("⏳ Confirm the 'Allow USB debugging'") ->
+                    text(R.string.terminal_usb_authorize)
+                protocol && message.startsWith("⚠️ Bootloader reports unlocked=no.") ->
+                    text(R.string.terminal_locked)
+                protocol && isTerminalOperation && message.startsWith("✅ ADB reboot command accepted") ->
+                    text(R.string.terminal_reboot)
+                protocol && isTerminalOperation && message == "✅ Fastboot OKAY" ->
+                    text(R.string.terminal_fastboot_ok)
+                else -> TerminalTranscript.select(message, declaredLevel, input, protocol, isTerminalOperation)
+            }
+            visible?.let(::appendTerminalLocked)
             // All emitted events, including identical consecutive messages, must
             // reach the on-disk beta journal. Only the live UI is bounded.
             if (message.trim().startsWith("💡")) {
@@ -536,13 +572,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             appendCompactMessageLocked(message, declaredLevel)
         }
-    }
-
-    fun clearLog() {
-        synchronized(logLock) {
-            lines.clear()
-        }
-        log(text(R.string.log_cleared))
     }
 
     /**
@@ -845,7 +874,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 preferredInterfaceIndex = candidate.interfaceIndex
             )
-            proto.debugLogging = debugLoggingEnabled
             var published = false
             try {
                 val connectStartedNs = System.nanoTime()
@@ -880,6 +908,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 diagnosticSessionTracker.recordConnection("FASTBOOT", connectedDeviceInfo)
                 persistSessionSummary()
                 logConnectionStatus()
+                synchronized(logLock) { appendTerminalLocked(text(R.string.terminal_connected, "FASTBOOT")) }
                 _fastbootDiagnostics.postValue(diagnostics)
                 verifyPendingUnlockIfReady(diagnostics)
             } finally {
@@ -920,9 +949,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         proto.onTransportFailure = { code, message ->
             synchronized(operationLaunchLock) {
                 if (!viewModelCleared.get() && generation == connectionGeneration.get()) {
-                    diagnosticSessionTracker.recordTermination("ADB_READER_${code.name}")
-                    _adbAndroidRelease.postValue(null)
+                    val reason = "ADB_READER_${code.name}"
                     diagnosticSessionTracker.recordMilestone("adb.reader.failure", 0L)
+                    if (proto.isWireless && code == AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED) {
+                        // The reader closed its socket. Release this session just as for reboot,
+                        // without cancelling the operation that still owns its final result.
+                        // EOF may arrive during the metadata probe, before adbProtocol is published.
+                        if (adbProtocol != null && adbProtocol !== proto) return@synchronized
+                        adbProtocol = null
+                        log(DiagnosticLogPolicy.Level.WARNING, text(R.string.adb_wifi_lost))
+                        publishDisconnectedState(reason)
+                        return@synchronized
+                    }
+                    diagnosticSessionTracker.recordTermination(reason)
+                    _adbAndroidRelease.postValue(null)
                     persistSessionSummary()
                     _connectionState.postValue(ConnectionState.ERROR)
                     if (proto.isWireless) {
@@ -986,6 +1026,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 diagnosticSessionTracker.recordConnection("ADB", connectedDeviceInfo)
                 persistSessionSummary()
                 logConnectionStatus()
+                synchronized(logLock) { appendTerminalLocked(text(R.string.terminal_connected, "ADB")) }
                 _connectionState.postValue(ConnectionState.ADB)
             }
         } finally {
@@ -1196,12 +1237,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun currentAdbDiagnostics(): AdbProtocol.DeviceDiagnostics? = adbProtocol?.currentDiagnostics()
     fun currentTransportSessionId(): String? = activeTransportSessionId
     fun currentBuildId(): String = BuildConfig.BUILD_ID
-
-    fun setDebugLogging(enabled: Boolean) {
-        debugLoggingEnabled = enabled
-        fastbootProtocol?.debugLogging = enabled
-        log(if (enabled) text(R.string.debug_enabled) else text(R.string.debug_disabled))
-    }
 
     fun refreshFastbootDiagnostics() {
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
@@ -1781,11 +1816,23 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             logLocalTerminal("${localShell.prompt()} $raw")
             try {
                 if (command in setOf("sh", "su", "bash")) {
-                    val session = LocalPty(command)
+                    val bashPath = if (command == "bash") {
+                        localShell.systemBash()?.absolutePath ?: run {
+                            appendLocalTerminalOutput(text(R.string.terminal_bash_missing))
+                            appendLocalTerminalOutput("exit: 127")
+                            return@launchLocalTerminalCommand
+                        }
+                    } else null
+                    val session = LocalPty(command, bashPath)
                     localPty = session
                     _terminalSession.postValue(interactiveTarget())
                     try {
-                        val code = localShell.interactive(session, ::updatePtyPreview) { appendLocalTerminalOutput(it) }
+                        // Tag only recognised prompts from this local PTY. Never infer
+                        // identity from the draft, a past su command or remote output.
+                        fun display(line: String) = TerminalInput.shellPrompt(line, localTerminalHome.absolutePath, command)
+                        val code = localShell.interactive(session, { value, tail -> updatePtyPreview(display(value), tail) }) {
+                            appendLocalTerminalOutput(display(it))
+                        }
                         appendLocalTerminalOutput("exit: $code")
                     } finally {
                         localPty = null
@@ -1797,17 +1844,27 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val explicitLocal = raw.trimStart().let {
                     it == "local" || (it.startsWith("local") && it.getOrNull(5)?.isWhitespace() == true)
                 }
+                var hasOutput = false
                 val output = localShell.execute(
                     line = if (explicitLocal) "local $command" else command,
                     workspace = { workspace },
                     cancellation = cancellation,
                     confirmOverwrite = ::requestLocalOverwrite,
                     confirmDelete = ::requestLocalDelete,
-                    onShellOutput = { line -> logLocalTerminal("[Local] $line") },
+                    onShellPreview = { updatePtyPreview(if (it.isEmpty()) "" else "> [Local] $it") },
+                    onShellOutput = { line ->
+                        hasOutput = true
+                        logLocalTerminal("[Local] $line")
+                    },
                 )
                 when {
                     output == null -> appendLocalTerminalOutput(text(R.string.local_terminal_workspace_unavailable))
-                    output.streamedOutput -> Unit
+                    output.streamedOutput -> {
+                        val ms = terminalRun?.elapsedMs() ?: 0L
+                        if (!hasOutput && output.exitCode == 0 && ms >= 400L) {
+                            appendLocalTerminalOutput(text(R.string.terminal_elapsed_done, TerminalInput.clock(ms)))
+                        }
+                    }
                     output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")
                     else -> output.lines.forEach { logLocalTerminal("[Local] $it") }
                 }
@@ -2016,12 +2073,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val job = scope.launch(start = CoroutineStart.LAZY) { block(cancellation) }
             val local = LocalTerminalOperation(job, cancellation)
             localTerminalOperation = local
+            terminalRun = TerminalRun(submittedTarget.get() ?: "LOCAL", local = true)
             _localTerminalRunning.postValue(true)
             job.invokeOnCompletion {
                 synchronized(operationLaunchLock) {
                     // Keep the reservation through cancellation and temporary-file cleanup.
                     if (localTerminalOperation === local) {
                         localTerminalOperation = null
+                        terminalRun = null
                         _localTerminalCopyProgress.postValue(null)
                         _localTerminalRunning.postValue(false)
                     }
@@ -2155,31 +2214,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-
-    fun runFastbootLogicalPartitionCommand(command: String) {
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, command), requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
-            if (!proto.runLogicalPartitionCommand(command)) failOperation(text(R.string.rev11_fastboot_logical_failed, command))
-        }
-    }
-
     fun inspectFastbootLogicalPartition(partition: String, expectedSerial: String? = null) {
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (proto.inspectLogicalPartition(partition) == null) {
                 failOperation(text(R.string.rev11_fastboot_logical_info_failed, partition))
             }
-        }
-    }
-
-    fun runFastbootFetch(partition: String, outputFile: File, slot: String? = null, expectedSerial: String? = null) {
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, "fetch $partition"), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
-            val targets = proto.resolveSlotPartitionTargets(partition, slot)
-                ?: failOperation(text(R.string.notice_apply_slot, partition))
-            if (targets.size > 1) failOperation(text(R.string.notice_fetch_separate))
-            val target = targets.firstOrNull() ?: failOperation(text(R.string.notice_fetch_partition, partition))
-            if (!proto.fetchPartition(target, outputFile)) failOperation(text(R.string.notice_fetch_failed, target))
         }
     }
 
@@ -3365,6 +3405,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             terminalOperationId = id.takeIf { terminalSubmission.get() == true }
+            if (terminalOperationId != null) {
+                val route = submittedTarget.get() ?: when (requiredTransport) {
+                    UsbOperationAdmission.RequiredTransport.FASTBOOT -> "FASTBOOT"
+                    else -> "ADB"
+                }
+                terminalRun = TerminalRun(route, local = false)
+            }
             activeServiceOperation = task
             operationJob = task.job
             synchronized(checkpointLock) { persistedOperation = pending }
@@ -3454,6 +3501,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 synchronized(logLock) { terminalResult?.let(::appendTerminalLocked) }
                 terminalOperationId = null
+                terminalRun = null
             }
             postOperationProgress(OperationProgress(task.title, percent, message, finished = true, success = successful, outcome = kind))
             if (kind == OperationOutcomeKind.FAILED || kind == OperationOutcomeKind.INTERRUPTED) log("❌ $message")

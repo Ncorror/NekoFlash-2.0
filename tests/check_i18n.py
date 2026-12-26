@@ -89,7 +89,6 @@ required_localized_messages = (
     "rev11_log_trace_location_info",
     "rev11_fastboot_command_failed",
     "rev11_fastboot_download_failed",
-    "rev11_fastboot_logical_failed",
     "rev11_fastboot_logical_info_failed",
 )
 vm = (ROOT/"app/src/main/java/ru/forum/adbfastboottool/DeviceViewModel.kt").read_text()

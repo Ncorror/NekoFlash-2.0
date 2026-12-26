@@ -44,12 +44,18 @@
     <string name="adb_device_files_no_entries">Нет файлов и папок для отображения.</string>
     <string name="adb_device_files_connection_changed">Подключение ADB изменилось. Откройте файлы устройства заново.</string>
     <string name="adb_wifi_title">ADB по Wi-Fi</string>
-    <string name="adb_wifi_discovery_guide">На втором телефоне открой «Беспроводная отладка». В первый раз выбери «Сопряжение с помощью кода».</string>
-    <string name="adb_wifi_discovery_searching">Ищу устройства…</string>
-    <string name="adb_wifi_discovery_found">Устройство найдено</string>
-    <string name="adb_wifi_discovery_unavailable">Автопоиск недоступен. Проверь Wi-Fi/VPN или введи адрес вручную.</string>
-    <string name="adb_wifi_discovery_wait_connect">Сопряжение завершено. Ожидаю порт подключения…</string>
-    <string name="adb_wifi_manual_expand">Ввести адрес вручную</string>
+    <string name="adb_wifi_discovery_guide">Подключи оба телефона к одной сети Wi-Fi. На втором открой «Беспроводная отладка» → «Сопряжение с помощью кода». Оставь окно с кодом открытым.</string>
+    <string name="adb_wifi_discovery_searching">Ищу телефон с открытым кодом…</string>
+    <string name="adb_wifi_new_code">Не удалось выполнить сопряжение. Открой окно на втором телефоне заново и введи новый код.</string>
+    <string name="adb_wifi_manual_paired">Код принят. Введи порт подключения с главного экрана беспроводной отладки.</string>
+    <string name="adb_wifi_retry_search">Повторить поиск</string>
+    <string name="adb_wifi_paired_offline">Код принят. Проверь беспроводную отладку на втором телефоне и нажми «Подключиться снова».</string>
+    <string name="adb_wifi_paired_timeout">Код принят. Оставь беспроводную отладку включённой и повтори поиск. Новый код не нужен.</string>
+    <string name="adb_wifi_not_found">Окно с кодом не найдено</string>
+    <string name="adb_wifi_reconnect">Подключиться снова</string>
+    <string name="adb_wifi_discovery_unavailable">Сбой поиска. Проверь Wi-Fi и повтори поиск.</string>
+    <string name="adb_wifi_discovery_wait_connect">Сопряжено. Ищу порт подключения…</string>
+    <string name="adb_wifi_manual_expand">Дополнительно</string>
     <string name="adb_wifi_host">IP-адрес или хост</string>
     <string name="adb_wifi_connection_port">Порт подключения</string>
     <string name="adb_wifi_pairing_port">Порт сопряжения</string>
@@ -89,7 +95,7 @@
     <string name="terminal_welcome_host_route">Обычный ввод идёт на этот телефон. В интерактивном adb shell он идёт на подключённое устройство.</string>
     <string name="terminal_welcome_adb_route">adb shell &lt;команда&gt; → устройство</string>
     <string name="terminal_welcome_fastboot_route">fastboot &lt;команда&gt; → USB</string>
-    <string name="terminal_welcome_local_alias">local &lt;команда&gt; → этот телефон</string>
+    <string name="terminal_welcome_local_alias">Для обычных команд вроде ls и id префикс local необязателен.</string>
     <string name="terminal_welcome_mixed_fastboot">Скрипты Fastboot работают через защищённый USB-мост.</string>
     <string name="terminal_welcome_system_shell">Локальные команды выполняются с UID приложения NekoFlash</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
@@ -98,10 +104,9 @@
     <string name="terminal_welcome_access_value">UID приложения · без root</string>
     <string name="terminal_welcome_help">Другие команды</string>
     <string name="terminal_welcome_help_hint">Примеры команд</string>
-    <string name="terminal_welcome_transport">local → телефон · adb shell → устройство</string>
+    <string name="terminal_welcome_transport">ls → этот телефон · adb shell → устройство</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
-    <string name="terminal_text_size_value">%1$dsp</string>
     <string name="terminal_zoom_in">Увеличить размер текста терминала</string>
     <string name="terminal_zoom_out">Уменьшить размер текста терминала</string>
     <string name="terminal_copy_short">Копировать всё</string>
@@ -116,8 +121,6 @@
     <string name="device_not_connected">Устройство: не подключено</string>
     <string name="log_auto_saved">Лог сохраняется автоматически: %1$s</string>
     <string name="log_folder_not_ready">папка логов ещё не создана</string>
-    <string name="debug_enabled">Подробный лог включён</string>
-    <string name="debug_disabled">Подробный лог выключен</string>
     <string name="notif_fastboot_diagnostics">Диагностика Fastboot</string>
     <string name="notif_updating_device">Обновление данных устройства</string>
     <string name="error_no_fastboot">ОШИБКА: Нет Fastboot-соединения</string>
@@ -194,10 +197,6 @@
     <string name="layout_sideload_recovery_hint">Recovery → Apply update → Apply from ADB</string>
     <string name="layout_choose_zip_sideload">Выбрать файл для Sideload</string>
     <string name="layout_console_title">ТЕРМИНАЛ</string>
-    <string name="console_logs_button">Логи</string>
-    <string name="layout_icon_up">▲</string>
-    <string name="layout_icon_down">▼</string>
-    <string name="layout_command_hint">Команда или help</string>
     <string name="continue_upper">Продолжить</string>
 
     <!-- 2.5.1 Classic Recovery UI -->
@@ -216,22 +215,17 @@
     <string name="layout_operation_center_last_event">Последняя запись журнала: %1$s</string>
     <string name="layout_operation_console">Открыть консоль</string>
     <string name="terminal_stop_button">Отмена</string>
-    <string name="local_terminal_running">Выполняется локальная команда…</string>
-    <string name="local_terminal_interactive_adb_hint">ADB Shell · ввод отправляется на подключённое устройство</string>
     <string name="local_terminal_copy_progress">Скопировано %1$s из %2$s</string>
     <string name="terminal_palette">Команды и история</string>
-    <string name="terminal_tools">История, шрифт и клавиши сессии</string>
     <string name="terminal_search_hint">Команда или локальный путь</string>
-    <string name="terminal_insert">Выбери строку для редактирования перед отправкой.</string>
-    <string name="terminal_paste">Проверка вставки</string>
-    <string name="terminal_paste_raw">Ввод сразу попадёт в %1$s. Выбери одну строку. Enter не отправляется.</string>
+    <string name="terminal_paste_single">В интерактивной оболочке вставляй по одной строке без управляющих символов.</string>
     <string name="terminal_input_rejected">Ввод не отправлен. Проверь сессию и длину текста.</string>
-    <string name="terminal_local_live">Оболочка этого телефона</string>
     <string name="terminal_no_command">Совпадений нет</string>
-    <string name="terminal_pty_guide">sh открывает сессию на этом телефоне и сохраняет переменные до выхода. adb shell открывает сессию на втором телефоне. Ввод и клавиши идут прямо в сессию. Для смены телефона введи exit.</string>
-    <string name="terminal_su_guide">su запрашивает root на этом телефоне. В обычной строке проверь local su -c id или adb shell su -c id. SU? означает запрос. Только uid=0 подтверждает root.</string>
-    <string name="terminal_tools_guide">Лупа вставляет команду из истории, пример или локальный путь. Кнопка клавиатуры открывает стрелки, размер текста и клавиши сессии. Системная оболочка — sh. Для синтаксиса Bash нужен установленный Bash.</string>
-    <string name="terminal_keys_exit">Выйти</string>
+    <string name="terminal_pty_guide">sh открывает местную оболочку. Для bash нужен системный Bash. adb shell открывает оболочку второго телефона. Для выхода введи exit или нажми Ctrl+D на пустой строке. Ctrl+C прерывает команду.</string>
+    <string name="terminal_su_guide">su запрашивает root на этом телефоне. Проверь права командой id в оболочке. Только uid=0 подтверждает root. Для разовой проверки введи su -c id или adb shell su -c id.</string>
+    <string name="terminal_tools_guide">Нажми на статус подключения для управления USB и Wi-Fi. Поиск подставляет команду или путь. Удерживай текст и тяни маркеры для выделения нескольких строк. Размер текста и дополнительные клавиши доступны в настройках.</string>
+    <string name="terminal_bash_missing">Bash недоступен в системном PATH Android. Для системной оболочки введи sh.</string>
+    <string name="terminal_usb_lost">USB отключён</string>
     <string name="terminal_session_title">Интерактивный режим</string>
     <string name="terminal_bare">После %1$s нужна команда. Нажми лупу, чтобы выбрать пример.</string>
     <string-array name="local_terminal_help">
@@ -326,7 +320,6 @@
     <string name="usb_generic_fastboot_message">У интерфейса есть vendor-specific bulk IN/OUT, но его дескрипторы не подтверждают Android Fastboot. Продолжайте только если на целевом устройстве явно открыт режим Fastboot.
 
 %s</string>
-    <string name="terminal_send">Отправить команду</string>
     <string name="mi_login_blocked_host">Вход остановлен: переход на недоверенный адрес (%1$s) заблокирован.</string>
     <string name="mi_login_network_error">Не удалось загрузить страницу Mi Аккаунта.</string>
     <string name="mi_login_ssl_error">Вход остановлен: не удалось проверить TLS-сертификат Mi Аккаунта.</string>
@@ -615,7 +608,6 @@
     <string name="rev11_log_trace_location_info">Подробные трассы USB/Fastboot хранятся отдельно в сохраняемых сегментах журнала.</string>
     <string name="rev11_fastboot_command_failed">Ошибка команды Fastboot: %1$s.</string>
     <string name="rev11_fastboot_download_failed">Ошибка загрузки и выполнения Fastboot: %1$s.</string>
-    <string name="rev11_fastboot_logical_failed">Ошибка команды Fastboot для логического раздела: %1$s.</string>
     <string name="rev11_fastboot_logical_info_failed">Не удалось получить сведения о логическом разделе: %1$s.</string>
     <string name="rev12_sideload_no_uri">Android не передал выбранный ZIP-документ.</string>
     <string name="rev12_sideload_unnamed">selected-package.zip</string>
@@ -677,7 +669,7 @@
     <string name="rev26_terminal_close">Закрыть терминал</string>
     <string name="rev26_terminal_completed">Выполнено.</string>
     <string name="rev26_terminal_copy">Копировать вывод терминала</string>
-    <string name="terminal_copy_description">Копировать вывод терминала. Удерживай кнопку, чтобы выделить часть текста.</string>
+    <string name="terminal_copy_description">Удерживай текст в терминале для выделения строк. Долгое нажатие на «Копировать всё» открывает весь вывод.</string>
     <string name="terminal_transcript_title">Вывод терминала</string>
     <string name="terminal_transcript_select_hint">Удерживай текст, чтобы выделить фрагмент.</string>
     <string name="rev26_terminal_copied">Вывод терминала скопирован</string>
@@ -762,7 +754,7 @@
     <string name="panel_session_stats">Успешно %1$d из %2$d · Ошибок %3$d\nОтменено %4$d · Ждут проверки %5$d</string>
     <string name="panel_message_stats">Информация %1$d · Успех %2$d\nПредупреждения %3$d · Ошибки %4$d</string>
     <string name="terminal_wrap">Переносить строки</string>
-    <string name="terminal_clipboard_error">Не удалось скопировать вывод. Удерживай кнопку копирования и выдели фрагмент покороче.</string>
+    <string name="terminal_clipboard_error">Не удалось скопировать вывод. В настройках терминала выбери фрагмент поменьше.</string>
     <string name="adb_device_files_retry">Повторить</string>
     <string name="notice_usb_access_denied">Ошибка: доступ к USB отклонён.</string>
     <string name="notice_usb_unrecognized">Ошибка: устройство не распознано в режиме ADB или Fastboot.</string>
@@ -843,8 +835,6 @@
     <string name="notice_mi_detail">💡 Причина указана выше. Проверь статус устройства в Mi Unlock.</string>
     <string name="notice_mi_unspecified">💡 Сервер не указал причину. Проверь сеть, VPN и частный DNS.</string>
     <string name="notice_apply_slot">Не удалось выбрать слот Fastboot для %1$s.</string>
-    <string name="notice_fetch_separate">Для каждого слота fastboot fetch нужен отдельный файл.</string>
-    <string name="notice_fetch_partition">Fastboot fetch не нашёл подходящий раздел для %1$s.</string>
     <string name="notice_fetch_failed">Не удалось прочитать раздел %1$s через fastboot fetch.</string>
     <string name="notice_fastboot_command">Ошибка Fastboot при выполнении %1$s для %2$s.</string>
     <string name="notice_adb_service">Ошибка службы ADB: %1$s</string>
@@ -920,4 +910,27 @@
     <string name="rom_script_target_unresolved">❌ Не удалось определить целевые разделы Fastboot для %1$s</string>
     <string name="notice_clipboard_failed">Не удалось скопировать текст. Проверь доступ к буферу обмена.</string>
     <string name="notice_storage_write_failed">❌ Не удалось записать диагностику (%1$s). Проверь свободное место. Журналы могут быть неполными.</string>
+    <string name="terminal_settings">Настройки терминала</string>
+    <string name="terminal_mode">Текущая сессия</string>
+    <string name="terminal_local_path">Рабочая папка телефона</string>
+    <string name="terminal_size_preview">~ $ Аа · %1$d sp</string>
+    <string name="terminal_font">Размер текста</string>
+    <string name="terminal_running">Выполняется</string>
+    <string name="terminal_stopping">Останавливаю…</string>
+    <string name="terminal_draft">Черновик</string>
+    <string name="terminal_busy_draft">Команда ещё выполняется. Черновик сохранён, повтори ввод после завершения.</string>
+    <string name="terminal_elapsed_done">✓ Завершено за %1$s</string>
+    <string name="terminal_usb_authorize">Подтверди отладку по USB на устройстве</string>
+    <string name="terminal_locked">Загрузчик заблокирован. Часть команд может быть отклонена.</string>
+    <string name="terminal_reboot">Перезагрузка принята. Жду устройство…</string>
+    <string name="terminal_connected">Подключено · %1$s</string>
+    <string name="terminal_fastboot_ok">✓ Команда Fastboot принята</string>
+    <string name="terminal_extras">Дополнительные клавиши · 2 ряда</string>
+    <string name="terminal_running_inline">%1$s %2$s · %3$s · Ctrl+C</string>
+    <string name="terminal_startup">Приветствие при запуске</string>
+    <string name="terminal_reset">Сбросить настройки терминала</string>
+    <string name="terminal_actions">Действия</string>
+    <string name="terminal_select">Выделить текст</string>
+    <string name="terminal_logs">Журналы и отчёты</string>
+    <string name="terminal_clear">Очистить экран</string>
 </resources>

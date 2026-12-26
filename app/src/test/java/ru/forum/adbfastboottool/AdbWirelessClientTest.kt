@@ -27,9 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class AdbWirelessClientTest {
-    @get:Rule val temporary = TemporaryFolder()
-
+class AdbWirelessClientTest : WirelessDaemonFixture() {
     @Test fun pairsOpensAdbShellAndPushesDocumentsOverTls() {
         val hostKeys = AdbKeyStore(temporary.newFolder("host")) {}
         val daemonKeys = AdbKeyStore(temporary.newFolder("daemon")) {}.getOrCreateKeyPair()
@@ -138,29 +136,6 @@ class AdbWirelessClientTest {
         ByteBuffer.allocate(8 + data.size).order(ByteOrder.LITTLE_ENDIAN)
             .put(command.toByteArray()).putInt(value).put(data).array()
 
-    private fun ServerSocket.acceptWithTimeout(): Socket = accept().apply { soTimeout = 10_000 }
-
-    private data class Packet(val command: String, val arg0: Int, val rawPayload: ByteArray) {
-        val payload: String get() = rawPayload.toString(Charsets.UTF_8)
-    }
-
-    private fun DataInputStream.readPacket(): Packet {
-        val bytes = ByteArray(24).also(::readFully)
-        val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        val arg0 = header.getInt(4)
-        val payload = ByteArray(header.getInt(12)).also(::readFully)
-        return Packet(String(bytes, 0, 4, Charsets.US_ASCII), arg0, payload)
-    }
-
-    private fun OutputStream.sendPacket(command: String, arg0: Int, arg1: Int = 0, body: String = "") {
-        val payload = body.toByteArray()
-        val code = ByteBuffer.wrap(command.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).int
-        write(ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
-            .putInt(code).putInt(arg0).putInt(arg1).putInt(payload.size).putInt(0).putInt(code.inv()).array())
-        write(payload)
-        flush()
-    }
-
     @Test fun rebootClosesWirelessTransportAfterServiceAcknowledgement() {
         checkRebootDisconnect(acknowledgeService = true)
     }
@@ -224,11 +199,129 @@ class AdbWirelessClientTest {
         )
     }
 
+    @Test fun interactiveWindowUsesItsOwnFrameBeforeRawInputAndExit() {
+        val keys = AdbKeyStore(temporary.newFolder()) {}
+        val events = mutableListOf<Boolean>()
+        withWirelessServer(banner = "device::features=shell_v2,cmd", serve = { input, output ->
+            val open = input.readPacket()
+            assertEquals("shell,v2,pty:\u0000", open.payload)
+            output.sendPacket("OKAY", 1, open.arg0)
+            fun expectFrame(id: Int, body: String) {
+                val packet = input.readPacket()
+                assertEquals("WRTE", packet.command)
+                val bytes = body.toByteArray()
+                val expected = ByteBuffer.allocate(5 + bytes.size).order(ByteOrder.LITTLE_ENDIAN)
+                    .put(id.toByte()).putInt(bytes.size).put(bytes).array()
+                assertArrayEquals(expected, packet.rawPayload)
+                output.sendPacket("OKAY", 1, open.arg0)
+            }
+            expectFrame(5, "24x80,640x480\u0000")
+            expectFrame(0, "echo Привет\n")
+            expectFrame(0, "\u0003")
+            expectFrame(0, "\u0004")
+            output.sendPacket("WRTE", 1, open.arg0, "\u0003\u0001\u0000\u0000\u0000\u0000")
+            assertEquals("OKAY", input.readPacket().command)
+            assertEquals("CLSE", input.readPacket().command)
+        }) { host, port ->
+            val protocol = AdbProtocol(keys, host, port, {}, rawShellLogsDir = temporary.newFolder())
+            try {
+                assertTrue(protocol.connect())
+                protocol.onInteractiveChanged = { active ->
+                    events.add(active)
+                    if (active) {
+                        val owner = requireNotNull(protocol.interactiveIdentity)
+                        protocol.resizeInteractiveShell(owner, 12, 40, 320, 240)
+                        protocol.resizeInteractiveShell(owner, 24, 80, 640, 480)
+                        protocol.resizeInteractiveShell(Any(), 40, 90, 720, 800)
+                        assertTrue(protocol.sendInteractiveShellInput("echo Привет"))
+                        assertTrue(protocol.sendInteractiveShellInterrupt())
+                        assertTrue(protocol.sendInteractiveShellEof())
+                    }
+                }
+                assertTrue(protocol.runShellCommand(""))
+                assertEquals(listOf(true, false), events)
+                assertFalse(protocol.hasInteractiveShell)
+            } finally {
+                protocol.disconnect()
+            }
+        }
+    }
+
+    @Test fun legacyInteractiveShellReceivesOnlyUnframedKeys() {
+        withWirelessDaemon(serve = { input, output ->
+            val open = input.readPacket()
+            assertEquals("shell:\u0000", open.payload)
+            output.sendPacket("OKAY", 1, open.arg0)
+            val keys = input.readPacket()
+            assertEquals("WRTE", keys.command)
+            assertEquals("exit\n", keys.payload)
+            output.sendPacket("OKAY", 1, open.arg0)
+            output.sendPacket("CLSE", 1, open.arg0)
+            assertEquals("CLSE", input.readPacket().command)
+        }) { protocol ->
+            protocol.onInteractiveChanged = { active ->
+                if (active) {
+                    protocol.resizeInteractiveShell(requireNotNull(protocol.interactiveIdentity), 24, 80, 640, 480)
+                    assertTrue(protocol.sendInteractiveShellInput("exit"))
+                }
+            }
+            assertTrue(protocol.runShellCommand(""))
+            assertFalse(protocol.hasInteractiveShell)
+        }
+    }
+
     private fun withWirelessDaemon(
         serve: (DataInputStream, OutputStream) -> Unit,
         exercise: (AdbProtocol) -> Unit
     ) {
         val hostKeys = AdbKeyStore(temporary.newFolder()) {}
+        withWirelessServer(serve) { host, port ->
+            val logs = CopyOnWriteArrayList<String>()
+            val protocol = AdbProtocol(
+                hostKeys, host, port, logs::add, rawShellLogsDir = temporary.newFolder()
+            )
+            try {
+                assertTrue(logs.joinToString("\n"), protocol.connect())
+                exercise(protocol)
+            } finally {
+                protocol.disconnect()
+            }
+        }
+    }
+}
+
+/** Loopback ADB peer shared by the wire-level tests and the Home screen lifecycle test. */
+abstract class WirelessDaemonFixture {
+    @get:Rule val temporary = TemporaryFolder()
+
+    protected fun ServerSocket.acceptWithTimeout(): Socket = accept().apply { soTimeout = 10_000 }
+
+    protected data class Packet(val command: String, val arg0: Int, val rawPayload: ByteArray) {
+        val payload: String get() = rawPayload.toString(Charsets.UTF_8)
+    }
+
+    protected fun DataInputStream.readPacket(): Packet {
+        val bytes = ByteArray(24).also(::readFully)
+        val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val arg0 = header.getInt(4)
+        val payload = ByteArray(header.getInt(12)).also(::readFully)
+        return Packet(String(bytes, 0, 4, Charsets.US_ASCII), arg0, payload)
+    }
+
+    protected fun OutputStream.sendPacket(command: String, arg0: Int, arg1: Int = 0, body: String = "") {
+        val payload = body.toByteArray()
+        val code = ByteBuffer.wrap(command.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).int
+        write(ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(code).putInt(arg0).putInt(arg1).putInt(payload.size).putInt(0).putInt(code.inv()).array())
+        write(payload)
+        flush()
+    }
+
+    protected fun withWirelessServer(
+        serve: (DataInputStream, OutputStream) -> Unit,
+        banner: String = "device::",
+        exercise: (String, Int) -> Unit
+    ) {
         val daemonKey = AdbKeyStore(temporary.newFolder()) {}.getOrCreateKeyPair()
         val certificate = X509Generator.toPem(X509Generator.generate(daemonKey))
         val privateKey = X509Generator.privateKeyToPem(daemonKey.private)
@@ -245,24 +338,15 @@ class AdbWirelessClientTest {
                         val tls = PairingTlsSocket.connectAsServer(socket, certificate, privateKey)
                         try {
                             val output = tls.outputStream()
-                            output.sendPacket("CNXN", 0x01000001, 4096, "device::\u0000")
+                            output.sendPacket("CNXN", 0x01000001, 4096, banner + "\u0000")
                             serve(DataInputStream(tls.inputStream()), output)
                         } finally {
                             tls.close()
                         }
                     }
                 }
-                val logs = CopyOnWriteArrayList<String>()
-                val protocol = AdbProtocol(
-                    hostKeys, address.hostAddress!!, server.localPort, logs::add, rawShellLogsDir = temporary.newFolder()
-                )
-                try {
-                    assertTrue(logs.joinToString("\n"), protocol.connect())
-                    exercise(protocol)
-                    device.get(10, TimeUnit.SECONDS)
-                } finally {
-                    protocol.disconnect()
-                }
+                exercise(address.hostAddress!!, server.localPort)
+                device.get(10, TimeUnit.SECONDS)
             }
         } finally {
             worker.shutdownNow()

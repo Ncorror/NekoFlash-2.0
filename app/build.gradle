@@ -24,11 +24,19 @@ if (devNumber && (!(devNumber ==~ /[1-9][0-9]*/) || !(devAttempt ==~ /[1-9][0-9]
     throw new GradleException('Invalid DEV build number or attempt')
 }
 
+// Only debug builds of the inline-terminal experiment get the isolated identity.
+def enginePreview = System.getenv('NEKOFLASH_ENGINE_PREVIEW') == 'true' ||
+        providers.gradleProperty('enginePreview').orNull == 'true'
+def terminalPreview = System.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' ||
+        providers.gradleProperty('terminalPreview').orNull == 'true'
+
 android {
     namespace = 'ru.forum.adbfastboottool'
     compileSdk = 36
     ndkVersion = '27.2.12479018'
 
+    if (enginePreview) sourceSets.debug.res.srcDir('src/enginePreview/res')
+    else if (terminalPreview) sourceSets.debug.res.srcDir('src/terminalPreview/res')
     sourceSets.main.jniLibs.srcDir(rootProject.file('build/filesystem-tools/jniLibs'))
     sourceSets.main.assets.srcDir(rootProject.file('build/filesystem-tools/assets'))
     packaging {
@@ -115,7 +123,7 @@ android {
         debug {
             // DEV builds coexist with the original signed NekoFlash package.
             // Never require uninstalling the user's proven release version for UI smoke tests.
-            applicationIdSuffix = ".dev"
+            applicationIdSuffix = ".dev" + (enginePreview ? ".engine" : terminalPreview ? ".terminal" : "")
             if (devNumber) {
                 def retry = devAttempt == '1' ? '' : "-r${devAttempt}"
                 versionNameSuffix = ".${devNumber}${retry}-dev"

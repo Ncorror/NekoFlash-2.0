@@ -29,15 +29,4 @@ object DiagnosticJson {
         out.append('"')
         return out.toString()
     }
-
-    fun bool(value: Boolean): String = if (value) "true" else "false"
-    fun number(value: Long?): String = value?.toString() ?: "null"
-    fun number(value: Int?): String = value?.toString() ?: "null"
-
-    fun stringArray(values: List<String>, indent: String = "    "): String {
-        if (values.isEmpty()) return "[]"
-        return values.joinToString(prefix = "[\n", postfix = "\n${indent.dropLast(2)}]", separator = ",\n") {
-            "$indent${quote(it)}"
-        }
-    }
 }

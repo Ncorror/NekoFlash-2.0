@@ -30,6 +30,8 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.forum.adbfastboottool.AdbWifiDiscovery.Endpoint
+import ru.forum.adbfastboottool.AdbWifiDiscovery.Kind
 
 /** Installed-app UI checks use emulator fixtures only and never execute a device operation. */
 @RunWith(AndroidJUnit4::class)
@@ -278,6 +280,92 @@ class InterfacePolishAndroidTest {
         }
     }
 
+    @Test fun wifiPairsByCodeAndReconnectsOnlyAfterAnExplicitTap() {
+        val history = context.getSharedPreferences("wireless_adb", Context.MODE_PRIVATE)
+        val old = history.getString("last_service", null)
+        val id = "adb-TEST-PHONE-Qx03aB"
+        val target = Endpoint(id, "192.0.2.7", 34210, Kind.PAIR)
+        val link = target.copy(kind = Kind.CONNECT, port = 40819)
+        val other = link.copy(name = "adb-OTHER-PHONE-Qx03aB", host = "192.0.2.8")
+        val calls = mutableListOf<Pair<String, Int>>()
+        var pairCount = 0
+        var closed = 0
+        lateinit var emit: (List<Endpoint>, Boolean) -> Unit
+        lateinit var wifi: androidx.appcompat.app.AlertDialog
+        var draft = AdbWifiDialog.Draft()
+        fun open(activity: MainActivity) = AdbWifiDialog(
+            activity, vm(), activity.lifecycleScope, AdbWifiDialog.Draft(), {}, { draft = it },
+            discover = { listener ->
+                emit = listener
+                listener(emptyList(), false)
+                java.io.Closeable { closed++ }
+            },
+            pairDevice = { host, port, pin ->
+                assertEquals(target.host, host)
+                assertEquals(target.port, port)
+                assertEquals("012345", pin)
+                pairCount++
+                id
+            },
+            connectDevice = { host, port, done ->
+                calls.add(host to port)
+                done(true)
+                null
+            }
+        ).show()
+        try {
+            history.edit().remove("last_service").commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity -> wifi = open(activity) }
+                scenario.onActivity {
+                    val code = wifi.findViewById<EditText>(R.id.wifiPairingCode)!!
+                    val submit = wifi.findViewById<View>(R.id.wifiSubmit)!!
+                    assertTrue(code.isShown)
+                    assertFalse(code.isSaveEnabled)
+                    assertFalse(submit.isEnabled)
+                    code.setText("012345")
+                    assertFalse(submit.isEnabled)
+                    emit(listOf(other, target), false)
+                    assertFalse(wifi.findViewById<View>(R.id.wifiReconnect)!!.isShown)
+                    assertTrue(submit.isEnabled)
+                    code.setText("01234")
+                    assertFalse(submit.isEnabled)
+                    code.setText("012345")
+                    submit.performClick()
+                    assertEquals("", code.text.toString())
+                }
+                waitUi(scenario) { pairCount == 1 }
+                scenario.onActivity {
+                    // A stale PAIR or a different device cannot finish this request.
+                    emit(listOf(target, other), false)
+                    assertTrue(calls.isEmpty())
+                    emit(listOf(other, link), false)
+                    assertEquals(listOf(link.host to link.port), calls)
+                    assertEquals(id, draft.serviceName)
+                    assertEquals(id, history.getString("last_service", null))
+                }
+                waitUi(scenario) { closed == 1 }
+                scenario.onActivity { activity ->
+                    val stale = emit
+                    wifi = open(activity)
+                    val moved = link.copy(host = "192.0.2.9", port = 45010)
+                    emit(listOf(other, moved), false)
+                    stale(listOf(other), false)
+                    assertEquals(1, calls.size)
+                    assertFalse(wifi.findViewById<View>(R.id.wifiPairingCode)!!.isShown)
+                    val reconnect = wifi.findViewById<TextView>(R.id.wifiReconnect)!!
+                    assertEquals(activity.getString(R.string.adb_wifi_reconnect), reconnect.text.toString())
+                    reconnect.performClick()
+                    assertEquals(listOf(link.host to link.port, moved.host to moved.port), calls)
+                    assertEquals(1, pairCount)
+                }
+                waitUi(scenario) { closed == 2 }
+            }
+        } finally {
+            history.edit().putString("last_service", old).commit()
+        }
+    }
+
     @Test fun allFiveTabsAndFastbootSectionsRenderInRussian() {
         // Cover both palettes across the emulator matrix without duplicating the captures.
         previousTheme = AppTheme.selectedMode(context)
@@ -323,7 +411,7 @@ class InterfacePolishAndroidTest {
                 assertEquals("40502", wifiDraft.pairingPort)
                 assertEquals("40401", wifiDraft.connectionPort)
                 root.descendants.filterIsInstance<android.widget.Button>()
-                    .first { it.text == activity.getString(R.string.adb_wifi_use_connection) }.performClick()
+                    .first { it.isShown && it.text == activity.getString(R.string.adb_wifi_use_connection) }.performClick()
                 assertEquals("192.0.2.1", host.text.toString())
                 root.descendants.filterIsInstance<android.widget.Button>()
                     .first { it.text == activity.getString(R.string.adb_wifi_use_pairing) }.performClick()

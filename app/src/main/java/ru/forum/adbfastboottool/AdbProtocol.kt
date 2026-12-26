@@ -99,7 +99,7 @@ class AdbProtocol private constructor(
     private val interactiveShellLock = Any()
     private var interactiveShellSession: InteractiveShellSession? = null
     var onInteractiveChanged: ((Boolean) -> Unit)? = null
-    var onPtyPreview: ((String) -> Unit)? = null
+    var onPtyPreview: ((String, Int) -> Unit)? = null
 
     val isConnected: Boolean
         get() = !dispatcherTransportFailed && (wirelessReady ||
@@ -135,6 +135,7 @@ class AdbProtocol private constructor(
     private val SHELL_ID_STDERR = 2
     private val SHELL_ID_EXIT = 3
     private val SHELL_ID_CLOSE_STDIN = 4
+    private val SHELL_ID_WINDOW_SIZE = 5
     private val SHELL_PACKET_HEADER = 5
 
     private val EMPTY_PAYLOAD = ByteArray(0)
@@ -492,7 +493,7 @@ class AdbProtocol private constructor(
 
     private fun parseRemoteFeatures(banner: String) {
         deviceFeatures.clear()
-        val featureText = banner
+        val featureText = banner.substringAfter("::")
             .split(';')
             .firstOrNull { it.startsWith("features=") }
             ?.substringAfter("features=")
@@ -761,9 +762,6 @@ class AdbProtocol private constructor(
 
     // ─── ADB SYNC / FILE TRANSFER ────────────────────────────────────────────
 
-    fun pushPath(localPath: File, remotePath: String, mode: Int = 0x1A4): Boolean =
-        pushPaths(listOf(localPath), remotePath, mode)
-
     internal fun pushPaths(
         localPaths: List<File>, remotePath: String, mode: Int = 0x1A4,
         checkCancelled: () -> Unit = {}
@@ -903,7 +901,7 @@ class AdbProtocol private constructor(
     }
 
     private fun pushDirectory(localDir: File, remotePath: String, mode: Int = 0x1A4): Boolean {
-        // pushPath already opened this operation; do not clear its Stop flag.
+        // The batch owns cancellation, including single-path transfers.
         if (cancelled || !isConnected) return false
 
         if (!localDir.exists() || !localDir.isDirectory || !localDir.canRead()) {
@@ -974,8 +972,6 @@ class AdbProtocol private constructor(
             false
         }
     }
-
-    fun pullFile(remotePath: String, localFile: File): Boolean = pullFiles(listOf(remotePath), localFile)
 
     internal fun pullFiles(remotePaths: List<String>, localFile: File, checkCancelled: () -> Unit = {}): Boolean {
         if (!isConnected || remotePaths.isEmpty()) return false
@@ -1931,6 +1927,24 @@ class AdbProtocol private constructor(
         }
     }
 
+    /** Only the stream owner writes. Intermediate IME animation sizes can be discarded. */
+    internal fun resizeInteractiveShell(owner: Any, rows: Int, columns: Int, width: Int, height: Int) {
+        if (rows !in 1..65535 || columns !in 1..65535 || width !in 1..65535 || height !in 1..65535) return
+        synchronized(interactiveShellLock) {
+            val session = interactiveShellSession ?: return
+            if (session !== owner || session.stopRequested || !session.shellV2) return
+            session.window = "${rows}x$columns,${width}x$height\u0000"
+        }
+    }
+
+    private fun currentShellWindow(): String? = synchronized(interactiveShellLock) {
+        interactiveShellSession?.window
+    }
+
+    // Only the interactive consumer polls the dispatcher more frequently.
+    // Keep direct transport timeouts and all WRTE acknowledgement budgets unchanged.
+    private fun interactiveWaitMs() = if (packetDispatcher == null) 250 else 16
+
     fun sendInteractiveShellBytes(payload: ByteArray): Boolean =
         if (payload.isEmpty()) true else queueInteractiveShellBytes(payload)
 
@@ -1984,7 +1998,7 @@ class AdbProtocol private constructor(
                 onLog("ℹ️ Interactive adb shell is already open. Enter commands without the adb shell prefix.")
                 return true
             }
-            interactiveShellSession = InteractiveShellSession()
+            interactiveShellSession = InteractiveShellSession(supportsShellV2)
         }
 
         onInteractiveChanged?.invoke(true)
@@ -2019,13 +2033,21 @@ class AdbProtocol private constructor(
         var exitCode: Int? = null
         val stdoutDisplay = ShellOutputTextRenderer(false, onLog).apply { preview = onPtyPreview }
         val stderrDisplay = ShellOutputTextRenderer(true, onLog)
+        var sentWindow: String? = null
         try {
         while (!cancelled && !stream.closed) {
+            val window = currentShellWindow()
+            if (window != null && window != sentWindow) {
+                if (!writeShellPacket(stream, SHELL_ID_WINDOW_SIZE, window.toByteArray(Charsets.US_ASCII))) return false
+                sentWindow = window
+                consumeInteractiveShellV2Packets(stream, stdoutDisplay, stderrDisplay) { code -> exitCode = code }
+                if (stream.closed || exitCode != null) break
+            }
             drainInteractiveShellInputV2(stream, stdoutDisplay, stderrDisplay) { code -> exitCode = code }
             consumeInteractiveShellV2Packets(stream, stdoutDisplay, stderrDisplay) { code -> exitCode = code }
-            if (exitCode != null) break
+            if (stream.closed || exitCode != null) break
 
-            val header = readHeader(timeoutMs = 250)
+            val header = readHeader(timeoutMs = interactiveWaitMs())
             if (header == null) {
                 if (!isConnected) return false
                 // Publish newline-free prompts without finalizing a partially
@@ -2162,7 +2184,7 @@ class AdbProtocol private constructor(
             drainInteractiveLegacyInput(stream)
             drainInteractiveLegacyOutput(stream, display)
 
-            val header = readHeader(timeoutMs = 250)
+            val header = readHeader(timeoutMs = interactiveWaitMs())
             if (header == null) {
                 if (!isConnected) return false
                 display.flushVisibleFragment()
@@ -2522,7 +2544,8 @@ class AdbProtocol private constructor(
         }
     }
 
-    private class InteractiveShellSession {
+    private class InteractiveShellSession(val shellV2: Boolean) {
+        var window: String? = null
         val stdinQueue: ArrayDeque<ByteArray> = ArrayDeque()
         var stopRequested: Boolean = false
     }

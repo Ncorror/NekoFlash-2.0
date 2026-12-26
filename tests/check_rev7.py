@@ -91,7 +91,14 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     # One-shot restart notice, shared serial selection and localized diagnostics.
     '8fbfd7a68a9a682d388d6dd30f737493d16b37d8',
     # Copy the startup journal once and deliver UI snapshots outside the writer lock.
-    '13491e14c06eb24a1c753e43b97bc904b9e78d93')
+    '13491e14c06eb24a1c753e43b97bc904b9e78d93',
+    # Track one-shot route/time and bind interrupts to the running owner.
+    '32720660c7df2395f020f456457a1d3cbee95e81',
+    # Local PTY prompt formatting and explicit missing-Bash result only.
+    'd7d61710e07fee3ce87484621d14b3eab4b6b87d',
+    # Wi-Fi reader EOF releases the current session. Preserve operation admission and USB errors.
+    'd709847e114fdd33fb94528c0c1766194b451ac2',
+    '3685511e0f0f269dedbc77b3ee9f8533967220ab')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)
@@ -128,7 +135,7 @@ terminal_shell_v2_vm_blobs = (
     *terminal_shell_local_workspace_vm_blobs,
 )
 if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_transport_vm_blob, rev55_recovery_transition_vm_blob, rev56_android_release_vm_blob, rev57_sideload_verdict_vm_blob, mi_unlock_diagnostics_vm_blob, mi_unlock_terminal_vm_blob, *shell_redirect_vm_blobs, *terminal_shell_v2_vm_blobs):
-    journal_body = vm.split('private fun logInternal(')[1].split('fun clearLog()')[0]
+    journal_body = vm.split('private fun logInternal(')[1].split('fun logFileOnly(')[0]
     assert 'appendCompactMessageLocked(message, declaredLevel)' in journal_body
     assert 'if (duplicate)' not in journal_body
     assert 'recordDuplicateSuppressed()' not in journal_body
@@ -197,7 +204,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
             assert 'private val transcript = TerminalTranscript().apply {' in vm
             assert 'initialLines = emptyList<String>()' in vm
             assert 'line = if (explicitLocal) "local $command" else command' in vm
-            assert 'onShellOutput = { line -> logLocalTerminal("[Local] $line") }' in vm
+            assert 'onShellOutput = { line ->' in vm and 'logLocalTerminal("[Local] $line")' in vm
             assert 'output.lines.forEach { logLocalTerminal("[Local] $it") }' in vm
             assert 'TerminalWelcomeMessage.build(application)' in vm
             assert 'internal fun logLocalTerminal(message: String) = log("> $message")' in vm
@@ -254,7 +261,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         assert 'private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)' in vm
         assert 'internal fun submitLocalTerminalCommand(raw: String, command: String, workspace: File?)' in vm
         assert 'line = if (explicitLocal) \"local $command\" else command' in vm
-        assert 'onShellOutput = { line -> logLocalTerminal(\"[Local] $line\") }' in vm
+        assert 'onShellOutput = { line ->' in vm and 'logLocalTerminal(\"[Local] $line\")' in vm
         assert 'output.lines.forEach { logLocalTerminal(\"[Local] $it\") }' in vm
         assert 'confirmDelete = ::requestLocalDelete' in vm
     if vm_blob in (reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, *terminal_shell_local_workspace_vm_blobs):

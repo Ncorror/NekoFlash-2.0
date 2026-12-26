@@ -10,8 +10,6 @@ package ru.forum.adbfastboottool
  * `flex_bg`, `resize_inode` и `meta_bg`: их нет ни в профиле, ни в ключах.
  */
 internal class Ext4Geometry private constructor(
-    /** Блоков, заявленных `mke2fs`: столько же в заголовке sparse. */
-    val requestedBlocks: Long,
     /** Блоков в файловой системе: `ext2fs_initialize` может срезать неполную последнюю группу. */
     val blocks: Long,
     val reservedBlocks: Long,
@@ -104,7 +102,7 @@ internal class Ext4Geometry private constructor(
                 }
                 require(3 + inodeBlocks + descBlocks <= blocksPerGroup) { "Too many inodes" }
                 val geometry = Ext4Geometry(
-                    requested, blocks, reserved, blocksPerGroup, groups.toInt(), descBlocks.toInt(),
+                    blocks, reserved, blocksPerGroup, groups.toInt(), descBlocks.toInt(),
                     inodeSize, inodesPerGroup.toInt(), inodeBlocks.toInt(),
                 )
                 val last = geometry.groups - 1

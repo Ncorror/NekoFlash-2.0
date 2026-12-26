@@ -5,9 +5,9 @@ import android.os.Build
 import android.text.format.DateFormat
 import java.util.Date
 
-/** The transcript starts with one selectable entry. The full reference is always on the toolbar. */
+/** The transcript starts with one selectable entry. The full reference is always in terminal settings. */
 internal object TerminalWelcomeMessage {
-    const val HELP_COMMAND = "local help"
+    const val HELP_COMMAND = "help"
     private fun host(context: Context) = context.getString(
         R.string.terminal_welcome_host_value, Build.VERSION.RELEASE, Build.VERSION.SDK_INT,
     )
@@ -17,7 +17,10 @@ internal object TerminalWelcomeMessage {
     fun truncated(context: Context): String = context.withAppLanguage().getString(R.string.terminal_truncated)
 
     fun build(context: Context): List<String> = with(context.withAppLanguage()) {
-        listOf(summary(host(this), abi, getString(R.string.terminal_welcome_transport),
+        if (!getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(TerminalSettings.WELCOME, true)) {
+            return@with emptyList()
+        }
+        listOf(summary("NekoFlash ${BuildConfig.VERSION_NAME} · ${host(this)}", abi, getString(R.string.terminal_welcome_transport),
             getString(R.string.terminal_welcome_help_hint)))
     }
 

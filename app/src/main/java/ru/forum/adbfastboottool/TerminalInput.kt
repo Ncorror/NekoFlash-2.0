@@ -6,12 +6,32 @@ import java.io.File
 internal object TerminalInput {
     private val whitespace = Regex("\\s+")
     private val starters = listOf(
-        "sh", "su", "local id", "local su -c id", "adb shell", "adb shell id", "adb shell su -c id",
+        "sh", "su", "id", "su -c id", "adb shell", "adb shell id", "adb shell su -c id",
         "adb devices", "adb shell getprop ro.product.model", "adb logcat", "adb push ", "adb pull ",
         "adb install ", "adb shell ls /sdcard/Download/", "fastboot devices", "fastboot getvar product",
         "fastboot getvar current-slot", "fastboot getvar all", "pwd", "ls -la", "cd ", "cat ", "grep ",
-        "find ", "sha256sum ", "clear", "local help"
+        "find ", "sha256sum ", "clear", "help"
     )
+
+    fun clock(elapsedMs: Long): String {
+        val seconds = elapsedMs.coerceAtLeast(0L) / 1000L
+        return (seconds / 60).toString().padStart(2, '0') + ":" +
+            (seconds % 60).toString().padStart(2, '0')
+    }
+
+    fun displayTarget(session: String?, active: String?, draft: String): String =
+        session ?: active ?: target(draft)
+
+    fun modifiedBytes(key: Char, original: String, ctrl: Boolean, alt: Boolean): ByteArray? {
+        val payload = when {
+            !ctrl -> original.toByteArray()
+            key in 'a'..'z' -> byteArrayOf((key - 'a' + 1).toByte())
+            key == ' ' -> byteArrayOf(0)
+            key == '-' -> byteArrayOf(31)
+            else -> return null
+        }
+        return if (alt) byteArrayOf(27) + payload else payload
+    }
 
     fun balanced(line: String): Boolean {
         var quote: Char? = null
@@ -27,7 +47,7 @@ internal object TerminalInput {
     }
 
     fun target(line: String): String {
-        val words = line.trim().split(whitespace, limit = 4)
+        val words = firstCommand(line).split(whitespace, limit = 4)
         val adb = words.first().equals("adb", true)
         val first = when {
             adb && words.getOrNull(1).equals("shell", true) -> 2
@@ -42,13 +62,58 @@ internal object TerminalInput {
         return if (words.getOrNull(first) == "su") "$destination · SU?" else destination
     }
 
-    fun lines(input: String) = input.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+    // Keep the command prefix in the editable line exactly once.
+    fun prompt(target: String, directory: String): String =
+        if (target.substringBefore(' ') == "LOCAL") "$directory $" else "~ $"
+
+    // Android mksh may prefix the path with the previous exit status and hostname.
+    // Keep the actual privilege character supplied by the shell. Preserve arbitrary
+    // output, custom prompts and any text following the prompt byte for byte.
+    private val androidPrompt = Regex("""^([0-9]+\|)?[\w.-]*:(/.*?) ([$#]) """)
+    fun shellPrompt(line: String, home: String, shell: String): String {
+        if (shell != "sh" && shell != "su") return line
+        val match = androidPrompt.find(line) ?: return line
+        val (status, path, sign) = match.destructured
+        val directory = when {
+            path == home -> "~"
+            path.startsWith("$home/") -> "~" + path.drop(home.length)
+            else -> path
+        }
+        val source = if (sign == "#") "su" else "sh"
+        return "$status$source:$directory $sign " + line.substring(match.value.length)
+    }
+
+    /** Format only the display. The on-disk diagnostic and copy buffer retain the raw line. */
+    fun displayCommand(record: String): Pair<String, String> {
+        val raw = record.removePrefix("> ")
+        if (raw.startsWith("~ ") || raw.startsWith("~/") || raw.startsWith("/")) {
+            val end = raw.indexOf(' ')
+            if (end > 0) return raw.take(end) + " $ " to raw.substring(end + 1)
+        }
+        return "~ $ " to raw
+    }
+
+    fun completion(query: String, history: List<String>): String? {
+        if (query.isBlank()) return null
+        return suggestions(query, history).filter { it.startsWith(query) }.singleOrNull()
+    }
+
+    // A clipboard terminator is text, never an editor action. Keep spaces, quotes and UTF-8.
+    fun pastedText(input: String): String =
+        input.replace("\r\n", "\n").replace('\r', '\n').trimEnd('\n')
+
+    // Each explicit Send admits at most one command. Later lines keep their own routing.
+    fun firstCommand(draft: String): String = draft.trimStart().lineSequence().first().trimEnd()
+
+    fun afterFirstCommand(draft: String): String =
+        draft.trimStart().lineSequence().drop(1).dropWhile { it.isBlank() }.joinToString("\n")
 
     fun suggestions(query: String, history: List<String>): List<String> {
         val q = query.trim()
-        val previous = history.asReversed().distinct().filter { it.contains(q, true) }
-        val choices = starters.filter { it.contains(q, true) }
-        return (previous + choices).distinct().sortedBy { !it.startsWith(q, true) }
+        // A new built-in example must never outrank the user's own commands.
+        fun matches(commands: List<String>) = commands.filter { it.contains(q, true) }
+            .sortedBy { !it.startsWith(q, true) }
+        return (matches(history.asReversed()) + matches(starters)).distinct()
     }
 
     // Only host paths. Do not mix local names with paths in a remote ADB command.
