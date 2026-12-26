@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalTranscriptTest {
+    @Test fun liveCursorIsCapturedWithTheCorrespondingSnapshot() {
+        val transcript = TerminalTranscript()
+        transcript.preview = "abc🌙"
+        transcript.cursorTail = 2
+        val frame = transcript.snapshot() as TerminalTranscript.WithPreview
+        transcript.clear()
+        assertEquals(2, frame.cursorTail)
+        assertEquals(0, transcript.cursorTail)
+        assertEquals("abc🌙", TerminalTranscript.plainText(frame))
+    }
+
     @Test fun liveTailHasOneOwnerAndTheExportRetainsItsOriginalText() {
         val history = TerminalTranscript()
         history.append("sh")

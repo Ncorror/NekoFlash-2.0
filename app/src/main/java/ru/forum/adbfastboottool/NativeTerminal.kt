@@ -18,7 +18,7 @@ internal class LocalPty(val shell: String, val bashPath: String? = null) {
 internal object NativeTerminal {
     init { System.loadLibrary("nekoflash_usbfs") }
     private external fun start(argv: ByteArray, env: ByteArray, cwd: ByteArray, interactive: Boolean): Long
-    private external fun receive(fd: Int, bytes: ByteArray): Int
+    private external fun receive(fd: Int, bytes: ByteArray, timeoutMs: Int): Int
     private external fun send(fd: Int, bytes: ByteArray, offset: Int): Int
     private external fun finish(pid: Int, fd: Int, cancel: Boolean): Int
 
@@ -94,7 +94,7 @@ internal object NativeTerminal {
                     while (head >= size) {
                         checkCancelled()
                         drainInput()
-                        size = receive(fd, buffer)
+                        size = receive(fd, buffer, if (pty == null) 45 else 16)
                         head = 0
                         if (size < 0) return -1
                         if (size == 0) onIdle() else ready = true

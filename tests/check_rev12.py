@@ -34,7 +34,7 @@ rev58_checkpointed_pull_adb_hash = 'cbca9c738c00950aeb899c3e3fd0150998e32c63'
 # stderr, packet transport, retries and reconnect behavior are not touched.
 rev59_shell_redirect_adb_hash = '8f1a6a97c3eee6d7c58839722079d0a190496fa1'
 adb_source_blob = raw_source_git_sha(data)
-interactive_window_blob = 'a62928f8c9491fc3674db98ad010dc401a0347cc'
+interactive_window_blob = 'b7524852a94f840570672a32f382a38daa2699d3'
 if adb_source_blob == interactive_window_blob:
     assert 'writeShellPacket(stream, SHELL_ID_WINDOW_SIZE,' in adb
     assert 'session !== owner' in adb and '!session.shellV2' in adb

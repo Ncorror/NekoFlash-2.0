@@ -358,14 +358,17 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         transcript.append(message)
         scheduleTerminalPublish()
     }
-    private fun updatePtyPreview(line: String) = synchronized(logLock) {
+    private fun updatePtyPreview(line: String, tail: Int = 0) = synchronized(logLock) {
+        if (transcript.preview == line && transcript.cursorTail == tail) return@synchronized
         transcript.preview = line
+        transcript.cursorTail = tail
         scheduleTerminalPublish()
     }
     private fun scheduleTerminalPublish() {
         if (!terminalPublishScheduled) {
             terminalPublishScheduled = true
-            mainHandler.postDelayed(publishTerminal, CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
+            val live = transcript.preview.isNotEmpty() || localPty != null || _terminalSession.value != null
+            mainHandler.postDelayed(publishTerminal, if (live) 16L else CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
         }
     }
     internal fun terminalSnapshot(): List<String> = synchronized(logLock) { transcript.snapshot() }
@@ -1827,7 +1830,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         // Tag only recognised prompts from this local PTY. Never infer
                         // identity from the draft, a past su command or remote output.
                         fun display(line: String) = TerminalInput.shellPrompt(line, localTerminalHome.absolutePath, command)
-                        val code = localShell.interactive(session, { updatePtyPreview(display(it)) }) {
+                        val code = localShell.interactive(session, { value, tail -> updatePtyPreview(display(value), tail) }) {
                             appendLocalTerminalOutput(display(it))
                         }
                         appendLocalTerminalOutput("exit: $code")
@@ -1848,6 +1851,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     cancellation = cancellation,
                     confirmOverwrite = ::requestLocalOverwrite,
                     confirmDelete = ::requestLocalDelete,
+                    onShellPreview = { updatePtyPreview(if (it.isEmpty()) "" else "> [Local] $it") },
                     onShellOutput = { line ->
                         hasOutput = true
                         logLocalTerminal("[Local] $line")

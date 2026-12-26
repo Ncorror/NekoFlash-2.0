@@ -11,8 +11,9 @@ internal class TerminalTranscript {
         while (lines.size > CompactLogRenderPolicy.MAX_VISIBLE_LINES) lines.removeFirst()
     }
     var preview: String = ""
+    var cursorTail: Int = 0
     /** One immutable publication. Export sees every line, the editor owns only the live tail. */
-    class WithPreview(private val rows: Array<String>) : AbstractList<String>(), RandomAccess {
+    class WithPreview(private val rows: Array<String>, val cursorTail: Int) : AbstractList<String>(), RandomAccess {
         override val size get() = rows.size
         override fun get(index: Int) = rows[index]
         val completed get() = subList(0, lastIndex)
@@ -25,12 +26,13 @@ internal class TerminalTranscript {
         // null terminator into the extra slot, which becomes the live row.
         val rows = lines.toArray(arrayOfNulls<String>(lines.size + 1))
         rows[rows.lastIndex] = preview
-        return WithPreview(rows.requireNoNulls())
+        return WithPreview(rows.requireNoNulls(), cursorTail)
     }
 
     fun clear() {
         lines.clear()
         preview = ""
+        cursorTail = 0
     }
 
     companion object {

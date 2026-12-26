@@ -142,6 +142,7 @@ internal class LocalShell(
         confirmDelete: suspend (File) -> Boolean = { false },
         fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)? = null,
         onShellOutput: (String) -> Unit = {},
+        onShellPreview: (String) -> Unit = {},
         confirmOverwrite: suspend (File) -> Boolean,
     ): Output? = lock.withLock {
         withContext(Dispatchers.IO) {
@@ -174,7 +175,7 @@ internal class LocalShell(
                     // Never route managed write/delete operations around their confirmations.
                     if (name in setOf("ls", "cat", "grep", "pwd") &&
                         tokens.getOrNull(1)?.value?.startsWith("-") == true) {
-                        return@withContext systemCommand(hostLine, activeHome, fastbootCommand, onShellOutput, checkCancelled)
+                        return@withContext systemCommand(hostLine, activeHome, fastbootCommand, onShellOutput, onShellPreview, checkCancelled)
                     }
                     val result = executeCommand(
                         name = name,
@@ -195,7 +196,7 @@ internal class LocalShell(
                 }
             }
 
-            systemCommand(hostLine, activeHome, fastbootCommand, onShellOutput, checkCancelled)
+            systemCommand(hostLine, activeHome, fastbootCommand, onShellOutput, onShellPreview, checkCancelled)
         }
     }
 
@@ -203,7 +204,7 @@ internal class LocalShell(
     internal fun systemBash(): File? = SYSTEM_PATHS.asSequence()
         .map { File(it, "bash") }.firstOrNull { it.isFile && it.canExecute() }
 
-    suspend fun interactive(pty: LocalPty, preview: ((String) -> Unit)? = null, output: (String) -> Unit): Int = lock.withLock {
+    suspend fun interactive(pty: LocalPty, preview: ((String, Int) -> Unit)? = null, output: (String) -> Unit): Int = lock.withLock {
         withContext(Dispatchers.IO) {
             val context = currentCoroutineContext()
             val root = requireNotNull(home)
@@ -354,6 +355,7 @@ internal class LocalShell(
         activeHome: File,
         fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)?,
         onShellOutput: (String) -> Unit,
+        onShellPreview: (String) -> Unit,
         checkCancelled: () -> Unit,
     ): Output = coroutineScope {
         val executable = shellExecutable
@@ -441,7 +443,7 @@ esac
             env["LANG"] = "C.UTF-8"
             val lines = mutableListOf<String>()
             val consume: (InputStream) -> Unit = { input ->
-                readPreview(input, checkCancelled) { line ->
+                readPreview(input, checkCancelled, onShellPreview) { line ->
                     lines += line
                     onShellOutput(line)
                 }
@@ -474,46 +476,56 @@ esac
     }
 
     /** Bound the decoder before a newline arrives, including for binary or runaway output. */
-    private fun readPreview(input: InputStream, checkCancelled: () -> Unit, emit: (String) -> Unit) {
-        val line = StringBuilder()
+    private fun readPreview(
+        input: InputStream, checkCancelled: () -> Unit, preview: (String) -> Unit, emit: (String) -> Unit
+    ) {
+        val row = InlineShellRow(MAX_TEXT_PREVIEW_CHARS)
         var rows = 0
         var chars = 0
         var warned = false
-        var clipped = false
-        var wasCr = false
+        var visible = false
+        fun resetPreview() {
+            if (visible) preview("")
+            visible = false
+        }
         fun publish() {
-            if (clipped && line.lastOrNull()?.isHighSurrogate() == true) line.setLength(line.length - 1)
-            val fits = rows < MAX_OUTPUT_LINES && chars + line.length <= MAX_TEXT_OUTPUT_CHARS
+            resetPreview()
+            val value = row.text(colors = true)
+            var end = minOf(value.length, MAX_TEXT_PREVIEW_CHARS)
+            if (end > 0 && value[end - 1].isHighSurrogate()) end--
+            val fits = rows < MAX_OUTPUT_LINES && chars + end <= MAX_TEXT_OUTPUT_CHARS
             if (fits) {
-                emit(line.toString())
+                emit(value.substring(0, end))
                 rows++
-                chars += line.length
+                chars += end
             }
-            if (!warned && (!fits || clipped)) {
+            if (!warned && (!fits || row.clipped || end < value.length)) {
                 warned = true
                 emit(truncationNotice())
             }
-            line.setLength(0)
-            clipped = false
+            row.clear()
         }
         val reader = input.reader(Charsets.UTF_8)
         val buffer = CharArray(4096)
-        while (true) {
-            checkCancelled()
-            val n = reader.read(buffer)
-            if (n < 0) break
-            for (i in 0 until n) {
-                val ch = buffer[i]
-                when {
-                    ch == '\n' && wasCr -> Unit
-                    ch == '\n' || ch == '\r' -> publish()
-                    line.length < MAX_TEXT_PREVIEW_CHARS -> line.append(ch)
-                    else -> clipped = true
+        try {
+            while (true) {
+                checkCancelled()
+                val n = reader.read(buffer)
+                if (n < 0) break
+                for (i in 0 until n) {
+                    if (buffer[i] == '\n') publish() else row.accept(buffer[i])
                 }
-                wasCr = ch == '\r'
+                if (row.dirty && rows < MAX_OUTPUT_LINES && chars < MAX_TEXT_OUTPUT_CHARS) {
+                    val text = row.text(colors = true)
+                    preview(text)
+                    visible = text.isNotEmpty()
+                    row.published()
+                }
             }
+            if (!row.empty) publish()
+        } finally {
+            resetPreview()
         }
-        if (line.isNotEmpty()) publish()
     }
 
     private fun listEntries(item: File, checkCancelled: () -> Unit): List<String> {

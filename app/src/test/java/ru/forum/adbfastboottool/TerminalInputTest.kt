@@ -122,7 +122,7 @@ class TerminalInputTest {
     @Test fun pendingPromptIsEditedInsteadOfLoggingOneLineForEachKey() {
         val lines = mutableListOf<String>()
         var shown = ""
-        val renderer = ShellOutputTextRenderer(false) { lines.add(it) }.apply { this.preview = { shown = it } }
+        val renderer = ShellOutputTextRenderer(false) { lines.add(it) }.apply { this.preview = { text, _ -> shown = text } }
         for (part in listOf("host$ ", "m", "🚀", "\b", "y")) {
             renderer.accept(part.toByteArray())
             renderer.flushVisibleFragment()

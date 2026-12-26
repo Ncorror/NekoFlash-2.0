@@ -28,15 +28,25 @@ internal class ShellOutputTextRenderer(
     private var pendingUtf8 = ByteArray(0)
     private var finished = false
     // A PTY prompt/echo is editable until newline. Repaint just the pending row.
-    var preview: ((String) -> Unit)? = null
+    var preview: ((String, Int) -> Unit)? = null
+    private val row by lazy { InlineShellRow(MAX_VIEW_FRAGMENT) }
     private var lastPreview = ""
-    // A CR can be the first half of CRLF across two reads, or an in-place PTY redraw.
-    private var awaitingLineFeed = false
-    private fun updatePreview(value: String) {
-        if (value != lastPreview) {
+    private var lastTail = 0
+    private var lastPaint = 0L
+
+    private fun updatePreview(value: String, tail: Int) {
+        if (value != lastPreview || tail != lastTail) {
             lastPreview = value
-            preview?.invoke(value)
+            lastTail = tail
+            preview?.invoke(value, tail)
         }
+    }
+
+    private fun publishRow() {
+        if (!row.dirty) return
+        updatePreview(row.text(colors = false), row.tail())
+        row.published()
+        lastPaint = System.nanoTime()
     }
 
     fun accept(bytes: ByteArray) {
@@ -47,6 +57,8 @@ internal class ShellOutputTextRenderer(
         buffer.put(bytes)
         buffer.flip()
         decode(buffer, endOfInput = false)
+        // Continuous progress may never give the transport an idle tick.
+        if (preview != null && System.nanoTime() - lastPaint >= 16_000_000L) publishRow()
         pendingUtf8 = ByteArray(buffer.remaining()).also { buffer.get(it) }
     }
 
@@ -58,7 +70,7 @@ internal class ShellOutputTextRenderer(
     fun flushVisibleFragment() {
         check(!finished) { "Shell output renderer is already finished" }
         if (preview == null) emitLine(trimCr = false)
-        else updatePreview(currentLine.toString())
+        else publishRow()
     }
 
     fun finish() {
@@ -89,16 +101,16 @@ internal class ShellOutputTextRenderer(
         characters.flip()
         while (characters.hasRemaining()) {
             val char = characters.get()
-            if (awaitingLineFeed) {
-                if (char != '\n' && char != '\r') currentLine.setLength(0)
-                awaitingLineFeed = false
+            if (preview != null) {
+                if (char == '\n') emitLine(trimCr = true) else {
+                    row.accept(char)
+                    if (row.full) emitLine(trimCr = false)
+                }
+                continue
             }
             when (char) {
-                '\u0000' -> Unit // Keep exact NUL in the raw record, not in terminal text.
-                '\b' -> if (preview != null && currentLine.isNotEmpty()) {
-                    currentLine.setLength(Character.offsetByCodePoints(currentLine, currentLine.length, -1))
-                } else if (preview == null) currentLine.append(char)
-                '\r' -> if (preview == null) emitLine(trimCr = false) else awaitingLineFeed = true
+                '\u0000' -> Unit
+                '\r' -> emitLine(trimCr = false)
                 '\n' -> emitLine(trimCr = true)
                 else -> {
                     currentLine.append(char)
@@ -115,7 +127,12 @@ internal class ShellOutputTextRenderer(
     }
 
     private fun emitLine(trimCr: Boolean) {
-        updatePreview("")
+        if (preview != null) {
+            updatePreview("", 0)
+            if (!row.empty) emit(prefix + row.text(colors = true))
+            row.clear()
+            return
+        }
         if (currentLine.isEmpty()) return
         val rendered = if (trimCr) currentLine.toString().trimEnd('\r') else currentLine.toString()
         if (rendered.isNotEmpty()) emit(prefix + rendered)

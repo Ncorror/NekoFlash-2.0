@@ -99,7 +99,7 @@ class AdbProtocol private constructor(
     private val interactiveShellLock = Any()
     private var interactiveShellSession: InteractiveShellSession? = null
     var onInteractiveChanged: ((Boolean) -> Unit)? = null
-    var onPtyPreview: ((String) -> Unit)? = null
+    var onPtyPreview: ((String, Int) -> Unit)? = null
 
     val isConnected: Boolean
         get() = !dispatcherTransportFailed && (wirelessReady ||
@@ -1943,7 +1943,7 @@ class AdbProtocol private constructor(
 
     // Only the interactive consumer polls the dispatcher more frequently.
     // Keep direct transport timeouts and all WRTE acknowledgement budgets unchanged.
-    private fun interactiveWaitMs() = if (packetDispatcher == null) 250 else 32
+    private fun interactiveWaitMs() = if (packetDispatcher == null) 250 else 16
 
     fun sendInteractiveShellBytes(payload: ByteArray): Boolean =
         if (payload.isEmpty()) true else queueInteractiveShellBytes(payload)

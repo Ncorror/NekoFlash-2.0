@@ -5546,6 +5546,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        // The ViewModel already coalesces live rows. Avoid another 75 ms delay for echo.
+        if (lines is TerminalTranscript.WithPreview || etCommand.displayedSession != null) {
+            flushConsoleRender()
+            return
+        }
         if (!consoleRenderScheduled) {
             consoleRenderScheduled = true
             consoleRenderHandler.postDelayed(
@@ -5572,7 +5577,7 @@ class MainActivity : AppCompatActivity() {
         } else pendingConsoleSnapshot ?: return
         val live = (frame as? TerminalTranscript.WithPreview)?.takeIf { session != null }
         val echo = live?.let { TerminalTranscript.plainText(listOf(it.echo)) }.orEmpty()
-        etCommand.display(session, echo)
+        etCommand.display(session, echo, live?.cursorTail ?: 0)
         val snapshot = live?.completed ?: frame
         renderTerminalInput()
         // The adapter stays stable while the user moves a handle. Keep receiving live

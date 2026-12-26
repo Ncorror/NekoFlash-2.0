@@ -466,6 +466,27 @@ class TerminalAndImportAndroidTest {
                 } finally {
                     AndroidUiCapture.save(scenario, "terminal-live.png")
                 }
+                val owner = requireNotNull(vm().interactiveIdentity())
+                val progress = "printf 'stage-1\\r'; sleep 2; printf '\\033[2Kstage-2\\n'\n"
+                assertTrue(vm().sendTerminalKeys(progress.toByteArray()))
+                waitUntil("live progress before newline") {
+                    (vm().terminalSnapshot() as? TerminalTranscript.WithPreview)?.echo == "stage-1"
+                }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                waitUntil("shell finishes work while activity is stopped") {
+                    vm().terminalSnapshot().contains("stage-2")
+                }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                assertTrue(vm().interactiveIdentity() === owner)
+                assertFalse(vm().terminalSnapshot().contains("stage-1"))
+                assertTrue(vm().sendTerminalKeys("echo interrupt-ready; sleep 20\n".toByteArray()))
+                waitUntil("foreground job running") { vm().terminalSnapshot().contains("interrupt-ready") }
+                assertTrue(vm().sendTerminalKeys(byteArrayOf(3)))
+                waitUntil("shell prompt after interrupt") {
+                    (vm().terminalSnapshot() as? TerminalTranscript.WithPreview)?.echo?.contains("$ ") == true
+                }
+                assertTrue(vm().sendTerminalKeys("echo resumed-\$NF_TEST\n".toByteArray()))
+                waitUntil("same shell after Ctrl+C") { vm().terminalSnapshot().contains("resumed-retained") }
                 assertTrue(vm().sendTerminalKeys("exit 7\n".toByteArray()))
                 waitUntil("interactive exit status") {
                     vm().interactiveTarget() == null && vm().terminalSnapshot().contains("exit: 7") &&

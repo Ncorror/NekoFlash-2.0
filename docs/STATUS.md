@@ -108,11 +108,17 @@ Build 988 (`2face92`) is the historical VT experiment. The branch now uses the i
 
 ### Interactive ADB on the inline screen
 
-Shell v2 receives the current window size in a separate packet (ID 5). Only the owning session can change it. Legacy shell retains unframed input. The dispatcher wait for interactive input is 32 ms, with original transport and acknowledgement timeouts. TLS loopback tests cover the two protocol modes, UTF-8 input, Ctrl+C, Ctrl+D and teardown. On hardware, run `adb shell`, then `stty size` before and after rotation, interrupt `sleep 10`, and exit. Check both USB and wireless connections.
+Shell v2 receives the current window size in a separate packet (ID 5). Only the owning session can change it. Legacy shell retains unframed input. The dispatcher wait for interactive input is 16 ms, with original transport and acknowledgement timeouts. TLS loopback tests cover the two protocol modes, UTF-8 input, Ctrl+C, Ctrl+D and teardown. On hardware, run `adb shell`, then `stty size` before and after rotation, interrupt `sleep 10`, and exit. Check both USB and wireless connections.
 
 ### Cleanup after [build 990](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51869119787)
 
 Commit `cf4c66e` passed 591 JVM tests, lint and 38 installed tests on each of API 26 and 34. Cleanup keeps the header search as the single entry to commands and history, removes unused transport wrappers, and keeps the diagnostic JSON schema. The one-shot shell now always tracks its working directory. Terminal checks still pending on phones include Gboard paste, rotation, local su/exit, and real USB and Wi-Fi ADB resize, interrupt and disconnect. Further work includes session switching with independent drafts and history, and a stable signing identity for preview updates.
+
+### Interactive shell editing and progress
+
+Starting from Engine 992 (034dfcdd), live output tracks the cursor within the current line. Split ANSI controls, foreground colors, carriage returns and erase operations update a single preview. Completed lines enter the transcript. No separate VT screen.
+
+Device check — in sh, bash or su, edit a command with Left and Backspace, interrupt sleep with Ctrl+C, and check that shell variables survive a trip to the home screen and back. Repeat in adb shell over USB and Wi-Fi.
 
 ### After the terminal · community request for simg2img
 

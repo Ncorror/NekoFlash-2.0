@@ -91,12 +91,13 @@ internal class PtyInputEditText @JvmOverloads constructor(
     private var live: Any? = null
     val displayedSession: Any? get() = live
     private var echo = ""
+    private var echoCaret = 0
     private var echoLayout: StaticLayout? = null
     private val cursorPaint = Paint().apply { color = context.getColor(R.color.accent) }
 
     /** Only the shell's returned preview is painted. It never becomes an Editable,
      * a saved draft, an accessibility edit event, or input for the next command. */
-    fun display(session: Any?, preview: String) {
+    fun display(session: Any?, preview: String, tail: Int = 0) {
         if (live !== session) {
             live = session
             composing = ""
@@ -104,6 +105,11 @@ internal class PtyInputEditText @JvmOverloads constructor(
             if (isFocused) context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
         }
         val value = if (session == null) "" else preview
+        val position = (value.length - tail).coerceIn(0, value.length)
+        if (position != echoCaret) {
+            echoCaret = position
+            invalidate()
+        }
         if (value != echo || (session != null) != (echoLayout != null)) {
             echo = value
             echoLayout = null
@@ -127,7 +133,10 @@ internal class PtyInputEditText @JvmOverloads constructor(
         val raw = live != null
         if (!raw) super.onDraw(canvas)
         val rows = (if (raw) echoLayout else layout) ?: return
-        val y = if (raw) minOf(0, height - rows.height) else extendedPaddingTop
+        val y = if (raw) {
+            val cursorLine = rows.getLineForOffset(echoCaret.coerceAtMost(rows.text.length))
+            minOf(0, maxOf(height - rows.height, -rows.getLineTop(cursorLine)))
+        } else extendedPaddingTop
         if (raw) {
             canvas.withTranslation(y = y.toFloat()) {
                 paint.color = currentTextColor
@@ -135,7 +144,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             }
         }
         if (!isFocused || !isEnabled || (!raw && (hasSelection() || (waiting && text.isNullOrEmpty())))) return
-        val caret = (if (raw) echo.length else selectionStart).coerceIn(0, rows.text.length)
+        val caret = (if (raw) echoCaret else selectionStart).coerceIn(0, rows.text.length)
         val line = rows.getLineForOffset(caret)
         val widthPx = paint.measureText("0")
         val x = rows.getPrimaryHorizontal(caret).coerceIn(0f, (width - widthPx).coerceAtLeast(0f))

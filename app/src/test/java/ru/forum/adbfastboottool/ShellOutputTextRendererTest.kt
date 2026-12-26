@@ -8,7 +8,7 @@ class ShellOutputTextRendererTest {
     @Test fun redrawReplacesOnlyThePendingPtyLineAndSplitCrLfCommitsOnce() {
         val lines = mutableListOf<String>()
         var live = ""
-        val renderer = ShellOutputTextRenderer(false, lines::add).apply { preview = { live = it } }
+        val renderer = ShellOutputTextRenderer(false, lines::add).apply { preview = { text, _ -> live = text } }
         for (chunk in listOf("10%\r", "20%", "\r", "100%\r")) {
             renderer.accept(chunk.toByteArray())
             renderer.flushVisibleFragment()
@@ -19,6 +19,41 @@ class ShellOutputTextRendererTest {
         renderer.finish()
         assertEquals(listOf("│ 100%", "│ next"), lines)
         assertEquals("", live)
+    }
+
+    @Test fun fragmentedControlsEditTheLiveLineWithoutLeakingTitleOrDuplicatingEcho() {
+        val lines = mutableListOf<String>()
+        val display = ShellOutputTextRenderer(false, lines::add)
+        var live = "" to 0
+        display.preview = { value, tail -> live = value to tail }
+        fun write(text: String) {
+            for (byte in text.toByteArray()) {
+                display.accept(byteArrayOf(byte))
+                display.flushVisibleFragment()
+            }
+        }
+        write("\u001b]0;title\u001b\\\u001b[?25lЯ🌙b\u001b[2D")
+        assertEquals("Я🌙b" to 3, live)
+        write("\u001b[@а\u001b[P")
+        assertEquals("Яаb" to 1, live)
+        write("\u001b[1D\u001b[K!\r\n")
+        write("progress 99%\r\u001b[2KOK\u001b[?25h")
+        display.finish()
+        assertEquals(listOf("│ Я!", "│ OK"), lines)
+        assertEquals("" to 0, live)
+    }
+
+    @Test fun progressIsVisibleWithoutIdleTicksAndCommittedOnlyOnce() {
+        val events = mutableListOf<String>()
+        var live = ""
+        val renderer = ShellOutputTextRenderer(false, events::add)
+        renderer.preview = { value, _ -> live = value }
+        renderer.accept("10%".toByteArray())
+        assertEquals("10%", live)
+        repeat(400) { renderer.accept("\rframe $it".toByteArray()) }
+        renderer.accept("\r\u001b[32m100%\u001b[0m\r\n".toByteArray())
+        renderer.finish()
+        assertEquals(listOf("│ \u001b[32m100%"), events)
     }
 
     @Test fun splitUtf8CodePointsAreReassembledBeforeRendering() {

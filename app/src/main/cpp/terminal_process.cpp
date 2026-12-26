@@ -93,9 +93,9 @@ extern "C" JNIEXPORT jlong JNICALL NF_FN(start)(
     return (static_cast<jlong>(child)<<32) | static_cast<unsigned>(fd);
 }
 
-extern "C" JNIEXPORT jint JNICALL NF_FN(receive)(JNIEnv* env,jobject,jint fd,jbyteArray buffer) {
+extern "C" JNIEXPORT jint JNICALL NF_FN(receive)(JNIEnv* env,jobject,jint fd,jbyteArray buffer,jint timeoutMs) {
     pollfd p{fd,POLLIN,0};
-    int ready=poll(&p,1,45);
+    int ready=poll(&p,1,timeoutMs);
     if (!ready || (ready<0 && errno==EINTR)) return 0;
     if (ready<0) return error(env,"Terminal poll failed");
     jbyte bytes[8192];

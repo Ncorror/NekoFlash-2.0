@@ -89,6 +89,14 @@ class LocalShellTest {
         run("$block; echo extra; echo another", 8, 1)
     }
 
+    @Test fun hostProgressUpdatesOneLineWithoutLosingBlankLinesOrStatus() = withWorkspace { home ->
+        val output = mutableListOf<String>()
+        val status = home.runCommand(newShell(home),
+            "printf 'ready\\n\\nloading 1%%\\rloading 50%%\\r\\033[2KOK\\r\\n'; false", output)
+        assertEquals(listOf("ready", "", "OK"), output)
+        assertEquals(1, status.exitCode)
+    }
+
     @Test fun workingDirectoryPersistsBetweenCommands() = withWorkspace { home ->
         val child = File(home, "ROM files").apply { mkdir() }
         val shell = newShell(home)

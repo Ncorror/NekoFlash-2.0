@@ -163,15 +163,41 @@ internal class ConsoleLogAdapter(
             else -> null
         }
 
+        fun indexed(index: Int): Int? = when (index) {
+            in 0..7 -> base[index]
+            in 8..15 -> bright[index - 8]
+            in 16..231 -> {
+                val n = index - 16
+                fun level(i: Int) = if (i == 0) 0 else 55 + i * 40
+                Color.rgb(level(n / 36), level(n / 6 % 6), level(n % 6))
+            }
+            in 232..255 -> (8 + 10 * (index - 232)).let { Color.rgb(it, it, it) }
+            else -> null
+        }
         matches.forEach { match ->
             appendSegment(match.range.first)
-            val codes = match.groupValues[1].ifEmpty { "0" }.split(';').mapNotNull { it.toIntOrNull() }
-            codes.forEach { code ->
-                when (code) {
+            val codes = match.groupValues[1].split(';').map { it.ifEmpty { "0" }.toIntOrNull() ?: -1 }
+            var i = 0
+            while (i < codes.size) {
+                when (val code = codes[i++]) {
                     0 -> { activeColor = defaultColor; bold = false }
                     1 -> bold = true
                     22 -> bold = false
                     39 -> activeColor = defaultColor
+                    38, 48, 58 -> {
+                        // Consume background/underline operands too, so RGB zeros cannot reset foreground.
+                        val color = when (codes.getOrNull(i++)) {
+                            5 -> codes.getOrNull(i++)?.let { indexed(it) }
+                            2 -> {
+                                val r = codes.getOrNull(i++) ?: -1
+                                val g = codes.getOrNull(i++) ?: -1
+                                val b = codes.getOrNull(i++) ?: -1
+                                if (r in 0..255 && g in 0..255 && b in 0..255) Color.rgb(r, g, b) else null
+                            }
+                            else -> null
+                        }
+                        if (code == 38 && color != null) activeColor = color
+                    }
                     else -> ansiColor(code)?.let { activeColor = it }
                 }
             }
