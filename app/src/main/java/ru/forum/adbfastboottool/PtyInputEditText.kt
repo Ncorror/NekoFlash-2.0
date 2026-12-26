@@ -90,14 +90,14 @@ internal class PtyInputEditText @JvmOverloads constructor(
         }
     private var live: Any? = null
     val displayedSession: Any? get() = live
-    private var echo = ""
+    private var echo: CharSequence = ""
     private var echoCaret = 0
     private var echoLayout: StaticLayout? = null
     private val cursorPaint = Paint().apply { color = context.getColor(R.color.accent) }
 
     /** Only the shell's returned preview is painted. It never becomes an Editable,
      * a saved draft, an accessibility edit event, or input for the next command. */
-    fun display(session: Any?, preview: String, tail: Int = 0) {
+    fun display(session: Any?, preview: CharSequence, tail: Int = 0) {
         if (live !== session) {
             live = session
             composing = ""

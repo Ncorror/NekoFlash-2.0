@@ -5576,7 +5576,7 @@ class MainActivity : AppCompatActivity() {
             viewModel.terminalSnapshot()
         } else pendingConsoleSnapshot ?: return
         val live = (frame as? TerminalTranscript.WithPreview)?.takeIf { session != null }
-        val echo = live?.let { TerminalTranscript.plainText(listOf(it.echo)) }.orEmpty()
+        val echo = live?.let { consoleLogAdapter.shellLine(this, it.echo) } ?: ""
         etCommand.display(session, echo, live?.cursorTail ?: 0)
         val snapshot = live?.completed ?: frame
         renderTerminalInput()

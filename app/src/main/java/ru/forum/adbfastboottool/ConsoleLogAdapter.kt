@@ -1,5 +1,6 @@
 package ru.forum.adbfastboottool
 
+import android.content.Context
 import android.graphics.Color
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
@@ -133,12 +134,25 @@ internal class ConsoleLogAdapter(
 
     private val ansiPattern = Regex("\\u001B\\[([0-9;]*)m")
 
-    private fun renderAnsi(value: String, defaultColor: Int, lightMode: Boolean): CharSequence {
-        if ('\u001B' !in value) return value
-        val matches = ansiPattern.findAll(value)
+    // Recognise the visible shell prefix only. Never infer privileges or change the payload.
+    private val prompt = Regex("""^(?:[0-9]+\|)?(?:(?:[\w.-]*:|[\w.-]+@[\w.-]+[ :])[~/].*? )?[$#] """)
+
+    internal fun shellLine(context: Context, value: String, fallback: Int = R.color.log_local_output): CharSequence {
+        val lightMode = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_NO
+        val plain = if ('\u001B' in value) ansiPattern.replace(value, "") else value
+        val boundary = prompt.find(plain)?.value?.length ?: 0
         val result = SpannableStringBuilder()
+        val output = context.getColor(fallback)
+        val accent = context.getColor(R.color.accent)
+        val command = context.getColor(R.color.text_primary)
+        fun color(start: Int, end: Int, ink: Int) {
+            if (start < end) result.setSpan(ForegroundColorSpan(ink), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val matches = ansiPattern.findAll(value)
         var cursor = 0
-        var activeColor = defaultColor
+        var activeColor: Int? = null
         var bold = false
 
         fun appendSegment(end: Int) {
@@ -146,9 +160,15 @@ internal class ConsoleLogAdapter(
             val start = result.length
             result.append(value, cursor, end)
             val finish = result.length
-            if (activeColor != defaultColor) result.setSpan(
-                ForegroundColorSpan(activeColor), start, finish, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
+            val explicit = activeColor
+            when {
+                explicit != null -> color(start, finish, explicit)
+                boundary == 0 -> color(start, finish, output)
+                else -> {
+                    color(start, minOf(finish, boundary), accent)
+                    color(maxOf(start, boundary), finish, command)
+                }
+            }
             if (bold) result.setSpan(
                 StyleSpan(Typeface.BOLD), start, finish, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
@@ -180,10 +200,10 @@ internal class ConsoleLogAdapter(
             var i = 0
             while (i < codes.size) {
                 when (val code = codes[i++]) {
-                    0 -> { activeColor = defaultColor; bold = false }
+                    0 -> { activeColor = null; bold = false }
                     1 -> bold = true
                     22 -> bold = false
-                    39 -> activeColor = defaultColor
+                    39 -> activeColor = null
                     38, 48, 58 -> {
                         // Consume background/underline operands too, so RGB zeros cannot reset foreground.
                         val color = when (codes.getOrNull(i++)) {
@@ -212,10 +232,6 @@ internal class ConsoleLogAdapter(
     ) : RecyclerView.ViewHolder(textView) {
         private val density = textView.resources.displayMetrics.density
         private fun dp(value: Int) = (value * density + 0.5f).toInt()
-        private val lightMode = (textView.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_NO
-
         fun bind(item: Item, textSizeSp: Float) = with(textView) {
             val intro = item.text == welcomeText
             val command = item.tone == CompactLogRenderPolicy.Tone.COMMAND
@@ -243,7 +259,16 @@ internal class ConsoleLogAdapter(
                     setSpan(ForegroundColorSpan(context.getColor(R.color.text_primary)), prefix.length, length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-            } else renderAnsi(item.text.removePrefix("> [Local] "), ink, lightMode)
+            } else {
+                val value = item.text.removePrefix("> [Local] ")
+                val fallback = when {
+                    item.tone == CompactLogRenderPolicy.Tone.INFO || value.startsWith("/") &&
+                        item.tone in setOf(CompactLogRenderPolicy.Tone.OPERATION, CompactLogRenderPolicy.Tone.TRANSPORT,
+                            CompactLogRenderPolicy.Tone.FILE) -> R.color.log_local_output
+                    else -> item.tone.colorResource()
+                }
+                shellLine(context, value, fallback)
+            }
         }
     }
 }

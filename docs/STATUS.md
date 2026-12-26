@@ -120,6 +120,10 @@ Starting from Engine 992 (034dfcdd), live output tracks the cursor within the cu
 
 Device check — in sh, bash or su, edit a command with Left and Backspace, interrupt sleep with Ctrl+C, and check that shell variables survive a trip to the home screen and back. Repeat in adb shell over USB and Wi-Fi.
 
+Engine 993 (ec64b66) on Android 14 arm64 — device checks passed for sh, Ctrl+C, progress, RGB and indexed colors, direct and nested KernelSU with retained parent state, and Bash 5.1.0 (TERM=xterm). Physical ADB and extended background checks remain open.
+
+Live and completed shell rows share prompt and command colors. Explicit ANSI foreground colors override the theme until reset.
+
 ### After the terminal · community request for simg2img
 
 **Planned, outside PR #124 implementation.** Convert Android sparse images to raw images locally without root or a PC. Use one streaming converter for the terminal (`simg2img input.img output.img`) and file picker. Support images over 4 GiB, validate chunk sizes and expanded length, check free space, show progress and allow cancellation. Preserve the source and any existing destination on failure. Verify RAW, FILL, DONT_CARE and CRC32 chunks, malformed/truncated input, insufficient space, cancellation and output parity against reference fixtures. Document both workflows in Russian and English. Start after terminal validation.

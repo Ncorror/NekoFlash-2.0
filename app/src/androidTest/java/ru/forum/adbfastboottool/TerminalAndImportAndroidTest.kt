@@ -466,6 +466,35 @@ class TerminalAndImportAndroidTest {
                 } finally {
                     AndroidUiCapture.save(scenario, "terminal-live.png")
                 }
+                scenario.onActivity { activity ->
+                    val parent = activity.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+                    val adapter = ConsoleLogAdapter(10f, null)
+                    val bash = "\u001b[38;2;12;34;56mu0_a562@vayu\u001b[0m /files/HOME $ pwd"
+                    val samples = listOf("sh:~ $ id", "su:~ # id", "130|sh:~ $ ls", bash, "uid=10562(u0_a562)")
+                    adapter.replaceAll(samples)
+                    val holder = adapter.onCreateViewHolder(parent, 0)
+                    fun ink(line: CharSequence, at: Int): Int {
+                        val span = android.text.style.ForegroundColorSpan::class.java
+                        return (line as android.text.Spanned).getSpans(at, at + 1, span).single().foregroundColor
+                    }
+                    samples.forEachIndexed { index, raw ->
+                        adapter.onBindViewHolder(holder, index)
+                        val saved = (holder.itemView as TextView).text
+                        val live = adapter.shellLine(activity, raw)
+                        assertEquals(adapter.displayedLine(index), saved.toString())
+                        assertEquals(saved.toString(), live.toString())
+                        for (row in listOf(saved, live)) {
+                            if (raw.startsWith("uid=")) {
+                                assertEquals(activity.getColor(R.color.log_local_output), ink(row, 0))
+                            } else {
+                                val first = if (raw == bash) android.graphics.Color.rgb(12, 34, 56)
+                                    else activity.getColor(R.color.accent)
+                                assertEquals(first, ink(row, 0))
+                                assertEquals(activity.getColor(R.color.text_primary), ink(row, row.lastIndex))
+                            }
+                        }
+                    }
+                }
                 val owner = requireNotNull(vm().interactiveIdentity())
                 val progress = "printf 'stage-1\\r'; sleep 2; printf '\\033[2Kstage-2\\n'\n"
                 assertTrue(vm().sendTerminalKeys(progress.toByteArray()))
