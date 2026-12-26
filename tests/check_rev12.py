@@ -34,20 +34,25 @@ rev58_checkpointed_pull_adb_hash = 'cbca9c738c00950aeb899c3e3fd0150998e32c63'
 # stderr, packet transport, retries and reconnect behavior are not touched.
 rev59_shell_redirect_adb_hash = '8f1a6a97c3eee6d7c58839722079d0a190496fa1'
 adb_source_blob = raw_source_git_sha(data)
+interactive_window_blob = 'da1a01151fda165b0ced28d5a17a02bd8f2fa9b0'
+if adb_source_blob == interactive_window_blob:
+    assert 'writeShellPacket(stream, SHELL_ID_WINDOW_SIZE,' in adb
+    assert 'session !== owner' in adb and '!session.shellV2' in adb
 adb_workflows_source = adb_source_blob in {
+    interactive_window_blob,
     'c1627733b4006670b72a00f6ce723fd1bf9c886d',  # Batch transfers, directory listing, and wireless transport.
     'bda5e1a9dfa5df9c1d76514e66c0a02211a8a847',  # Shared SEND source, bounded metadata read, and reboot disconnect.
     '056643c5be8c8db94cfaa8ac723111e6631397a5',  # Fail closed on ambiguous OPEN, preserve interrupted redirects, check PTY and root replies.
     'a7ae097beca22487adbc3efca4ab4f89003ba954',  # Remove unused legacy shell output formatter; shell-v2 renderer remains active.
 }
-if adb_source_blob == '056643c5be8c8db94cfaa8ac723111e6631397a5':
+if adb_source_blob in (interactive_window_blob, '056643c5be8c8db94cfaa8ac723111e6631397a5'):
     v2 = adb.split('private fun runShellV2ForResult(')[1].split('private fun runLegacyShellForResult(')[0]
     assert 'runShellCommandForResult(' not in v2
     assert 'AdbShellRedirectPublisher.destination(redirect.target, end)' in adb
     assert 'return result(!cancelled)' not in adb
     assert adb.count('if (skipOtherShellStream(header, stream)) continue') == 3
     assert 'AdbServiceCompletionPolicy.rootAccepted(' in adb
-if adb_source_blob in ('a7ae097beca22487adbc3efca4ab4f89003ba954', '056643c5be8c8db94cfaa8ac723111e6631397a5'):
+if adb_source_blob in (interactive_window_blob, 'a7ae097beca22487adbc3efca4ab4f89003ba954', '056643c5be8c8db94cfaa8ac723111e6631397a5'):
     assert 'logShellOutput(' not in adb and 'toShellText' not in adb, 'Obsolete legacy shell formatter returned'
 if raw_source_git_sha(data) == rev59_shell_redirect_adb_hash:
     rev59_reviewed_hunks = [

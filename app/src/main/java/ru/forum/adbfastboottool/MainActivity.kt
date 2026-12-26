@@ -340,6 +340,7 @@ class MainActivity : AppCompatActivity() {
             resume = { flushConsoleRender() },
         )
         findViewById<InlineConsoleLayout>(R.id.inlineConsole).apply {
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> reportAdbShellWindow() }
             selection = consoleSelection
             hasSelection = { hasSelectedConsoleText() || etCommand.hasSelection() }
             setOnClickListener {
@@ -393,6 +394,7 @@ class MainActivity : AppCompatActivity() {
         consoleDockController.showExtraKeys(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(TerminalSettings.KEYS, false))
         viewModel.terminalSession.observe(this) {
+            reportAdbShellWindow()
             renderTerminalOperationStatus()
             if (consoleDockController.isExpanded) flushConsoleRender(pinToBottom = consoleFollowTail)
         }
@@ -2990,9 +2992,23 @@ class MainActivity : AppCompatActivity() {
         updateTerminalTextSize()
     }
 
+    private fun reportAdbShellWindow() {
+        if (!viewModelReady || !consoleDockController.isExpanded) return
+        val protocol = viewModel.adbProtocol ?: return
+        val owner = protocol.interactiveIdentity ?: return
+        val frame = findViewById<View>(R.id.inlineConsole)
+        val width = frame.width - rvConsoleOutput.paddingLeft - rvConsoleOutput.paddingRight
+        val height = frame.height - rvConsoleOutput.paddingTop - rvConsoleOutput.paddingBottom
+        val cell = etCommand.paint.measureText("M")
+        val line = etCommand.lineHeight
+        if (cell <= 0f || line <= 0 || width < cell || height < line) return
+        protocol.resizeInteractiveShell(owner, height / line, (width / cell).toInt(), width, height)
+    }
+
     private fun updateTerminalTextSize() {
         val size = consoleLogAdapter.textSizeSp
         etCommand.textSize = size
+        reportAdbShellWindow()
         findViewById<TextView>(R.id.terminalPrompt).textSize = size
     }
 

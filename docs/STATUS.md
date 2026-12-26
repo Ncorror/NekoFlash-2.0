@@ -104,6 +104,12 @@ On two phones, turn off wireless debugging on the second phone, check that the i
 
 Build 988 (`2face92`) is the historical VT experiment. The branch now uses the inline screen from #124 (build 985) for every session. The separate Engine debug package stays for side-by-side testing. Removed the VT renderer, native resize hooks, switch, bundled Termux sources and VT-only tests. Removed unused private parsers and unreachable duplicate handlers from LocalShell. Shell expressions including pipelines still use Android sh. No changes to ADB or Fastboot routing.
 
+[Build 989](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51867606809) at `4cc1490` passed 589 JVM tests, clean lint and both installed suites. The packaged APK no longer contains Termux classes or assets.
+
+### Interactive ADB on the inline screen
+
+Shell v2 receives the current window size in a separate packet (ID 5). Only the owning session can change it. Legacy shell retains unframed input. The dispatcher wait for interactive input is 32 ms, with original transport and acknowledgement timeouts. TLS loopback tests cover the two protocol modes, UTF-8 input, Ctrl+C, Ctrl+D and teardown. On hardware, run `adb shell`, then `stty size` before and after rotation, interrupt `sleep 10`, and exit. Check both USB and wireless connections.
+
 ### After the terminal · community request for simg2img
 
 **Planned, outside PR #124 implementation.** Convert Android sparse images to raw images locally without root or a PC. Use one streaming converter for the terminal (`simg2img input.img output.img`) and file picker. Support images over 4 GiB, validate chunk sizes and expanded length, check free space, show progress and allow cancellation. Preserve the source and any existing destination on failure. Verify RAW, FILL, DONT_CARE and CRC32 chunks, malformed/truncated input, insufficient space, cancellation and output parity against reference fixtures. Document both workflows in Russian and English. Start after terminal validation.

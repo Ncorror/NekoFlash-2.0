@@ -199,6 +199,77 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
         )
     }
 
+    @Test fun interactiveWindowUsesItsOwnFrameBeforeRawInputAndExit() {
+        val keys = AdbKeyStore(temporary.newFolder()) {}
+        val events = mutableListOf<Boolean>()
+        withWirelessServer(banner = "device::features=shell_v2,cmd", serve = { input, output ->
+            val open = input.readPacket()
+            assertEquals("shell,v2,pty:\u0000", open.payload)
+            output.sendPacket("OKAY", 1, open.arg0)
+            fun expectFrame(id: Int, body: String) {
+                val packet = input.readPacket()
+                assertEquals("WRTE", packet.command)
+                val bytes = body.toByteArray()
+                val expected = ByteBuffer.allocate(5 + bytes.size).order(ByteOrder.LITTLE_ENDIAN)
+                    .put(id.toByte()).putInt(bytes.size).put(bytes).array()
+                assertArrayEquals(expected, packet.rawPayload)
+                output.sendPacket("OKAY", 1, open.arg0)
+            }
+            expectFrame(5, "24x80,640x480\u0000")
+            expectFrame(0, "echo Привет\n")
+            expectFrame(0, "\u0003")
+            expectFrame(0, "\u0004")
+            output.sendPacket("WRTE", 1, open.arg0, "\u0003\u0001\u0000\u0000\u0000\u0000")
+            assertEquals("OKAY", input.readPacket().command)
+            assertEquals("CLSE", input.readPacket().command)
+        }) { host, port ->
+            val protocol = AdbProtocol(keys, host, port, {}, rawShellLogsDir = temporary.newFolder())
+            try {
+                assertTrue(protocol.connect())
+                protocol.onInteractiveChanged = { active ->
+                    events.add(active)
+                    if (active) {
+                        val owner = requireNotNull(protocol.interactiveIdentity)
+                        protocol.resizeInteractiveShell(owner, 12, 40, 320, 240)
+                        protocol.resizeInteractiveShell(owner, 24, 80, 640, 480)
+                        protocol.resizeInteractiveShell(Any(), 40, 90, 720, 800)
+                        assertTrue(protocol.sendInteractiveShellInput("echo Привет"))
+                        assertTrue(protocol.sendInteractiveShellInterrupt())
+                        assertTrue(protocol.sendInteractiveShellEof())
+                    }
+                }
+                assertTrue(protocol.runShellCommand(""))
+                assertEquals(listOf(true, false), events)
+                assertFalse(protocol.hasInteractiveShell)
+            } finally {
+                protocol.disconnect()
+            }
+        }
+    }
+
+    @Test fun legacyInteractiveShellReceivesOnlyUnframedKeys() {
+        withWirelessDaemon(serve = { input, output ->
+            val open = input.readPacket()
+            assertEquals("shell:\u0000", open.payload)
+            output.sendPacket("OKAY", 1, open.arg0)
+            val keys = input.readPacket()
+            assertEquals("WRTE", keys.command)
+            assertEquals("exit\n", keys.payload)
+            output.sendPacket("OKAY", 1, open.arg0)
+            output.sendPacket("CLSE", 1, open.arg0)
+            assertEquals("CLSE", input.readPacket().command)
+        }) { protocol ->
+            protocol.onInteractiveChanged = { active ->
+                if (active) {
+                    protocol.resizeInteractiveShell(requireNotNull(protocol.interactiveIdentity), 24, 80, 640, 480)
+                    assertTrue(protocol.sendInteractiveShellInput("exit"))
+                }
+            }
+            assertTrue(protocol.runShellCommand(""))
+            assertFalse(protocol.hasInteractiveShell)
+        }
+    }
+
     private fun withWirelessDaemon(
         serve: (DataInputStream, OutputStream) -> Unit,
         exercise: (AdbProtocol) -> Unit
@@ -248,6 +319,7 @@ abstract class WirelessDaemonFixture {
 
     protected fun withWirelessServer(
         serve: (DataInputStream, OutputStream) -> Unit,
+        banner: String = "device::",
         exercise: (String, Int) -> Unit
     ) {
         val daemonKey = AdbKeyStore(temporary.newFolder()) {}.getOrCreateKeyPair()
@@ -266,7 +338,7 @@ abstract class WirelessDaemonFixture {
                         val tls = PairingTlsSocket.connectAsServer(socket, certificate, privateKey)
                         try {
                             val output = tls.outputStream()
-                            output.sendPacket("CNXN", 0x01000001, 4096, "device::\u0000")
+                            output.sendPacket("CNXN", 0x01000001, 4096, banner + "\u0000")
                             serve(DataInputStream(tls.inputStream()), output)
                         } finally {
                             tls.close()
