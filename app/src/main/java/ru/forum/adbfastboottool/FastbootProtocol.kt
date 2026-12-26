@@ -109,7 +109,6 @@ class FastbootProtocol(
 
     private val transactionLock = ReentrantLock(true)
     private var cachedDiagnostics: DeviceDiagnostics? = null
-    @Volatile private var lastKnownProduct: String? = null
 
     // Monotonic wire timing. Kept separate from wall-clock logging so clock changes cannot
     // corrupt command-to-command turnaround measurements.
@@ -117,9 +116,6 @@ class FastbootProtocol(
     private var lastCommandSentNs: Long? = null
     private var lastCommandName: String? = null
     private var lastCommandSequence: Long = 0L
-
-    val compatibilityProduct: String?
-        get() = cachedDiagnostics?.product?.trim()?.takeIf { it.isNotBlank() } ?: lastKnownProduct
 
     val isConnected: Boolean
         get() = connection != null && endpointIn != null && endpointOut != null && fastbootInterface != null
@@ -258,7 +254,6 @@ class FastbootProtocol(
         onLog("=== FASTBOOT HANDSHAKE ===")
         val product = getVar("product", timeoutMs)?.trim()?.takeIf { it.isNotBlank() }
         if (product != null) {
-            lastKnownProduct = product
             onLog("✅ Fastboot handshake confirmed: product=$product")
             return@withLock product
         }
@@ -783,7 +778,6 @@ class FastbootProtocol(
             brokenReason = lastBrokenReason
         )
         cachedDiagnostics = diagnostics
-        diagnostics.product?.trim()?.takeIf { it.isNotBlank() }?.let { lastKnownProduct = it }
         logDiagnostics(diagnostics)
         return diagnostics
     }
