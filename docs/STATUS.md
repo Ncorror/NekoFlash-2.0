@@ -86,7 +86,7 @@ The follow-up removes the forced exit from interactive sessions, hangs up the PT
 
 On Android 14, preview 980 handled UTF-8, ANSI output, directory changes, local file operations and timed commands. The recording showed a keyboard clipboard suggestion executing immediately and the long-press menu opening a chooser for the same command. Input commits previously treated a separate CR or LF as Enter.
 
-Keyboard and menu paste now keep the draft editable without a chooser. Each explicit Send admits the first command and leaves later lines in the editor. Interactive shells accept a single line without trailing line breaks and reject embedded control characters. The installed tests cover IME edits, selection replacement, shell bytes and explicit Send. Recheck both paths with Gboard on a physical phone.
+Keyboard and menu paste now keep the draft editable without a chooser. Each explicit Send admits the first command and leaves later lines in the editor. Interactive shells insert single lines without trailing line breaks. Multiline clips stay in the current editor until tapped one line at a time. Hold the status line to discard the remainder. No clipboard Enter is sent. The installed tests cover IME edits, selection replacement, shell bytes and explicit Send. Recheck both paths with Gboard on a physical phone.
 
 ### Wireless debugging on a second phone · 22 December 2026
 
@@ -123,6 +123,10 @@ Device check — in sh, bash or su, edit a command with Left and Backspace, inte
 Engine 993 (ec64b66) on Android 14 arm64 — device checks passed for sh, Ctrl+C, progress, RGB and indexed colors, direct and nested KernelSU with retained parent state, and Bash 5.1.0 (TERM=xterm). Physical ADB and extended background checks remain open.
 
 Live and completed shell rows share prompt and command colors. Explicit ANSI foreground colors override the theme until reset.
+
+### Terminal editing after Engine 994 (9042b5e)
+
+Tab completes a shared prefix or a local path at the caret. Search replaces the current line. History restores the original selection. Pinch to change the saved text size. Verify pinch and Gboard on hardware alongside the deferred background and ADB checks.
 
 ### After the terminal · community request for simg2img
 

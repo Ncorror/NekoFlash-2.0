@@ -50,6 +50,22 @@ internal class TerminalControls(
     private var busyNotice: Toast? = null
 
     init {
+        editor.pasteCountChanged = { count ->
+            if (count > 0) {
+                activityLine.text = screen.getString(R.string.terminal_paste_next, count)
+                activityLine.minimumHeight = ui.dp(40)
+                activityLine.setOnClickListener { editor.pasteNext() }
+                activityLine.setOnLongClickListener { editor.discardPaste(); true }
+                activityLine.isVisible = true
+            } else {
+                activityLine.setOnClickListener(null)
+                activityLine.setOnLongClickListener(null)
+                activityLine.isClickable = false
+                activityLine.isLongClickable = false
+                activityLine.minimumHeight = 0
+                activityLine.isVisible = false
+            }
+        }
         target.setOnClickListener {
             val session = vm.interactiveIdentity()
             if (session == null && vm.terminalRun == null) {
@@ -109,13 +125,16 @@ internal class TerminalControls(
         when (code) {
             KeyEvent.KEYCODE_ESCAPE -> screen.getSystemService(InputMethodManager::class.java)
                 ?.hideSoftInputFromWindow(editor.windowToken, 0)
-            KeyEvent.KEYCODE_MOVE_HOME -> editor.setSelection(0)
-            KeyEvent.KEYCODE_MOVE_END -> editor.setSelection(text.length)
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) {
-                editor.setSelection(Character.offsetByCodePoints(text, cursor, -1))
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < text.length) {
-                editor.setSelection(Character.offsetByCodePoints(text, cursor, 1))
+            KeyEvent.KEYCODE_MOVE_HOME -> editor.setSelection(text.lastIndexOf('\n', cursor - 1) + 1)
+            KeyEvent.KEYCODE_MOVE_END -> editor.setSelection(text.indexOf('\n', cursor).let { if (it < 0) text.length else it })
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val left = code == KeyEvent.KEYCODE_DPAD_LEFT
+                val other = editor.selectionStart.coerceIn(0, text.length)
+                when {
+                    other != cursor -> editor.setSelection(if (left) minOf(cursor, other) else maxOf(cursor, other))
+                    left && cursor > 0 -> editor.setSelection(Character.offsetByCodePoints(text, cursor, -1))
+                    !left && cursor < text.length -> editor.setSelection(Character.offsetByCodePoints(text, cursor, 1))
+                }
             }
             KeyEvent.KEYCODE_PAGE_UP -> output.scrollBy(0, -output.height)
             KeyEvent.KEYCODE_PAGE_DOWN -> output.scrollBy(0, output.height)
@@ -123,9 +142,31 @@ internal class TerminalControls(
         }
     }
 
+    private var completionJob: Job? = null
+    private fun draft() = TerminalInput.Edit(editor.text.toString(), editor.selectionStart, editor.selectionEnd)
+
     private fun complete() {
-        val value = TerminalInput.completion(editor.text.toString(), history)
-        if (value == null) search() else insert(value)
+        completionJob?.cancel()
+        val edit = draft()
+        val prefix = edit.prefix
+        val cwd = vm.localShell.workingDirectory
+        val candidate = TerminalInput.completion(prefix, history)
+        if (cwd == null || ' ' !in prefix || prefix.startsWith("adb ") && !prefix.startsWith("adb push ") ||
+            prefix.startsWith("fastboot ") && !prefix.startsWith("fastboot flash ")) {
+            if (candidate == null) search(edit, true) else insert(edit, candidate, true)
+            return
+        }
+        completionJob = screen.lifecycleScope.launch {
+            val paths = withContext(Dispatchers.IO) {
+                runCatching { TerminalInput.paths(prefix, cwd, vm.localTerminalHome) }.getOrDefault(emptyList())
+            }
+            if (draft() != edit || vm.interactiveIdentity() != null || !editor.isShown ||
+                vm.localShell.workingDirectory != cwd || !screen.hasWindowFocus()) return@launch
+            val value = if (paths.isEmpty()) candidate else if (paths.size == 1) paths.single()
+                else if (paths.size >= 20) null
+                else TerminalInput.expand(prefix, paths)
+            if (value == null || value == prefix) search(edit, true) else insert(edit, value, true)
+        }
     }
 
     fun busy() {
@@ -183,10 +224,13 @@ internal class TerminalControls(
         }
     }
 
-    private fun insert(line: String) {
-        if (vm.interactiveTarget() != null) return
-        editor.setText(line)
-        editor.setSelection(line.length)
+    private fun insert(edit: TerminalInput.Edit, line: String, completing: Boolean) {
+        if (vm.interactiveIdentity() != null || editor.text.toString() != edit.draft) return
+        val end = if (completing) edit.endFor(line) else edit.lineEnd
+        val buffer = editor.text ?: return
+        android.view.inputmethod.BaseInputConnection.removeComposingSpans(buffer)
+        buffer.replace(edit.start, end, line)
+        editor.setSelection((edit.start + line.length).coerceAtMost(buffer.length))
         editor.requestFocus()
     }
 
@@ -196,13 +240,18 @@ internal class TerminalControls(
     }
 
     internal fun search(): AlertDialog {
+        completionJob?.cancel()
+        return search(draft(), false)
+    }
+
+    private fun search(edit: TerminalInput.Edit, completing: Boolean): AlertDialog {
         val field = EditText(screen).apply {
             hint = screen.getText(R.string.terminal_search_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_DONE
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             setSingleLine()
-            setText(editor.text?.toString())
+            setText(if (completing) edit.prefix else edit.line)
             setSelection(length())
             setTextColor(screen.getColor(R.color.text_primary))
             setHintTextColor(screen.getColor(R.color.text_muted))
@@ -239,7 +288,7 @@ internal class TerminalControls(
         list.setOnItemClickListener { _, _, index, _ ->
             val selected = results.getItem(index)
             dialog.dismiss()
-            insert(selected)
+            insert(edit, selected, completing)
         }
         field.doAfterTextChanged { update() }
         dialog.setOnDismissListener { lookup?.cancel() }

@@ -18,6 +18,13 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
     var selection: ConsoleSelection? = null
     var hasSelection: () -> Boolean = { false }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    var zoom: ((Float) -> Unit)? = null
+    private var pinching = false
+    private var span = 0f
+    private fun distance(event: MotionEvent) = kotlin.math.hypot(
+        event.getX(1) - event.getX(0), event.getY(1) - event.getY(0)
+    )
+
     private var candidate = false
     private var startX = 0f
     private var startY = 0f
@@ -25,6 +32,31 @@ internal class InlineConsoleLayout(context: Context, attrs: AttributeSet) : View
     // Selectable output rows own their touch streams. Observe a tap without
     // intercepting drags, long presses, selection handles or editor gestures.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) pinching = false
+        if (!pinching && event.actionMasked == MotionEvent.ACTION_POINTER_DOWN &&
+            event.pointerCount == 2 && selection?.active != true && zoom != null) {
+            candidate = false
+            pinching = true
+            span = distance(event)
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+        }
+        if (pinching) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> if (event.pointerCount == 2) {
+                    val current = distance(event)
+                    val step = maxOf(slop * 2f, span * 0.09f)
+                    if (kotlin.math.abs(current - span) >= step) {
+                        zoom?.invoke(if (current > span) 1f else -1f)
+                        span = current
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pinching = false
+            }
+            return true
+        }
         if (selection?.touch(event) == true) {
             candidate = false
             return true

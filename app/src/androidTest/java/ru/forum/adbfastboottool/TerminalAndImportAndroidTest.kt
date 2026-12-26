@@ -17,6 +17,7 @@ import android.os.Environment
 import android.os.LocaleList
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.inputmethod.EditorInfo
 import android.view.View
 import android.widget.EditText
@@ -197,10 +198,45 @@ class TerminalAndImportAndroidTest {
                 val editor = it.findViewById<EditText>(R.id.etCommand)
                 assertEquals(draft, editor.text.toString())
                 val row = keys(it, R.id.terminalKeys)
+                editor.setSelection(2, 6)
                 row[4].performClick()
                 assertEquals("local sleep 20", editor.text.toString())
                 row[5].performClick()
                 assertEquals(draft, editor.text.toString())
+                assertEquals(2, editor.selectionStart)
+                assertEquals(6, editor.selectionEnd)
+                row[3].performClick()
+                assertEquals(2, editor.selectionEnd)
+                editor.setText("pwd\nfastboot dev\necho last")
+                editor.setSelection("pwd\nfastboot dev".length)
+                row[0].performClick()
+                assertEquals("pwd\nfastboot devices\necho last", editor.text.toString())
+                assertEquals("pwd\nfastboot devices".length, editor.selectionEnd)
+                val surface = it.findViewById<View>(R.id.inlineConsole)
+                val before = editor.textSize
+                val time = android.os.SystemClock.uptimeMillis()
+                fun touch(action: Int, vararg xs: Float) {
+                    val props = Array(xs.size) { i -> MotionEvent.PointerProperties().apply {
+                        id = i
+                        toolType = MotionEvent.TOOL_TYPE_FINGER
+                    } }
+                    val coords = Array(xs.size) { i -> MotionEvent.PointerCoords().apply {
+                        x = xs[i]
+                        y = 50f
+                        pressure = 1f
+                    } }
+                    val event = MotionEvent.obtain(time, android.os.SystemClock.uptimeMillis(), action,
+                        xs.size, props, coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                    try { surface.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                touch(MotionEvent.ACTION_DOWN, 20f)
+                touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 20f, 120f)
+                touch(MotionEvent.ACTION_MOVE, 20f, 260f)
+                assertTrue(editor.textSize > before)
+                touch(MotionEvent.ACTION_MOVE, 20f, 120f)
+                touch(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 20f, 120f)
+                touch(MotionEvent.ACTION_UP, 20f)
+                assertEquals(before, editor.textSize, 0.01f)
                 assertFalse(vm().terminalSnapshot().any { line -> "still-a-draft" in line })
             }
         }
@@ -1322,6 +1358,18 @@ class TerminalAndImportAndroidTest {
                     assertTrue(input.commitText("id\r\npwd", 1))
                     assertTrue(input.setComposingText("echo\u0003", 1))
                     assertEquals("No clipboard Enter or control bytes", count, sent.size)
+                    val pending = activity.findViewById<TextView>(R.id.terminalActivityLine)
+                    assertTrue(pending.performClick())
+                    assertArrayEquals("id".toByteArray(), sent.last())
+                    assertTrue(pending.performClick())
+                    assertArrayEquals("pwd".toByteArray(), sent.last())
+                    assertEquals(count + 2, sent.size)
+                    assertEquals(View.GONE, pending.visibility)
+                    clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "echo one\necho two\n"))
+                    assertTrue(editor.onTextContextMenuItem(android.R.id.paste))
+                    assertTrue(pending.performLongClick())
+                    assertEquals(View.GONE, pending.visibility)
+                    assertEquals(count + 2, sent.size)
                     if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
                     else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
 

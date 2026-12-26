@@ -6,6 +6,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalInputTest {
+    @Test fun tabExpandsSharedPrefixWithoutPickingAnArbitraryCommand() {
+        assertEquals("fastboot getvar ", TerminalInput.completion("fastboot g", emptyList()))
+        assertNull(TerminalInput.completion("fastboot getvar ", emptyList()))
+        assertEquals("echo 🌙", TerminalInput.expand("echo ", listOf("echo 🌙a", "echo 🌙b")))
+    }
+
+    @Test fun caretEditsKeepSurroundingCommandsAndArguments() {
+        val raw = "pwd\nadb sh id\nls"
+        val edit = TerminalInput.Edit(raw, 10, 10)
+        assertEquals("adb sh", edit.prefix)
+        assertEquals("adb sh id", edit.line)
+        assertEquals("pwd\nadb shell id\nls", raw.replaceRange(edit.start, edit.endFor("adb shell"), "adb shell"))
+        val selected = TerminalInput.Edit(raw, 10, 8)
+        assertEquals("adb ", selected.prefix)
+        assertEquals(10, selected.endFor("adb shell"))
+        assertEquals("", TerminalInput.Edit("\nls", 0, 0).prefix)
+    }
+
     @Test fun activeRouteWinsWhileTheNextLineIsBeingEdited() {
         assertEquals("FASTBOOT", TerminalInput.displayTarget(null, "FASTBOOT", ""))
         assertEquals("ADB", TerminalInput.displayTarget(null, "ADB", "local id"))

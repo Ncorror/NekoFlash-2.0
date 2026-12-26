@@ -341,6 +341,7 @@ class MainActivity : AppCompatActivity() {
         )
         findViewById<InlineConsoleLayout>(R.id.inlineConsole).apply {
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> reportAdbShellWindow() }
+            zoom = ::changeTerminalTextSize
             selection = consoleSelection
             hasSelection = { hasSelectedConsoleText() || etCommand.hasSelection() }
             setOnClickListener {
@@ -365,6 +366,8 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.getStringArrayList("rev26.terminal.history")?.let { commandHistory.addAll(it) }
         historyIndex = savedInstanceState?.getInt("rev26.terminal.historyIndex", commandHistory.size) ?: commandHistory.size
         historyDraft = savedInstanceState?.getString("terminal.historyDraft").orEmpty()
+        draftAnchor = savedInstanceState?.getInt("terminal.anchor", historyDraft.length) ?: 0
+        draftFocus = savedInstanceState?.getInt("terminal.focus", historyDraft.length) ?: 0
         tvStatus = findViewById(R.id.tvStatus)
         tvOtgStatus = findViewById(R.id.tvOtgStatus)
         cardOperationCenter = findViewById(R.id.cardOperationCenter)
@@ -673,7 +676,11 @@ class MainActivity : AppCompatActivity() {
         if (::consoleDockController.isInitialized) consoleDockController.saveState(outState)
         outState.putStringArrayList("rev26.terminal.history", ArrayList(commandHistory))
         outState.putInt("rev26.terminal.historyIndex", historyIndex)
-        if (historyIndex < commandHistory.size) outState.putString("terminal.historyDraft", historyDraft)
+        if (historyIndex < commandHistory.size) {
+            outState.putString("terminal.historyDraft", historyDraft)
+            outState.putInt("terminal.anchor", draftAnchor)
+            outState.putInt("terminal.focus", draftFocus)
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -2115,16 +2122,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var historyDraft = ""
+    private var draftAnchor = 0
+    private var draftFocus = 0
 
     private fun navigateHistory(direction: Int) {
         if (commandHistory.isEmpty()) return
         if (historyIndex == commandHistory.size) {
             if (direction > 0) return
             historyDraft = etCommand.text.toString()
+            draftAnchor = etCommand.selectionStart
+            draftFocus = etCommand.selectionEnd
         }
         historyIndex = (historyIndex + direction).coerceIn(0, commandHistory.size)
         etCommand.setText(if (historyIndex == commandHistory.size) historyDraft else commandHistory[historyIndex])
-        etCommand.setSelection(etCommand.text?.length ?: 0)
+        val length = etCommand.text?.length ?: 0
+        if (historyIndex == commandHistory.size) {
+            etCommand.setSelection(draftAnchor.coerceIn(0, length), draftFocus.coerceIn(0, length))
+        } else etCommand.setSelection(length)
     }
 
     // ─── РАЗРЕШЕНИЯ И ФАЙЛЫ ──────────────────────────────────────────────────
@@ -2985,6 +2999,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun changeTerminalTextSize(delta: Float) {
         val size = (consoleLogAdapter.textSizeSp + delta).coerceIn(TERMINAL_TEXT_SIZE_MIN, TERMINAL_TEXT_SIZE_MAX)
+        if (size == consoleLogAdapter.textSizeSp) return
         consoleLogAdapter.textSizeSp = size
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
             putFloat(PREF_TERMINAL_TEXT_SIZE_SP, size)

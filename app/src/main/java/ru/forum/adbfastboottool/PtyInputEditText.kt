@@ -99,6 +99,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
      * a saved draft, an accessibility edit event, or input for the next command. */
     fun display(session: Any?, preview: CharSequence, tail: Int = 0) {
         if (live !== session) {
+            discardPaste()
             live = session
             composing = ""
             previousRawMode = null
@@ -226,12 +227,37 @@ internal class PtyInputEditText @JvmOverloads constructor(
     private var sink: (ByteArray) -> Boolean = { false }
     // A PTY accepts bytes immediately. Never send line separators or terminal controls
     // from a paste, or silently join two unrelated shell commands with a space.
+    // Keep multiline clipboard text out of the host draft, logs and Android saved state.
+    private val pending = java.util.ArrayDeque<String>()
+    var pasteCountChanged: ((Int) -> Unit)? = null
+
+    fun discardPaste() {
+        if (pending.isEmpty()) return
+        pending.clear()
+        pasteCountChanged?.invoke(0)
+    }
+
+    fun pasteNext() {
+        if (!current() || !raw()) return
+        val line = pending.peekFirst() ?: return
+        if (!emitText(line)) return
+        composing = ""
+        pending.removeFirst()
+        pasteCountChanged?.invoke(pending.size)
+    }
+
     private fun inputText(value: CharSequence?): String? {
         val original = value?.toString().orEmpty()
         val clean = TerminalInput.pastedText(original)
         if (original.isNotEmpty() && clean.isEmpty()) return null
-        if (raw() && clean.any { it.isISOControl() }) {
+        if (raw() && clean.any { it != '\n' && it.isISOControl() }) {
             Toast.makeText(context, R.string.terminal_paste_single, Toast.LENGTH_SHORT).show()
+            return null
+        }
+        if (raw() && '\n' in clean) {
+            pending.clear()
+            clean.lineSequence().filterNot { it.isBlank() }.forEach { pending.addLast(it) }
+            pasteCountChanged?.invoke(pending.size)
             return null
         }
         return clean
@@ -241,6 +267,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
     private var previousRawMode: Boolean? = null
 
     fun configurePty(rawMode: () -> Boolean, sink: (ByteArray) -> Boolean) {
+        discardPaste()
         this.rawMode = rawMode
         this.sink = sink
         composing = ""

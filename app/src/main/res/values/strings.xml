@@ -218,7 +218,8 @@
     <string name="local_terminal_copy_progress">Copying %1$s of %2$s</string>
     <string name="terminal_palette">Commands and history</string>
     <string name="terminal_search_hint">Command or local path</string>
-    <string name="terminal_paste_single">Paste one line at a time in an interactive shell. Control characters cannot be pasted.</string>
+    <string name="terminal_paste_single">Control characters cannot be pasted into a shell.</string>
+    <string name="terminal_paste_next">Paste line · %1$d left · hold to clear</string>
     <string name="terminal_input_rejected">Input not sent. Check the session and input length.</string>
     <string name="terminal_no_command">No matches</string>
     <string name="terminal_pty_guide">sh opens a local shell. bash requires a system Bash. adb shell opens the other phone. Use exit or Ctrl+D on an empty line to leave a shell. Ctrl+C interrupts a command.</string>

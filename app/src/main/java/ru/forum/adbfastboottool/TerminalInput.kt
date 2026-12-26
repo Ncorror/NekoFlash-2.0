@@ -93,9 +93,31 @@ internal object TerminalInput {
         return "~ $ " to raw
     }
 
+    /** A completion owns only the prefix on the caret line and any selected text. */
+    data class Edit(val draft: String, val anchor: Int, val focus: Int) {
+        private val left = minOf(anchor, focus).coerceIn(0, draft.length)
+        private val right = maxOf(anchor, focus).coerceIn(left, draft.length)
+        val start = draft.lastIndexOf('\n', left - 1) + 1
+        val prefix = draft.substring(start, left)
+        val lineEnd = draft.indexOf('\n', right).let { if (it < 0) draft.length else it }
+        val line = draft.substring(start, lineEnd)
+        fun endFor(value: String): Int {
+            if (left != right || right == lineEnd) return right
+            val rest = draft.substring(right, lineEnd).takeWhile { !it.isWhitespace() }
+            return if (rest.isNotEmpty() && value.endsWith(rest)) right + rest.length else right
+        }
+    }
+
+    fun expand(prefix: String, choices: List<String>): String? {
+        if (prefix.isBlank()) return null
+        val matching = choices.filter { it.startsWith(prefix) }
+        val common = matching.reduceOrNull { a, b -> a.commonPrefixWith(b) } ?: return null
+        return common.takeIf { it.length > prefix.length }
+    }
+
     fun completion(query: String, history: List<String>): String? {
         if (query.isBlank()) return null
-        return suggestions(query, history).filter { it.startsWith(query) }.singleOrNull()
+        return expand(query, suggestions(query, history))
     }
 
     // A clipboard terminator is text, never an editor action. Keep spaces, quotes and UTF-8.
