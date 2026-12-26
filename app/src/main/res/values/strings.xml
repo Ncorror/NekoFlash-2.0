@@ -121,8 +121,6 @@
     <string name="device_not_connected">Device: not connected</string>
     <string name="log_auto_saved">Log is saved automatically: %1$s</string>
     <string name="log_folder_not_ready">log folder is not created yet</string>
-    <string name="debug_enabled">Detailed log enabled</string>
-    <string name="debug_disabled">Detailed log disabled</string>
     <string name="notif_fastboot_diagnostics">Fastboot diagnostics</string>
     <string name="notif_updating_device">Updating device data</string>
     <string name="error_no_fastboot">ERROR: No Fastboot connection</string>
@@ -606,7 +604,6 @@ This cannot be undone.</string>
     <string name="rev11_log_trace_location_info">Detailed USB/Fastboot traces are stored separately in retained log segments.</string>
     <string name="rev11_fastboot_command_failed">Fastboot command failed: %1$s.</string>
     <string name="rev11_fastboot_download_failed">Fastboot download and execution failed: %1$s.</string>
-    <string name="rev11_fastboot_logical_failed">Fastboot logical partition command failed: %1$s.</string>
     <string name="rev11_fastboot_logical_info_failed">Could not read logical partition information: %1$s.</string>
     <string name="rev12_sideload_no_uri">The Android file picker did not provide a ZIP document.</string>
     <string name="rev12_sideload_unnamed">selected-package.zip</string>
@@ -832,8 +829,6 @@ This cannot be undone.</string>
     <string name="notice_mi_detail">💡 See the exact reason above. Check the official Mi Unlock device status.</string>
     <string name="notice_mi_unspecified">💡 Server did not provide a specific reason. Check the network, disable VPN/Private DNS, and repeat the safe step.</string>
     <string name="notice_apply_slot">Could not apply Fastboot slot for %1$s</string>
-    <string name="notice_fetch_separate">Fastboot fetch for multiple slots requires separate output files</string>
-    <string name="notice_fetch_partition">Fastboot fetch: no suitable partition for %1$s</string>
     <string name="notice_fetch_failed">Fastboot fetch failed: %1$s</string>
     <string name="notice_fastboot_command">Fastboot %1$s failed: %2$s</string>
     <string name="notice_adb_service">ADB service failed: %1$s</string>

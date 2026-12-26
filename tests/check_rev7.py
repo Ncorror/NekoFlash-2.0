@@ -97,7 +97,8 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     # Local PTY prompt formatting and explicit missing-Bash result only.
     'd7d61710e07fee3ce87484621d14b3eab4b6b87d',
     # Wi-Fi reader EOF releases the current session. Preserve operation admission and USB errors.
-    'd709847e114fdd33fb94528c0c1766194b451ac2')
+    'd709847e114fdd33fb94528c0c1766194b451ac2',
+    'a1d2576b249d551e8037316126c6acef6d773233')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)
@@ -134,7 +135,7 @@ terminal_shell_v2_vm_blobs = (
     *terminal_shell_local_workspace_vm_blobs,
 )
 if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_transport_vm_blob, rev55_recovery_transition_vm_blob, rev56_android_release_vm_blob, rev57_sideload_verdict_vm_blob, mi_unlock_diagnostics_vm_blob, mi_unlock_terminal_vm_blob, *shell_redirect_vm_blobs, *terminal_shell_v2_vm_blobs):
-    journal_body = vm.split('private fun logInternal(')[1].split('fun clearLog()')[0]
+    journal_body = vm.split('private fun logInternal(')[1].split('fun logFileOnly(')[0]
     assert 'appendCompactMessageLocked(message, declaredLevel)' in journal_body
     assert 'if (duplicate)' not in journal_body
     assert 'recordDuplicateSuppressed()' not in journal_body

@@ -27,7 +27,6 @@ internal class TerminalSettings(
     private val copy: () -> Unit,
     private val select: () -> Unit,
     private val clear: () -> Unit,
-    private val history: (() -> Unit)?,
     private val logs: () -> Unit,
 ) {
     companion object {
@@ -115,7 +114,6 @@ internal class TerminalSettings(
             setOnLongClickListener { dialog.dismiss(); select(); true }
         }
         action(R.string.terminal_select, R.drawable.ic_panel_list, select)
-        history?.let { action(R.string.terminal_palette, R.drawable.ic_terminal_search, it) }
         action(R.string.terminal_logs, R.drawable.ic_nf_reports, logs)
         action(R.string.terminal_welcome_title, R.drawable.ic_panel_info) { TerminalWelcomeMessage.showReference(screen) }
         action(R.string.terminal_clear, R.drawable.ic_panel_trash, clear).setTextColor(screen.getColor(R.color.log_error))

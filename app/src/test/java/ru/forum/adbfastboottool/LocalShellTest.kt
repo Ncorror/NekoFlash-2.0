@@ -166,6 +166,19 @@ class LocalShellTest {
         assertFalse(shell.requiresWorkspace("clear"))
     }
 
+    @Test fun failedCommandKeepsChangedDirectoryAndRemovesItsStateFile() = withWorkspace { home ->
+        val shell = newShell(home)
+        val child = File(home, "path with spaces")
+        assertTrue(child.mkdir())
+        val result = home.runCommand(shell, "cd 'path with spaces' && false", mutableListOf())
+        assertEquals(1, result.exitCode)
+        assertEquals(child.canonicalFile, result.directory?.canonicalFile)
+        val output = mutableListOf<String>()
+        home.runCommand(shell, "pwd", output)
+        assertEquals(child.canonicalFile, File(output.single()).canonicalFile)
+        assertTrue(requireNotNull(File(home, "tmp").list()).none { it.startsWith("cwd-") })
+    }
+
     @Test fun processExitCodesAndCancellationArePreserved() = withWorkspace { home ->
         val shell = newShell(home)
         assertEquals(1, home.runCommand(shell, "/bin/false").exitCode)

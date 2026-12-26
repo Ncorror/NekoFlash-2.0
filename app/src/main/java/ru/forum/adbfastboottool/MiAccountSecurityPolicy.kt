@@ -104,19 +104,6 @@ object MiAccountSecurityPolicy {
         return url
     }
 
-    /** Account-only redirect resolver used by interactive/login-only checks. */
-    @Throws(IOException::class)
-    fun resolveAllowedRedirect(current: URL, location: String): URL {
-        if (!isAllowedAccountUrl(current)) {
-            throw IOException("Redirect source is outside Xiaomi account allowlist")
-        }
-        val resolved = resolve(current, location)
-        if (!isAllowedAccountUrl(resolved)) {
-            throw IOException("Blocked Xiaomi redirect: ${safeDescription(resolved)}")
-        }
-        return resolved
-    }
-
     /** Redirect resolver for the bounded account -> official `/sts` exchange. */
     @Throws(IOException::class)
     fun resolveAllowedAuthRedirect(current: URL, location: String): URL {

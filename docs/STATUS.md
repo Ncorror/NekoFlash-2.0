@@ -110,6 +110,10 @@ Build 988 (`2face92`) is the historical VT experiment. The branch now uses the i
 
 Shell v2 receives the current window size in a separate packet (ID 5). Only the owning session can change it. Legacy shell retains unframed input. The dispatcher wait for interactive input is 32 ms, with original transport and acknowledgement timeouts. TLS loopback tests cover the two protocol modes, UTF-8 input, Ctrl+C, Ctrl+D and teardown. On hardware, run `adb shell`, then `stty size` before and after rotation, interrupt `sleep 10`, and exit. Check both USB and wireless connections.
 
+### Cleanup after [build 990](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51869119787)
+
+Commit `cf4c66e` passed 591 JVM tests, lint and 38 installed tests on each of API 26 and 34. Cleanup keeps the header search as the single entry to commands and history, removes unused transport wrappers, and keeps the diagnostic JSON schema. The one-shot shell now always tracks its working directory. Terminal checks still pending on phones include Gboard paste, rotation, local su/exit, and real USB and Wi-Fi ADB resize, interrupt and disconnect. Further work includes session switching with independent drafts and history, and a stable signing identity for preview updates.
+
 ### After the terminal · community request for simg2img
 
 **Planned, outside PR #124 implementation.** Convert Android sparse images to raw images locally without root or a PC. Use one streaming converter for the terminal (`simg2img input.img output.img`) and file picker. Support images over 4 GiB, validate chunk sizes and expanded length, check free space, show progress and allow cancellation. Preserve the source and any existing destination on failure. Verify RAW, FILL, DONT_CARE and CRC32 chunks, malformed/truncated input, insufficient space, cancellation and output parity against reference fixtures. Document both workflows in Russian and English. Start after terminal validation.

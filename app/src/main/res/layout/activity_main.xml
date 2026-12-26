@@ -1,14 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    UI V6 — restrained cyber-dark shell over unchanged operational logic:
-    - Console stays collapsed during operations and opens only on explicit user action
-    - Collapsed terminal reserves no viewport; explicit top-right entry expands fullscreen
-    - Command history controls appear only while Console is expanded
-    - A compact live-operation strip stays visible across tabs while work runs
-    - Legacy Home Operation Center remains pending REV7/REV8 migration
-    - Orange is reserved for brand/primary emphasis; secondary controls are dark
-    - Navigation and transport logic remain unchanged
--->
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"

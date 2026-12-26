@@ -146,7 +146,13 @@ class TerminalAndImportAndroidTest {
                 assertEquals(0, it.findViewById<View>(R.id.consolePanel).top)
                 assertEquals(listOf("Tab", "Ctrl", "Alt", "←", "↑", "↓", "→"),
                     keys(it, R.id.terminalKeys).map { key -> key.text.toString() })
+                val paletteTitle = it.getString(R.string.terminal_palette)
+                assertTrue(it.findViewById<View>(R.id.btnTerminalPalette).isShown)
                 val settings = it.showTerminalSettings()
+                val contents = settings.window!!.decorView as android.view.ViewGroup
+                assertFalse(contents.descendants.filterIsInstance<TextView>().any { label ->
+                    label.text.toString() == paletteTitle
+                })
                 val toggle = requireNotNull(settings.findViewById<android.widget.CompoundButton>(R.id.terminalExtraKeys))
                 assertFalse(toggle.isChecked)
                 toggle.performClick()

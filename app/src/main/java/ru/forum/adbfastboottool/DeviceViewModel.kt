@@ -437,7 +437,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingUsbTargetKey: String? = null
     @Volatile
     private var connectedDeviceInfo: String? = null
-    private var debugLoggingEnabled: Boolean = false
     private var operationWakeLock: PowerManager.WakeLock? = null
 
     private val operationGeneration = AtomicLong(0L)
@@ -570,13 +569,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             appendCompactMessageLocked(message, declaredLevel)
         }
-    }
-
-    fun clearLog() {
-        synchronized(logLock) {
-            lines.clear()
-        }
-        log(text(R.string.log_cleared))
     }
 
     /**
@@ -879,7 +871,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 preferredInterfaceIndex = candidate.interfaceIndex
             )
-            proto.debugLogging = debugLoggingEnabled
             var published = false
             try {
                 val connectStartedNs = System.nanoTime()
@@ -1243,12 +1234,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun currentAdbDiagnostics(): AdbProtocol.DeviceDiagnostics? = adbProtocol?.currentDiagnostics()
     fun currentTransportSessionId(): String? = activeTransportSessionId
     fun currentBuildId(): String = BuildConfig.BUILD_ID
-
-    fun setDebugLogging(enabled: Boolean) {
-        debugLoggingEnabled = enabled
-        fastbootProtocol?.debugLogging = enabled
-        log(if (enabled) text(R.string.debug_enabled) else text(R.string.debug_disabled))
-    }
 
     fun refreshFastbootDiagnostics() {
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
@@ -2225,31 +2210,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-
-    fun runFastbootLogicalPartitionCommand(command: String) {
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, command), requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
-            if (!proto.runLogicalPartitionCommand(command)) failOperation(text(R.string.rev11_fastboot_logical_failed, command))
-        }
-    }
-
     fun inspectFastbootLogicalPartition(partition: String, expectedSerial: String? = null) {
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (proto.inspectLogicalPartition(partition) == null) {
                 failOperation(text(R.string.rev11_fastboot_logical_info_failed, partition))
             }
-        }
-    }
-
-    fun runFastbootFetch(partition: String, outputFile: File, slot: String? = null, expectedSerial: String? = null) {
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, "fetch $partition"), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
-            val targets = proto.resolveSlotPartitionTargets(partition, slot)
-                ?: failOperation(text(R.string.notice_apply_slot, partition))
-            if (targets.size > 1) failOperation(text(R.string.notice_fetch_separate))
-            val target = targets.firstOrNull() ?: failOperation(text(R.string.notice_fetch_partition, partition))
-            if (!proto.fetchPartition(target, outputFile)) failOperation(text(R.string.notice_fetch_failed, target))
         }
     }
 

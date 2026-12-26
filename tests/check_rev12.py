@@ -34,7 +34,7 @@ rev58_checkpointed_pull_adb_hash = 'cbca9c738c00950aeb899c3e3fd0150998e32c63'
 # stderr, packet transport, retries and reconnect behavior are not touched.
 rev59_shell_redirect_adb_hash = '8f1a6a97c3eee6d7c58839722079d0a190496fa1'
 adb_source_blob = raw_source_git_sha(data)
-interactive_window_blob = 'da1a01151fda165b0ced28d5a17a02bd8f2fa9b0'
+interactive_window_blob = 'a62928f8c9491fc3674db98ad010dc401a0347cc'
 if adb_source_blob == interactive_window_blob:
     assert 'writeShellPacket(stream, SHELL_ID_WINDOW_SIZE,' in adb
     assert 'session !== owner' in adb and '!session.shellV2' in adb
@@ -334,7 +334,7 @@ if git_blob in {'d027c6a2f196269f139f1a416c3cbc9bceef3ec8', '794da944cb1a9f35106
 if adb_workflows_source or git_blob in {'794da944cb1a9f35106fd08f5f1f0612e53fe5aa', 'da6eb25a9b5de629211f69cee7ae849c32c13d72'}:
     # REV43 differs from REV42 only in the audited recursive directory path
     # and the split public/new-operation vs nested/no-reset file writer.
-    push_dir = adb.split('private fun pushDirectory(')[1].split('fun pullFile(')[0]
+    push_dir = adb.split('private fun pushDirectory(')[1].split('fun pullFiles(')[0]
     assert 'AdbPushDirectoryWalker(localDir)' in push_dir
     assert 'walker.scan(checkCancelled)' in push_dir
     assert 'walker.visitDirectories(checkCancelled)' in push_dir
@@ -350,9 +350,9 @@ if adb_workflows_source or git_blob in {'794da944cb1a9f35106fd08f5f1f0612e53fe5a
     assert (root/'app/src/test/java/ru/forum/adbfastboottool/AdbPushDirectoryWalkerTest.kt').is_file()
 if adb_workflows_source or git_blob == 'da6eb25a9b5de629211f69cee7ae849c32c13d72':
     # One reset only at standalone-operation entry, never between nested
-    # pushPath/pushDirectory/pushFileInternal operations.
-    push_path = adb.split('fun pushPath(')[1].split('fun pushFile(')[0]
-    push_dir = adb.split('private fun pushDirectory(')[1].split('fun pullFile(')[0]
+    # pushPaths/pushDirectory/pushFileInternal operations.
+    push_path = adb.split('fun pushPaths(')[1].split('fun pushFile(')[0]
+    push_dir = adb.split('private fun pushDirectory(')[1].split('fun pullFiles(')[0]
     assert 'pushFileInternal(localPath, remotePath, mode, startNewOperation = false)' in push_path
     assert 'cancelled = false' not in push_dir
     assert 'if (cancelled || !isConnected) return false' in push_dir

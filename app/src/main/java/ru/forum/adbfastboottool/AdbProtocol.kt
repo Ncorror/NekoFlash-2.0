@@ -762,9 +762,6 @@ class AdbProtocol private constructor(
 
     // ─── ADB SYNC / FILE TRANSFER ────────────────────────────────────────────
 
-    fun pushPath(localPath: File, remotePath: String, mode: Int = 0x1A4): Boolean =
-        pushPaths(listOf(localPath), remotePath, mode)
-
     internal fun pushPaths(
         localPaths: List<File>, remotePath: String, mode: Int = 0x1A4,
         checkCancelled: () -> Unit = {}
@@ -904,7 +901,7 @@ class AdbProtocol private constructor(
     }
 
     private fun pushDirectory(localDir: File, remotePath: String, mode: Int = 0x1A4): Boolean {
-        // pushPath already opened this operation; do not clear its Stop flag.
+        // The batch owns cancellation, including single-path transfers.
         if (cancelled || !isConnected) return false
 
         if (!localDir.exists() || !localDir.isDirectory || !localDir.canRead()) {
@@ -975,8 +972,6 @@ class AdbProtocol private constructor(
             false
         }
     }
-
-    fun pullFile(remotePath: String, localFile: File): Boolean = pullFiles(listOf(remotePath), localFile)
 
     internal fun pullFiles(remotePaths: List<String>, localFile: File, checkCancelled: () -> Unit = {}): Boolean {
         if (!isConnected || remotePaths.isEmpty()) return false

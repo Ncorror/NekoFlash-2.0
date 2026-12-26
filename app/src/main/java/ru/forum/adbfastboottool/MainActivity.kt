@@ -3022,7 +3022,6 @@ class MainActivity : AppCompatActivity() {
         copy = { copyTerminalOutput() },
         select = { showSelectableTerminalTranscript() },
         clear = { viewModel.clearTerminal() },
-        history = if (viewModel.interactiveIdentity() == null) ({ terminalControls.search() }) else null,
         logs = { showLogsMenu() }
     ).show()
 

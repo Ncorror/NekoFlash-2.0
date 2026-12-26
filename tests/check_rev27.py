@@ -81,10 +81,10 @@ assert 'return Route.Local(clean)' in routing, 'Android host binaries must be th
 assert 'implicitLocalCommand' not in routing and 'adbDeviceDiagnostics' not in routing
 local_shell = (java/'LocalShell.kt').read_text()
 assert 'private fun hasUnsupportedShellSyntax' in local_shell
-assert 'listOf("-c", hostLine)' in local_shell, 'local commands must be evaluated by the system shell by default'
-assert 'reportWorkingDirectory = true' in local_shell
+assert 'listOf(shellPath, "-c", buildString {' in local_shell, 'local commands must be evaluated by the system shell by default'
+assert 'append(hostLine)' in local_shell and 'val cwdStateFile = File.createTempFile(' in local_shell
 assert 'cwdStateFile' in local_shell
-assert 'env["NEKOFLASH_CWD_FILE"] = it.absolutePath' in local_shell
+assert 'env["NEKOFLASH_CWD_FILE"] = cwdStateFile.absolutePath' in local_shell
 assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
 assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
 assert 'val shellPath = executable.absolutePath' in local_shell

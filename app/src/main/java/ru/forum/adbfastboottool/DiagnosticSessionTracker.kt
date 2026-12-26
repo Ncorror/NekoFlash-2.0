@@ -48,7 +48,6 @@ class DiagnosticSessionTracker(
     private var errorCount = 0L
     private var compactMessageCount = 0L
     private var traceMessageCount = 0L
-    private var duplicateMessagesSuppressed = 0L
     private var operationsStarted = 0L
     private var operationsSucceeded = 0L
     private var operationsFailed = 0L
@@ -116,12 +115,6 @@ class DiagnosticSessionTracker(
     }
 
     @Synchronized
-    fun recordDuplicateSuppressed(count: Long = 1L) {
-        updatedAtMs = System.currentTimeMillis()
-        duplicateMessagesSuppressed += count.coerceAtLeast(0L)
-    }
-
-    @Synchronized
     fun recordConnection(mode: String, info: String?) {
         updatedAtMs = System.currentTimeMillis()
         lastConnectionMode = mode.trim().uppercase(Locale.US).takeIf { it.isNotBlank() }
@@ -164,7 +157,7 @@ class DiagnosticSessionTracker(
         errorCount = errorCount,
         compactMessageCount = compactMessageCount,
         traceMessageCount = traceMessageCount,
-        duplicateMessagesSuppressed = duplicateMessagesSuppressed,
+        duplicateMessagesSuppressed = 0L, // Preserve the export schema. Every event is recorded.
         operationsStarted = operationsStarted,
         operationsSucceeded = operationsSucceeded,
         operationsFailed = operationsFailed,

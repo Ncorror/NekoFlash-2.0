@@ -121,8 +121,6 @@
     <string name="device_not_connected">Устройство: не подключено</string>
     <string name="log_auto_saved">Лог сохраняется автоматически: %1$s</string>
     <string name="log_folder_not_ready">папка логов ещё не создана</string>
-    <string name="debug_enabled">Подробный лог включён</string>
-    <string name="debug_disabled">Подробный лог выключен</string>
     <string name="notif_fastboot_diagnostics">Диагностика Fastboot</string>
     <string name="notif_updating_device">Обновление данных устройства</string>
     <string name="error_no_fastboot">ОШИБКА: Нет Fastboot-соединения</string>
@@ -610,7 +608,6 @@
     <string name="rev11_log_trace_location_info">Подробные трассы USB/Fastboot хранятся отдельно в сохраняемых сегментах журнала.</string>
     <string name="rev11_fastboot_command_failed">Ошибка команды Fastboot: %1$s.</string>
     <string name="rev11_fastboot_download_failed">Ошибка загрузки и выполнения Fastboot: %1$s.</string>
-    <string name="rev11_fastboot_logical_failed">Ошибка команды Fastboot для логического раздела: %1$s.</string>
     <string name="rev11_fastboot_logical_info_failed">Не удалось получить сведения о логическом разделе: %1$s.</string>
     <string name="rev12_sideload_no_uri">Android не передал выбранный ZIP-документ.</string>
     <string name="rev12_sideload_unnamed">selected-package.zip</string>
@@ -838,8 +835,6 @@
     <string name="notice_mi_detail">💡 Причина указана выше. Проверь статус устройства в Mi Unlock.</string>
     <string name="notice_mi_unspecified">💡 Сервер не указал причину. Проверь сеть, VPN и частный DNS.</string>
     <string name="notice_apply_slot">Не удалось выбрать слот Fastboot для %1$s.</string>
-    <string name="notice_fetch_separate">Для каждого слота fastboot fetch нужен отдельный файл.</string>
-    <string name="notice_fetch_partition">Fastboot fetch не нашёл подходящий раздел для %1$s.</string>
     <string name="notice_fetch_failed">Не удалось прочитать раздел %1$s через fastboot fetch.</string>
     <string name="notice_fastboot_command">Ошибка Fastboot при выполнении %1$s для %2$s.</string>
     <string name="notice_adb_service">Ошибка службы ADB: %1$s</string>

@@ -13,7 +13,6 @@ import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -200,30 +199,6 @@ internal class LocalShell(
         }
     }
 
-    private suspend fun systemCommand(
-        hostLine: String,
-        activeHome: File,
-        fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)?,
-        onShellOutput: (String) -> Unit,
-        checkCancelled: () -> Unit,
-    ): Output {
-        val command = runSystemShell(
-            shellName = "sh",
-            args = listOf("-c", hostLine),
-            directory = cwd?.takeIf(File::isDirectory) ?: activeHome,
-            fastbootCommand = fastbootCommand,
-            onOutput = onShellOutput,
-            checkCancelled = checkCancelled,
-            reportWorkingDirectory = true,
-        )
-        return Output(
-            directory = cwd ?: activeHome,
-            lines = command.second,
-            exitCode = command.first,
-            streamedOutput = true,
-        )
-    }
-
     // A standalone session must never use the legacy script compatibility wrapper.
     internal fun systemBash(): File? = SYSTEM_PATHS.asSequence()
         .map { File(it, "bash") }.firstOrNull { it.isFile && it.canExecute() }
@@ -374,29 +349,22 @@ internal class LocalShell(
         }
     }
 
-    private suspend fun runSystemShell(
-        shellName: String,
-        args: List<String>,
-        directory: File,
+    private suspend fun systemCommand(
+        hostLine: String,
+        activeHome: File,
         fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)?,
-        onOutput: (String) -> Unit,
+        onShellOutput: (String) -> Unit,
         checkCancelled: () -> Unit,
-        reportWorkingDirectory: Boolean = false,
-    ): Pair<Int, List<String>> = coroutineScope {
-        require(args.isNotEmpty()) { "Usage: $shellName SCRIPT [arguments] (interactive shells are not supported by this one-command terminal)" }
+    ): Output = coroutineScope {
         val executable = shellExecutable
         require(executable.isFile && executable.canExecute()) { "System shell is unavailable: ${executable.path}" }
         val shellPath = executable.absolutePath
-        val workingDirectory = directory.takeIf { it.isDirectory } ?: requireNotNull(home)
-        val homeDirectory = requireNotNull(home) { "Terminal HOME is unavailable" }
+        val workingDirectory = cwd?.takeIf(File::isDirectory) ?: activeHome
+        val homeDirectory = activeHome
         val binDirectory = File(homeDirectory, "bin")
         check(binDirectory.isDirectory || binDirectory.mkdirs()) { "Cannot create terminal bin directory" }
         val temporaryDirectory = File(homeDirectory, "tmp")
         check(temporaryDirectory.isDirectory || temporaryDirectory.mkdirs()) { "Cannot create terminal temporary directory" }
-        val cwdStateFile = if (reportWorkingDirectory && args.size == 2 && args[0] == "-c") {
-            File.createTempFile("cwd-", ".state", temporaryDirectory)
-        } else null
-
         fun writeExecutable(name: String, content: String) {
             val file = File(binDirectory, name)
             if (!file.exists() || file.readText() != content) file.writeText(content)
@@ -405,10 +373,12 @@ internal class LocalShell(
 
         writeExecutable("bash", "#!$shellPath\nexec \"$shellPath\" \"\$@\"\n")
 
-        val bridge = fastbootCommand?.let { handler ->
-            FastbootShellBridge { commandArgs, path -> handler(commandArgs, File(path)) }
-        }
+        val cwdStateFile = File.createTempFile("cwd-", ".state", temporaryDirectory)
+        var bridge: FastbootShellBridge? = null
         try {
+            bridge = fastbootCommand?.let { handler ->
+                FastbootShellBridge { commandArgs, path -> handler(commandArgs, File(path)) }
+            }
             if (bridge != null) {
                 val dollar = '$'
                 val shim = """#!$shellPath
@@ -446,16 +416,12 @@ esac
                 writeExecutable("fastboot", shim)
             }
 
-            val command = mutableListOf(executable.absolutePath)
-            val processArgs = if (reportWorkingDirectory && args.size == 2 && args[0] == "-c") {
-                listOf("-c", buildString {
-                    append(args[1])
-                    append("\n__nekoflash_status=\$?\n")
-                    append("printf '%s' \"\$PWD\" > \"\$NEKOFLASH_CWD_FILE\"\n")
-                    append("exit \"\$__nekoflash_status\"")
-                })
-            } else args
-            command += processArgs
+            val command = listOf(shellPath, "-c", buildString {
+                append(hostLine)
+                append("\n__nekoflash_status=\$?\n")
+                append("printf '%s' \"\$PWD\" > \"\$NEKOFLASH_CWD_FILE\"\n")
+                append("exit \"\$__nekoflash_status\"")
+            })
             val builder = ProcessBuilder(command)
                 .directory(workingDirectory)
                 .redirectErrorStream(true)
@@ -465,7 +431,7 @@ esac
             env["OLDPWD"] = previousCwd?.absolutePath ?: workingDirectory.absolutePath
             env["TMPDIR"] = temporaryDirectory.absolutePath
             env["SHELL"] = shellPath
-            cwdStateFile?.let { env["NEKOFLASH_CWD_FILE"] = it.absolutePath }
+            env["NEKOFLASH_CWD_FILE"] = cwdStateFile.absolutePath
             bridge?.let {
                 env["NEKOFLASH_FASTBOOT_PORT"] = it.port.toString()
                 env["NEKOFLASH_FASTBOOT_TOKEN"] = it.authToken
@@ -477,7 +443,7 @@ esac
             val consume: (InputStream) -> Unit = { input ->
                 readPreview(input, checkCancelled) { line ->
                     lines += line
-                    onOutput(line)
+                    onShellOutput(line)
                 }
             }
             val exitCode = if (System.getProperty("java.vm.name") == "Dalvik" ||
@@ -494,15 +460,15 @@ esac
                     if (process.isAlive) process.destroyForcibly()
                 }
             }
-            val nextDirectory = cwdStateFile?.takeIf(File::isFile)?.readText()
+            val nextDirectory = cwdStateFile.takeIf(File::isFile)?.readText()
                 ?.takeIf(String::isNotEmpty)?.let(::File)?.takeIf(File::isDirectory)?.let(::normalizeFile)
             if (nextDirectory != null && nextDirectory != cwd) {
                 previousCwd = cwd
                 cwd = nextDirectory
             }
-            exitCode to lines.toList()
+            Output(cwd ?: activeHome, lines, exitCode = exitCode, streamedOutput = true)
         } finally {
-            cwdStateFile?.delete()
+            cwdStateFile.delete()
             bridge?.close()
         }
     }
