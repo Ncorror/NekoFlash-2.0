@@ -37,3 +37,20 @@ with zipfile.ZipFile(args.apk) as apk, tempfile.TemporaryDirectory() as temp:
             assert loads and all(int(line.split()[-1], 16) >= 16384 for line in loads)
             print(f'PASS {abi}/{name}: PIE, 16K alignment, NEEDED={needed}, {len(data)} bytes')
 print('PASS filesystem executables and upstream license assets in APK')
+
+with zipfile.ZipFile(args.apk) as apk, tempfile.TemporaryDirectory() as temp:
+    for name in ('bash-5.2.37', 'busybox-1.38.0', 'musl-1.2.6'):
+        assert len(apk.read(f'assets/licenses/terminal/{name}.txt')) > 100
+    for abi, (elf_class, machine) in machines.items():
+        for name in ('libneko_bash.so', 'libneko_busybox.so'):
+            data = apk.read(f'lib/{abi}/{name}')
+            assert data[:6] == b'\x7fELF' + bytes([elf_class, 1])
+            assert struct.unpack_from('<H', data, 18)[0] == machine
+            assert struct.unpack_from('<Q' if elf_class == 2 else '<I', data, 24)[0]
+            path = Path(temp) / name
+            path.write_bytes(data)
+            info = subprocess.check_output(['readelf', '-W', '-l', '-d', str(path)], text=True)
+            assert 'INTERP' not in info and '(NEEDED)' not in info
+            loads = [line for line in info.splitlines() if line.strip().startswith('LOAD ')]
+            assert loads and all(int(line.split()[-1], 16) >= 16384 for line in loads)
+            print(f'PASS {abi}/{name}: standalone, 16K alignment, {len(data)} bytes')

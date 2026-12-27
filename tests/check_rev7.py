@@ -98,7 +98,7 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     'd7d61710e07fee3ce87484621d14b3eab4b6b87d',
     # Wi-Fi reader EOF releases the current session. Preserve operation admission and USB errors.
     'd709847e114fdd33fb94528c0c1766194b451ac2',
-    '28603646199ad061e043eb021eff08e1572f885f')
+    '02c9644345e094250210428f6f3f7ba241c30e5c')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)

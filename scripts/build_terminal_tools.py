@@ -59,7 +59,9 @@ def build(abi):
             result = subprocess.run(args, cwd=path, stdout=log, stderr=subprocess.STDOUT, **kwargs)
             if result.returncode:
                 log.flush()
-                print((OUT / (abi + ".log")).read_text(errors="replace")[-4500:], flush=True)
+                errors = [line for line in (OUT / (abi + ".log")).read_text(errors="replace").splitlines() if "error:" in line]
+                print(errors[:6], flush=True)
+                print((OUT / (abi + ".log")).read_text(errors="replace")[-6000:], flush=True)
                 result.check_returncode()
 
         bash = work / "bash-5.2.37"
@@ -67,9 +69,9 @@ def build(abi):
         run(bash, "./configure", "--build=x86_64-pc-linux-gnu", "--host=" + target,
             "--enable-static-link", "--disable-nls", "--without-bash-malloc",
             env=dict(os.environ, CC=prefix+"gcc", AR=prefix+"ar", RANLIB=prefix+"ranlib",
-                     CC_FOR_BUILD="gcc", CFLAGS="-Os", LDFLAGS="-static " + flags,
+                     CC_FOR_BUILD="gcc", CFLAGS="-Os -std=gnu17", LDFLAGS="-static " + flags,
                      bash_cv_getcwd_malloc="yes", bash_cv_func_sigsetjmp="present"))
-        run(bash, "make", "-j2", "bash")
+        run(bash, "make", "-j2", "CC_FOR_BUILD=gcc -std=gnu17", "CFLAGS_FOR_BUILD=-O2 -std=gnu17", "bash")
         box = work / "busybox-1.38.0"
         make = ["make", "CROSS_COMPILE=" + prefix]
         run(box, *make, "defconfig")
@@ -79,7 +81,7 @@ def build(abi):
             config = config.replace(f"CONFIG_{option}=y", f"# CONFIG_{option} is not set")
         cfg.write_text(config)
         run(box, *make, "oldconfig", input=b"\n" * 2048)
-        run(box, *make, "-j2", "EXTRA_LDFLAGS=" + flags)
+        run(box, *make, "-j2", "EXTRA_CFLAGS=-std=gnu17", "EXTRA_LDFLAGS=" + flags)
         for directory in (bash, box):
             name = directory.name.split("-")[0]
             binary = dest / ("libneko_" + name + ".so")

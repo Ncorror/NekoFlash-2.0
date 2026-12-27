@@ -111,7 +111,7 @@ assert 'terminal_transcript_select_hint' in copy_ui and 'setView(content)' in co
 assert 'showSelectableTerminalTranscript()' in main and 'setOnLongClickListener' in (java/'TerminalSettings.kt').read_text()
 assert 'private val shellExecutable: File = File("/system/bin/sh")' in local_shell
 assert 'ProcessBuilder(command)' in local_shell
-assert 'env["PATH"] = paths.joinToString(":")' in local_shell
+assert 'env["PATH"] = tools?.path(paths) ?: paths.joinToString(":")' in local_shell
 assert 'NEKO_USE_DEVICE_BINARIES' not in local_shell
 assert 'device_binaries_enabled' not in vm
 assert 'TerminalWelcomeMessage.build(application)' in vm

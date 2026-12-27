@@ -763,21 +763,39 @@ class TerminalAndImportAndroidTest {
         }
     }
 
-    @Test fun bashStartsOnlyIfAvailableAndReturnsToThePrompt() {
+    @Test fun bundledToolsRunInHostAndInteractiveBash() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
             waitUi(scenario) { expanded(it) }
-            val installed = vm().localShell.systemBash() != null
-            var diagnostic = ""
-            scenario.onActivity { diagnostic = it.getString(R.string.terminal_bash_missing); command(it, "bash") }
-            if (installed) {
-                waitUntil("interactive Bash") { vm().interactiveTarget() == "LOCAL · bash" }
-                assertTrue(vm().sendTerminalKeys("exit 0\n".toByteArray()))
-            } else {
-                waitUntil("explicit Bash diagnostic") {
-                    vm().terminalSnapshot().contains("exit: 127") && vm().terminalSnapshot().contains(diagnostic)
+            scenario.onActivity {
+                command(it, "bash -c 'v=(ok tools); echo host-\${v[1]}' && busybox --list | busybox grep -x wget")
+            }
+            waitUntil("bundled tools on host") {
+                vm().terminalRun == null && vm().terminalSnapshot().let {
+                    it.contains("> [Local] host-tools") && it.contains("> [Local] wget")
                 }
             }
+            java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 8000
+                scenario.onActivity { command(it, "busybox wget -qO- http://127.0.0.1:${server.localPort}/") }
+                server.accept().use { socket ->
+                    socket.soTimeout = 3000
+                    val input = socket.getInputStream().bufferedReader()
+                    assertTrue(input.readLine().startsWith("GET / "))
+                    while (!input.readLine().isNullOrEmpty()) Unit
+                    socket.getOutputStream().write("HTTP/1.0 200 OK\r\nContent-Length: 8\r\n\r\nnet-ok!!".toByteArray())
+                }
+                waitUntil("BusyBox loopback download") {
+                    vm().terminalRun == null && vm().terminalSnapshot().contains("> [Local] net-ok!!")
+                }
+            }
+            scenario.onActivity { command(it, "bash") }
+            waitUntil("interactive Bash") { vm().interactiveTarget() == "LOCAL · bash" }
+            assertTrue(vm().sendTerminalKeys("echo version-\$BASH_VERSION\n".toByteArray()))
+            waitUntil("GNU Bash version") { vm().terminalSnapshot().contains("version-5.2.37") }
+            assertTrue(vm().sendTerminalKeys("echo archive-ok | busybox gzip | busybox gunzip | busybox awk '{print toupper(\$0)}'\n".toByteArray()))
+            waitUntil("compressed pipeline") { vm().terminalSnapshot().contains("ARCHIVE-OK") }
+            assertTrue(vm().sendTerminalKeys("exit 0\n".toByteArray()))
             waitUntil("Bash left no session") { vm().terminalRun == null && vm().interactiveIdentity() == null }
             scenario.onActivity { command(it, "echo after-bash") }
             waitUntil("host available") { vm().terminalSnapshot().contains("> [Local] after-bash") }

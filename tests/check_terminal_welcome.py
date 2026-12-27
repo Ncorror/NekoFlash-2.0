@@ -55,7 +55,7 @@ assert 'Files.createSymbolicLink(alias.toPath(), shared.toPath())' in local_shel
 assert 'private val shellExecutable: File = File("/system/bin/sh")' in local_shell
 assert 'ProcessBuilder(command)' in local_shell
 assert 'val paths = (SYSTEM_PATHS + binDirectory.absolutePath).distinct()' in local_shell
-assert 'env["PATH"] = paths.joinToString(":")' in local_shell
+assert 'env["PATH"] = tools?.path(paths) ?: paths.joinToString(":")' in local_shell
 assert '"/system/bin", "/system/xbin", "/system_ext/bin", "/vendor/bin"' in local_shell
 assert 'listOf(shellPath, "-c", buildString {' in local_shell
 assert 'append(hostLine)' in local_shell and 'val cwdStateFile = File.createTempFile(' in local_shell

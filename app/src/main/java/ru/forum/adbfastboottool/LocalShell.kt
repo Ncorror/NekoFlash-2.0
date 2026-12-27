@@ -26,6 +26,7 @@ internal class LocalShell(
     initialHome: File? = null,
     private val shellExecutable: File = File("/system/bin/sh"),
     private val truncationNotice: () -> String = { "! Output truncated" },
+    private val tools: TerminalTools? = null,
 ) {
     data class Output(
         val directory: File?,
@@ -201,7 +202,7 @@ internal class LocalShell(
     }
 
     // A standalone session must never use the legacy script compatibility wrapper.
-    internal fun systemBash(): File? = SYSTEM_PATHS.asSequence()
+    internal fun systemBash(): File? = tools?.bash ?: SYSTEM_PATHS.asSequence()
         .map { File(it, "bash") }.firstOrNull { it.isFile && it.canExecute() }
 
     suspend fun interactive(pty: LocalPty, preview: ((String, Int) -> Unit)? = null, output: (String) -> Unit): Int = lock.withLock {
@@ -222,7 +223,8 @@ internal class LocalShell(
                 put("SHELL", pty.bashPath ?: shell)
                 if (pty.shell == "bash") put("PS1", "bash:\\w \\\$ ")
                 put("TERM", "dumb")
-                put("PATH", SYSTEM_PATHS.joinToString(":"))
+                put("PATH", tools?.path(SYSTEM_PATHS) ?: SYSTEM_PATHS.joinToString(":"))
+                put("TMPDIR", File(root, "tmp").apply { mkdirs() }.absolutePath)
                 put("LANG", "C.UTF-8")
             }
             // PTY output is live. Do not retain typed input in the host command history.
@@ -373,8 +375,6 @@ internal class LocalShell(
             check(file.setExecutable(true, true) || file.canExecute()) { "Cannot make terminal helper executable: $file" }
         }
 
-        writeExecutable("bash", "#!$shellPath\nexec \"$shellPath\" \"\$@\"\n")
-
         val cwdStateFile = File.createTempFile("cwd-", ".state", temporaryDirectory)
         var bridge: FastbootShellBridge? = null
         try {
@@ -439,7 +439,7 @@ esac
                 env["NEKOFLASH_FASTBOOT_TOKEN"] = it.authToken
             }
             val paths = (SYSTEM_PATHS + binDirectory.absolutePath).distinct()
-            env["PATH"] = paths.joinToString(":")
+            env["PATH"] = tools?.path(paths) ?: paths.joinToString(":")
             env["LANG"] = "C.UTF-8"
             val lines = mutableListOf<String>()
             val consume: (InputStream) -> Unit = { input ->

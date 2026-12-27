@@ -90,3 +90,17 @@ The following projects were implementation references and are **not vendored sou
 - **Android Open Source Project** — Apache License 2.0 and component-specific licenses — https://source.android.com/
 
 These references informed Android-to-Android USB workflows, ADB/Fastboot behavior and Xiaomi account/unlock sequencing; they do not imply affiliation or endorsement.
+
+## Local terminal programs
+
+GNU Bash 5.2.37 (GPL-3.0-or-later, https://www.gnu.org/software/bash/) and
+BusyBox 1.38.0 (GPL-2.0-only, https://busybox.net/) run as separate processes.
+The app launches them through the ordinary command line and process streams.
+Neither program is linked into the Android app. Both use musl (https://musl.libc.org/).
+See assets/licenses/terminal in the APK for license texts and copyright notices.
+
+Distribute terminal-tools-source.tar.gz from the same build with the APK.
+It contains upstream archives, the build script with pinned compiler downloads,
+and per-ABI configuration. Extract it on Linux x86_64 with make, gcc, binutils,
+curl, tar, gzip, xz, bzip2 and Python 3, then run
+`python3 scripts/build_terminal_tools.py` from the extracted directory.

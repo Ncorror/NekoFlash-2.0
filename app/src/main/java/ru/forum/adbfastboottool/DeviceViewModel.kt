@@ -121,6 +121,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private fun createShell(application: Application) = LocalShell(
         availableSpace = { StatFs(it.absolutePath).availableBytes },
         initialHome = localTerminalHome,
+        tools = application.applicationInfo.nativeLibraryDir?.let {
+            TerminalTools(File(it), File(application.filesDir, "terminal-tools"))
+        },
         truncationNotice = { TerminalWelcomeMessage.truncated(application) },
     )
     private val _localTerminalRunning = MutableLiveData(false)

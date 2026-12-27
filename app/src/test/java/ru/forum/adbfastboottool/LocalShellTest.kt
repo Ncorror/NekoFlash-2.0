@@ -137,14 +137,20 @@ class LocalShellTest {
         assertEquals(listOf("ready"), output)
     }
 
-    @Test fun bashCompatibilityWrapperRunsScriptsWithoutConfiguration() = withWorkspace { home ->
-        val script = File(home, "check.sh").apply {
-            writeText("printf 'SCRIPT_OK:%s:%s\\n' \"\$PWD\" \"\$1\"\n")
+    @Test fun bundledBashRunsArraysAndRefreshesLinksAfterPackageUpdate() = withWorkspace { home ->
+        val links = File(home, "tools")
+        for (index in 1..2) {
+            val apk = File(home, "apk$index").apply { mkdir() }
+            val bash = File(apk, "libneko_bash.so")
+            Files.createSymbolicLink(bash.toPath(), File("/bin/bash").toPath())
+            val tools = TerminalTools(apk, links)
+            val shell = LocalShell({ Long.MAX_VALUE }, home, File("/bin/sh"), tools = tools)
+            assertEquals(bash.toPath(), Files.readSymbolicLink(requireNotNull(shell.systemBash()).toPath()))
+            File(home, "check.sh").writeText("a=(one two); echo \"\${a[1]}:\$1\"")
+            val output = mutableListOf<String>()
+            assertEquals(0, home.runCommand(shell, "bash check.sh argument", output).exitCode)
+            assertEquals(listOf("two:argument"), output)
         }
-        val output = mutableListOf<String>()
-        val result = home.runCommand(newShell(home), "bash check.sh argument", output)
-        assertEquals(0, result.exitCode)
-        assertEquals(listOf("SCRIPT_OK:${home.absolutePath}:argument"), output)
     }
 
     @Test fun explicitLocalFilesystemCommandsKeepManagedWorkspaceState() = withWorkspace { home ->
