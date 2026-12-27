@@ -91,16 +91,15 @@ def build(abi):
         run(libc, "./configure", "--target=" + target, "--disable-shared",
             env=dict(os.environ, CC=prefix+"gcc", CROSS_COMPILE=prefix))
         run(libc, "make", "-j2", "lib/libc.a")
-        # Only the disposable per-ABI SDK uses this libc.
-        archive = Path(subprocess.check_output([prefix+"gcc", "-print-file-name=libc.a"], text=True).strip()).resolve()
-        assert archive.is_relative_to(work) and archive.is_file()
-        archive.unlink()
-        shutil.copyfile(libc / "lib/libc.a", archive)
+        # Keep the SDK read-only. GCC searches explicit library paths first.
+        library = work / "android-lib"
+        library.mkdir()
+        shutil.copyfile(libc / "lib/libc.a", library / "libc.a")
         bash = work / "bash-5.2.37"
         # Bash 5.2's bundled termcap calls write() without its POSIX declaration.
         tparam = bash / "lib/termcap/tparam.c"
         tparam.write_bytes(b"/* NekoFlash 2026-12-27: declare write for GCC 15+. */\n#include <unistd.h>\n" + tparam.read_bytes())
-        flags = "-Wl,-z,max-page-size=16384"
+        flags = f"-L{library} -Wl,-z,max-page-size=16384"
         run(bash, "./configure", "--build=x86_64-pc-linux-gnu", "--host=" + target,
             "--enable-static-link", "--disable-nls", "--without-bash-malloc",
             env=dict(os.environ, CC=prefix+"gcc", AR=prefix+"ar", RANLIB=prefix+"ranlib",
