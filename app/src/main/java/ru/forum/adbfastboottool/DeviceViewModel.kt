@@ -27,6 +27,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -117,7 +118,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
         "NekoFlash",
     )
-    internal val localShell = LocalShell(
+    private fun createShell(application: Application) = LocalShell(
         availableSpace = { StatFs(it.absolutePath).availableBytes },
         initialHome = localTerminalHome,
         truncationNotice = { TerminalWelcomeMessage.truncated(application) },
@@ -134,7 +135,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val localScriptConfirmation: LiveData<LocalScriptConfirmationRequest?> = _localScriptConfirmation
 
     internal fun importWorkspaceFile(uri: android.net.Uri, workspace: File): Boolean = synchronized(operationLaunchLock) {
-        if (viewModelCleared.get() || localTerminalOperation != null || workspaceImport.isBusy || hasUnfinishedUsbOperation()) {
+        if (viewModelCleared.get() || anyLocalRunning() || workspaceImport.isBusy || hasUnfinishedUsbOperation()) {
             false
         } else {
             workspaceImport.start(uri, workspace)
@@ -143,7 +144,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Share the launch lock so workspace cleanup cannot race a new operation. */
     fun runWorkspaceMaintenanceIfIdle(action: () -> Unit): Boolean = synchronized(operationLaunchLock) {
-        if (workspaceImport.isBusy || localTerminalOperation != null || connectionJob?.isCompleted == false ||
+        if (workspaceImport.isBusy || anyLocalRunning() || connectionJob?.isCompleted == false ||
             hasUnfinishedUsbOperation()
         ) return@synchronized false
         action()
@@ -308,9 +309,76 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val _logLines = MutableLiveData(initialLines)
     val logLines: LiveData<List<String>> = _logLines
 
-    private val transcript = TerminalTranscript().apply {
-        TerminalWelcomeMessage.build(application).forEach(::append)
+    // Only the UI owns drafts. PTY bytes are never copied into them.
+    internal class TerminalDraft {
+        val history = mutableListOf<String>()
+        var index = 0
+        var held = ""
+        var anchor = 0
+        var focus = 0
+        var input = ""
+        var start = 0
+        var end = 0
+        var scrollRow = -1
+        var scrollOffset = 0
     }
+
+    private class TerminalTab(val id: Int, val shell: LocalShell, application: Application) {
+        val draft = TerminalDraft()
+        val transcript = TerminalTranscript().apply {
+            TerminalWelcomeMessage.build(application).forEach(::append)
+        }
+        @Volatile var pty: LocalPty? = null
+        @Volatile var run: TerminalRun? = null
+        var operation: LocalTerminalOperation? = null
+    }
+
+    private var nextTerminalId = 1
+    @Volatile private var selected = TerminalTab(nextTerminalId++, createShell(application), application)
+    private val tabs = mutableListOf(selected)
+    // An IO coroutine may resume on a different worker after a switch or confirmation.
+    private val terminalWorker = ThreadLocal<TerminalTab?>()
+    private val owner get() = terminalWorker.get() ?: selected
+    @Volatile private var transportTab: TerminalTab? = null
+    internal val localShell get() = owner.shell
+    private val transcript get() = owner.transcript
+    internal val terminalId get() = selected.id
+    internal val terminalDraft get() = selected.draft
+    internal val otherTerminalOwnsTransport get() = transportTab?.let { it !== selected } == true
+    internal data class TerminalInfo(val id: Int, val path: String, val running: String?)
+    internal fun terminalTabs() = synchronized(operationLaunchLock) {
+        tabs.map { TerminalInfo(it.id, it.shell.prompt(), it.pty?.shell ?: it.run?.target) }
+    }
+
+    // Main-thread operations. A switch never transfers ownership of a job or device.
+    internal fun selectTerminal(id: Int?, closeCurrent: Boolean = false): Boolean {
+        synchronized(operationLaunchLock) {
+            val current = selected
+            val next = if (id == null) {
+                val app = getApplication<Application>()
+                TerminalTab(nextTerminalId++, createShell(app), app)
+            } else tabs.firstOrNull { it.id == id } ?: return false
+            if (next === current) return false
+            if (closeCurrent) {
+                if (current.run != null || current.operation != null || current === transportTab) return false
+                tabs.remove(current)
+            }
+            if (id == null) tabs.add(next)
+            selected = next
+        }
+        if (id == null) refreshLocalTerminalHome()
+        return true
+    }
+
+    internal fun publishSelectedTerminal() {
+        _terminalSession.value = interactiveTarget()
+        _terminalLines.value = terminalSnapshot()
+    }
+
+    private fun sessionChanged() {
+        mainHandler.post { if (!viewModelCleared.get()) _terminalSession.value = interactiveTarget() }
+    }
+
     private val _terminalLines = MutableLiveData(transcript.snapshot())
     internal val terminalLines: LiveData<List<String>> = _terminalLines
     private val terminalSubmission = ThreadLocal<Boolean>()
@@ -323,8 +391,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         @Volatile var stopping = false
     }
 
-    @Volatile internal var terminalRun: TerminalRun? = null
-        private set
+    internal val terminalRun: TerminalRun? get() = owner.run
 
     internal fun interruptTerminal(owner: TerminalRun) = synchronized(operationLaunchLock) {
         if (terminalRun !== owner || interactiveIdentity() != null || owner.stopping) return@synchronized
@@ -354,15 +421,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun appendTerminalLocked(message: String) {
-        transcript.append(message)
-        scheduleTerminalPublish()
+    private fun appendTerminalLocked(message: String, tab: TerminalTab = owner) {
+        tab.transcript.append(message)
+        if (tab === selected) scheduleTerminalPublish()
     }
-    private fun updatePtyPreview(line: String, tail: Int = 0) = synchronized(logLock) {
-        if (transcript.preview == line && transcript.cursorTail == tail) return@synchronized
-        transcript.preview = line
-        transcript.cursorTail = tail
-        scheduleTerminalPublish()
+    private fun updatePtyPreview(line: String, tail: Int = 0, tab: TerminalTab = owner) = synchronized(logLock) {
+        val output = tab.transcript
+        if (output.preview == line && output.cursorTail == tail) return@synchronized
+        output.preview = line
+        output.cursorTail = tail
+        if (tab === selected) scheduleTerminalPublish()
     }
     private fun scheduleTerminalPublish() {
         if (!terminalPublishScheduled) {
@@ -415,7 +483,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private var operationJob: Job? = null
     private val operationLaunchLock = Any()
     private data class LocalTerminalOperation(val job: Job, val cancellation: ImportCancellation)
-    private var localTerminalOperation: LocalTerminalOperation? = null
+    private fun anyLocalRunning() = tabs.any { it.operation != null }
+    private val filePrompt = Mutex()
     private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class LocalOverwriteConfirmation(val request: LocalOverwriteRequest, val answer: CompletableDeferred<Boolean>)
     private var localOverwriteConfirmation: LocalOverwriteConfirmation? = null
@@ -549,7 +618,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         logInternal(message, declaredLevel = level)
     }
 
-    private fun logInternal(message: String, declaredLevel: DiagnosticLogPolicy.Level?, protocol: Boolean = false) {
+    private fun logInternal(message: String, declaredLevel: DiagnosticLogPolicy.Level?, protocol: Boolean = false,
+                            destination: TerminalTab? = null) {
         synchronized(logLock) {
             val input = terminalSubmission.get() == true
             val visible = when {
@@ -564,7 +634,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     text(R.string.terminal_fastboot_ok)
                 else -> TerminalTranscript.select(message, declaredLevel, input, protocol, isTerminalOperation)
             }
-            visible?.let(::appendTerminalLocked)
+            visible?.let { appendTerminalLocked(it, destination ?: (if (protocol) transportTab else null) ?: owner) }
             // All emitted events, including identical consecutive messages, must
             // reach the on-disk beta journal. Only the live UI is bounded.
             if (message.trim().startsWith("💡")) {
@@ -1798,8 +1868,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _terminalSession = MutableLiveData<String?>(null)
     internal val terminalSession: LiveData<String?> = _terminalSession
-    @Volatile private var localPty: LocalPty? = null
-    internal fun interactiveIdentity(): Any? = localPty ?: adbProtocol?.interactiveIdentity
+    private val localPty get() = owner.pty
+    internal fun interactiveIdentity(): Any? = localPty ?: if (owner === transportTab) adbProtocol?.interactiveIdentity else null
     internal fun interactiveTarget(): String? = localPty?.let {
         if (it.shell == "su") "LOCAL · SU?" else "LOCAL · " + it.shell
     } ?: if (isInteractiveAdbShellActive()) "ADB · shell" else null
@@ -1824,8 +1894,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     } else null
                     val session = LocalPty(command, bashPath)
-                    localPty = session
-                    _terminalSession.postValue(interactiveTarget())
+                    owner.pty = session
+                    sessionChanged()
                     try {
                         // Tag only recognised prompts from this local PTY. Never infer
                         // identity from the draft, a past su command or remote output.
@@ -1835,9 +1905,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         }
                         appendLocalTerminalOutput("exit: $code")
                     } finally {
-                        localPty = null
+                        owner.pty = null
                         updatePtyPreview("")
-                        _terminalSession.postValue(null)
+                        sessionChanged()
                     }
                     return@launchLocalTerminalCommand
                 }
@@ -1883,7 +1953,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         workspace: File?,
     ): LocalTerminalAdmission {
         return synchronized(operationLaunchLock) {
-            if (localTerminalOperation != null) return@synchronized LocalTerminalAdmission.LOCAL_BUSY
+            if (anyLocalRunning()) return@synchronized LocalTerminalAdmission.LOCAL_BUSY
             if (workspaceImport.isBusy) return@synchronized LocalTerminalAdmission.WORKSPACE_BUSY
             if (viewModelCleared.get() || connectionJob?.isCompleted == false || hasUnfinishedUsbOperation()) {
                 return@synchronized LocalTerminalAdmission.USB_BUSY
@@ -1982,7 +2052,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private suspend fun requestLocalOverwrite(file: File): Boolean {
+    private suspend fun requestLocalOverwrite(file: File): Boolean = filePrompt.withLock {
         val confirmation = LocalOverwriteConfirmation(LocalOverwriteRequest(file), CompletableDeferred())
         synchronized(operationLaunchLock) {
             localOverwriteConfirmation = confirmation
@@ -2007,7 +2077,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         confirmation?.answer?.complete(replace)
     }
 
-    private suspend fun requestLocalDelete(file: File): Boolean {
+    private suspend fun requestLocalDelete(file: File): Boolean = filePrompt.withLock {
         val confirmation = LocalDeleteConfirmation(LocalDeleteRequest(file), CompletableDeferred())
         synchronized(operationLaunchLock) {
             localDeleteConfirmation = confirmation
@@ -2063,26 +2133,28 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         block: suspend (ImportCancellation) -> Unit
     ): LocalTerminalAdmission {
         val operation = synchronized(operationLaunchLock) {
-            if (localTerminalOperation != null) return LocalTerminalAdmission.LOCAL_BUSY
-            if (viewModelCleared.get() || connectionJob?.isCompleted == false || hasUnfinishedUsbOperation()) {
+            val tab = selected
+            if (tab.operation != null || tab.run != null) return LocalTerminalAdmission.LOCAL_BUSY
+            if (viewModelCleared.get() || connectionJob?.isCompleted == false ||
+                (hasUnfinishedUsbOperation() && !otherTerminalOwnsTransport) || localScriptServiceOwned) {
                 return LocalTerminalAdmission.USB_BUSY
             }
             if (workspaceImport.isBusy) return LocalTerminalAdmission.WORKSPACE_BUSY
 
             val cancellation = ImportCancellation()
-            val job = scope.launch(start = CoroutineStart.LAZY) { block(cancellation) }
+            val job = scope.launch(terminalWorker.asContextElement(tab), start = CoroutineStart.LAZY) { block(cancellation) }
             val local = LocalTerminalOperation(job, cancellation)
-            localTerminalOperation = local
-            terminalRun = TerminalRun(submittedTarget.get() ?: "LOCAL", local = true)
+            tab.operation = local
+            tab.run = TerminalRun(submittedTarget.get() ?: "LOCAL", local = true)
             _localTerminalRunning.postValue(true)
             job.invokeOnCompletion {
                 synchronized(operationLaunchLock) {
                     // Keep the reservation through cancellation and temporary-file cleanup.
-                    if (localTerminalOperation === local) {
-                        localTerminalOperation = null
-                        terminalRun = null
-                        _localTerminalCopyProgress.postValue(null)
-                        _localTerminalRunning.postValue(false)
+                    if (tab.operation === local) {
+                        tab.operation = null
+                        tab.run = null
+                        _localTerminalRunning.postValue(anyLocalRunning())
+                        sessionChanged()
                     }
                 }
             }
@@ -2096,16 +2168,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val operation = synchronized(operationLaunchLock) {
             // Resolve ownership and request cancellation under the same lock.
             // A later USB operation must never receive a stale terminal stop.
-            if (localScriptServiceOwned) {
+            if (localScriptServiceOwned && selected === transportTab) {
                 cancelActiveOperation()
                 return
             }
-            localScriptConfirmationState?.answer?.complete(false)
-            val current = localTerminalOperation ?: return
-            if (localScriptFastbootActive) fastbootProtocol?.cancel()
-            current
+            selected.operation ?: return
         }
         if (operation.cancellation.cancel()) operation.job.cancel()
+    }
+
+    internal fun cancelAllLocalTerminals() {
+        val jobs = synchronized(operationLaunchLock) {
+            if (localScriptServiceOwned) cancelActiveOperation()
+            tabs.mapNotNull { it.operation }
+        }
+        jobs.forEach { if (it.cancellation.cancel()) it.job.cancel() }
     }
 
     fun runFastbootCommand(cmd: String, heavy: Boolean = true, expectedSerial: String? = null) {
@@ -2270,8 +2347,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
             if (interactive) {
-                proto.onPtyPreview = ::updatePtyPreview
-                proto.onInteractiveChanged = { open -> _terminalSession.postValue(if (open) "ADB · shell" else null) }
+                val tab = owner
+                proto.onPtyPreview = { line, tail -> updatePtyPreview(line, tail, tab) }
+                proto.onInteractiveChanged = { sessionChanged() }
             }
             try {
                 if (!proto.runShellCommand(command, redirect = redirect)) failOperation(text(R.string.notice_adb_shell, label))
@@ -2280,15 +2358,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     proto.onPtyPreview = null
                     proto.onInteractiveChanged = null
                     updatePtyPreview("")
-                    _terminalSession.postValue(null)
+                    sessionChanged()
                 }
             }
         }
     }
 
-    fun isInteractiveAdbShellActive(): Boolean = adbProtocol?.hasInteractiveShell == true
+    fun isInteractiveAdbShellActive(): Boolean = owner === transportTab && adbProtocol?.hasInteractiveShell == true
 
     fun sendInteractiveAdbShellBytes(payload: ByteArray): Boolean {
+        if (owner !== transportTab) return false
         val proto = adbProtocol
         return if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.sendInteractiveShellBytes(payload)
@@ -2299,6 +2378,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendInteractiveAdbShellInput(line: String) {
+        if (owner !== transportTab) return
         val proto = adbProtocol
         if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.sendInteractiveShellInput(line)
@@ -3321,7 +3401,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 log(text(R.string.notice_usb_changing))
                 return null
             }
-            if (localTerminalOperation != null) {
+            val sourceTab = selected.takeIf { terminalSubmission.get() == true }
+            if (sourceTab?.operation != null || (sourceTab == null && anyLocalRunning())) {
                 log(DiagnosticLogPolicy.Level.WARNING, text(R.string.local_terminal_usb_blocked))
                 return null
             }
@@ -3393,7 +3474,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                     coroutineContext.ensureActive()
-                    context.block()
+                    withContext(terminalWorker.asContextElement(sourceTab)) { context.block() }
                 } catch (abort: OperationAbort) {
                     result.set(abort.outcome)
                 } catch (cancelled: CancellationException) {
@@ -3404,13 +3485,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     log(text(R.string.operation_error, message))
                 }
             }
-            terminalOperationId = id.takeIf { terminalSubmission.get() == true }
-            if (terminalOperationId != null) {
+            transportTab = sourceTab
+            terminalOperationId = id.takeIf { sourceTab != null }
+            if (sourceTab != null) {
                 val route = submittedTarget.get() ?: when (requiredTransport) {
                     UsbOperationAdmission.RequiredTransport.FASTBOOT -> "FASTBOOT"
                     else -> "ADB"
                 }
-                terminalRun = TerminalRun(route, local = false)
+                sourceTab.run = TerminalRun(route, local = false)
             }
             activeServiceOperation = task
             operationJob = task.job
@@ -3492,19 +3574,24 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         .onFailure { log(text(R.string.rev20_state_save_failed, it.message ?: it.javaClass.simpleName)) }
                 }
             }
-            if (terminalOperationId == task.id) {
+            val finishedTab = transportTab
+            if (terminalOperationId == task.id && finishedTab != null) {
                 val terminalResult = when (kind) {
                     OperationOutcomeKind.SUCCESS -> text(R.string.rev26_terminal_completed)
                     OperationOutcomeKind.CANCELLED -> text(R.string.operation_cancelled)
                     OperationOutcomeKind.VERIFY_PENDING -> message
                     else -> null // Failure is emitted by the journal below.
                 }
-                synchronized(logLock) { terminalResult?.let(::appendTerminalLocked) }
+                synchronized(logLock) { terminalResult?.let { appendTerminalLocked(it, finishedTab) } }
                 terminalOperationId = null
-                terminalRun = null
+                finishedTab.run = null
+                transportTab = null
+                sessionChanged()
             }
             postOperationProgress(OperationProgress(task.title, percent, message, finished = true, success = successful, outcome = kind))
-            if (kind == OperationOutcomeKind.FAILED || kind == OperationOutcomeKind.INTERRUPTED) log("❌ $message")
+            if (kind == OperationOutcomeKind.FAILED || kind == OperationOutcomeKind.INTERRUPTED) {
+                logInternal("❌ $message", null, destination = finishedTab)
+            }
             diagnosticSessionTracker.recordOperationFinished(task.title, kind.name)
             persistSessionSummary()
             _operationActive.postValue(false)
@@ -3573,7 +3660,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         viewModelCleared.set(true)
-        cancelLocalTerminalCommand()
+        cancelAllLocalTerminals()
         localTerminalScope.cancel()
         workspaceImport.close()
         mainHandler.removeCallbacksAndMessages(null)

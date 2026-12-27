@@ -543,6 +543,17 @@
                     app:cornerRadius="12dp"
                     app:strokeColor="@color/text_primary"
                     app:strokeWidth="1dp" />
+            <TextView
+                android:id="@+id/btnTerminalSessions"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:gravity="center"
+                android:textColor="@color/accent"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:contentDescription="@string/terminal_sessions"
+                android:tooltipText="@string/terminal_sessions"
+                android:background="?attr/selectableItemBackgroundBorderless" />
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnTerminalPalette"
                 android:layout_width="48dp"

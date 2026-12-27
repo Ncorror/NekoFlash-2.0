@@ -364,10 +364,10 @@ internal class LocalShell(
         val workingDirectory = cwd?.takeIf(File::isDirectory) ?: activeHome
         val homeDirectory = activeHome
         val binDirectory = File(homeDirectory, "bin")
-        check(binDirectory.isDirectory || binDirectory.mkdirs()) { "Cannot create terminal bin directory" }
+        check(binDirectory.isDirectory || binDirectory.mkdirs() || binDirectory.isDirectory) { "Cannot create terminal bin directory" }
         val temporaryDirectory = File(homeDirectory, "tmp")
-        check(temporaryDirectory.isDirectory || temporaryDirectory.mkdirs()) { "Cannot create terminal temporary directory" }
-        fun writeExecutable(name: String, content: String) {
+        check(temporaryDirectory.isDirectory || temporaryDirectory.mkdirs() || temporaryDirectory.isDirectory) { "Cannot create terminal temporary directory" }
+        fun writeExecutable(name: String, content: String) = synchronized(helperLock) {
             val file = File(binDirectory, name)
             if (!file.exists() || file.readText() != content) file.writeText(content)
             check(file.setExecutable(true, true) || file.canExecute()) { "Cannot make terminal helper executable: $file" }
@@ -850,6 +850,7 @@ esac
     }
 
     private companion object {
+        val helperLock = Any()
         const val MAX_OUTPUT_LINES = 200
         const val MAX_TEXT_PREVIEW_CHARS = 8_192
         const val MAX_TEXT_OUTPUT_CHARS = 65_536

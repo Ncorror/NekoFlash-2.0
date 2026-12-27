@@ -16,7 +16,7 @@ welcome = welcome_file.read_text(encoding='utf-8')
 assert welcome_file.is_file()
 assert test_file.is_file()
 assert 'TerminalWelcomeMessage.build(application)' in vm
-assert 'private val transcript = TerminalTranscript().apply {' in vm
+assert 'val transcript = TerminalTranscript().apply {' in vm and 'private class TerminalTab(' in vm
 assert 'private val transcript = TerminalTranscript()\n' not in vm
 assert 'item.text == welcomeText' in adapter
 assert 'setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)' in adapter

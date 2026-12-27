@@ -115,7 +115,8 @@ assert 'env["PATH"] = paths.joinToString(":")' in local_shell
 assert 'NEKO_USE_DEVICE_BINARIES' not in local_shell
 assert 'device_binaries_enabled' not in vm
 assert 'TerminalWelcomeMessage.build(application)' in vm
-assert 'private val transcript = TerminalTranscript().apply {' in vm
+assert 'val transcript = TerminalTranscript().apply {' in vm and 'private class TerminalTab(' in vm
+assert 'terminalWorker.asContextElement(tab)' in vm and 'tab.transcript.append(message)' in vm
 assert 'initialLines = emptyList<String>()' in vm
 usb_cancel = main.split('private fun requestOperationCancelFromUi()', 1)[1].split('private fun ', 1)[0]
 assert 'viewModel.cancelActiveOperation()' in usb_cancel and 'cancelLocalTerminalCommand' not in usb_cancel

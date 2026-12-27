@@ -98,7 +98,7 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     'd7d61710e07fee3ce87484621d14b3eab4b6b87d',
     # Wi-Fi reader EOF releases the current session. Preserve operation admission and USB errors.
     'd709847e114fdd33fb94528c0c1766194b451ac2',
-    '3685511e0f0f269dedbc77b3ee9f8533967220ab')
+    'fe1836b5ed818f944ffcc92b35866a3080c8f4dc')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)
@@ -201,7 +201,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
             assert 'TerminalWelcomeMessage.build(application)' in vm
             assert 'internal fun logLocalTerminal(message: String) = log("> $message")' in vm
         elif vm_blob in terminal_shell_local_workspace_vm_blobs:
-            assert 'private val transcript = TerminalTranscript().apply {' in vm
+            assert 'val transcript = TerminalTranscript().apply {' in vm
             assert 'initialLines = emptyList<String>()' in vm
             assert 'line = if (explicitLocal) "local $command" else command' in vm
             assert 'onShellOutput = { line ->' in vm and 'logLocalTerminal("[Local] $line")' in vm

@@ -218,6 +218,10 @@
     <string name="local_terminal_copy_progress">Copying %1$s of %2$s</string>
     <string name="terminal_palette">Commands and history</string>
     <string name="terminal_search_hint">Command or local path</string>
+    <string name="terminal_sessions">Terminal sessions</string>
+    <string name="terminal_session_number">Session %1$d</string>
+    <string name="terminal_new_session">New session</string>
+    <string name="terminal_close_session">Close session %1$d</string>
     <string name="terminal_paste_single">Control characters cannot be pasted into a shell.</string>
     <string name="terminal_paste_next">Paste line (%1$d) · hold to clear</string>
     <string name="terminal_input_rejected">Input not sent. Check the session and input length.</string>

@@ -112,7 +112,7 @@ Shell v2 receives the current window size in a separate packet (ID 5). Only the 
 
 ### Cleanup after [build 990](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51869119787)
 
-Commit `cf4c66e` passed 591 JVM tests, lint and 38 installed tests on each of API 26 and 34. Cleanup keeps the header search as the single entry to commands and history, removes unused transport wrappers, and keeps the diagnostic JSON schema. The one-shot shell now always tracks its working directory. Terminal checks still pending on phones include Gboard paste, rotation, local su/exit, and real USB and Wi-Fi ADB resize, interrupt and disconnect. Further work includes session switching with independent drafts and history, and a stable signing identity for preview updates.
+Commit `cf4c66e` passed 591 JVM tests, lint and 38 installed tests on each of API 26 and 34. Cleanup keeps the header search as the single entry to commands and history, removes unused transport wrappers, and keeps the diagnostic JSON schema. The one-shot shell now always tracks its working directory. Terminal checks still pending on phones include Gboard paste, rotation, local su/exit, and real USB and Wi-Fi ADB resize, interrupt and disconnect. Preview signing still needs a stable identity.
 
 ### Interactive shell editing and progress
 
@@ -127,6 +127,12 @@ Live and completed shell rows share prompt and command colors. Explicit ANSI for
 ### Terminal editing after Engine 994 (9042b5e)
 
 Tab completes a shared prefix or a local path at the caret. Search replaces the current line. History restores the original selection. Pinch to change the saved text size. Verify pinch and Gboard on hardware alongside the deferred background and ADB checks.
+
+### Multiple terminal sessions · feature/terminal-engine-v3
+
+Engine 996 (7c38e81) passed 598 JVM tests, lint and both installed suites. The session switcher keeps per-session shell state, drafts, selections, command history and transcripts in the ViewModel. Local processes remain active when hidden. The USB or wireless transport belongs to one operation at a time. Only its session receives interactive device input. Storage and diagnostic files remain shared.
+
+Tap the number to create, select or close an idle session. Hold to cycle. Closing the panel preserves sessions. Ending the task or killing the process does not provide persistent shells. Hardware checks remain deferred for Gboard, long background runs and ADB over USB and wireless.
 
 ### After the terminal · community request for simg2img
 

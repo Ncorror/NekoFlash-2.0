@@ -218,6 +218,10 @@
     <string name="local_terminal_copy_progress">Скопировано %1$s из %2$s</string>
     <string name="terminal_palette">Команды и история</string>
     <string name="terminal_search_hint">Команда или локальный путь</string>
+    <string name="terminal_sessions">Сессии терминала</string>
+    <string name="terminal_session_number">Сессия %1$d</string>
+    <string name="terminal_new_session">Новая сессия</string>
+    <string name="terminal_close_session">Закрыть сессию %1$d</string>
     <string name="terminal_paste_single">Управляющие символы при вставке не передаются.</string>
     <string name="terminal_paste_next">Вставить строку (%1$d) · удержи для сброса</string>
     <string name="terminal_input_rejected">Ввод не отправлен. Проверь сессию и длину текста.</string>

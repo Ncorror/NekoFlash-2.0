@@ -89,6 +89,17 @@ internal class PtyInputEditText @JvmOverloads constructor(
             invalidate()
         }
     private var live: Any? = null
+    private var generation = 0L
+
+    // Two command editors both have null PTY identity. Retire the old IME anyway.
+    fun switchEditor() {
+        generation++
+        discardPaste()
+        composing = ""
+        previousRawMode = null
+        resetModifiers?.invoke()
+        if (isFocused) context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+    }
     val displayedSession: Any? get() = live
     private var echo: CharSequence = ""
     private var echoCaret = 0
@@ -300,6 +311,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         val owner = live
+        val opened = generation
         return object : InputConnectionWrapper(base, true) {
             // Some keyboards compose the shortcut letter and then commit it again.
             private var swallowed: String? = null
@@ -336,7 +348,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             }
 
             override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 val next = editedText(text) ?: return true
                 if (shortcutText(text, true)) return true
                 if (!raw()) {
@@ -349,7 +361,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             }
 
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 val next = editedText(text) ?: return true
                 if (shortcutText(text, false)) return true
                 if (!raw()) {
@@ -374,14 +386,14 @@ internal class PtyInputEditText @JvmOverloads constructor(
             override fun replaceText(
                 start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?
             ): Boolean {
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 if (raw()) return commitText(text, newCursorPosition)
                 val clean = editedText(text) ?: return true
                 return super.replaceText(start, end, clean, newCursorPosition, textAttribute)
             }
 
             override fun performContextMenuAction(id: Int): Boolean {
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
                     if (batchDepth > 0) bulkEdit = true
                     return onTextContextMenuItem(id)
@@ -391,7 +403,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
 
             override fun finishComposingText(): Boolean {
                 swallowed = null
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 if (!raw()) {
                     composing = ""
                     return super.finishComposingText()
@@ -403,7 +415,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             private fun deletePtyText(
                 beforeLength: Int, afterLength: Int, inCodePoints: Boolean
             ): Boolean {
-                if (owner !== live || !current() || beforeLength < 0 || afterLength < 0) return false
+                if (opened != generation || owner !== live || !current() || beforeLength < 0 || afterLength < 0) return false
                 val planned = PtyInputDelta.deletion(
                     composing, beforeLength, afterLength, inCodePoints
                 )
@@ -415,7 +427,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             }
 
             override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 if (!raw()) {
                     composing = ""
                     return super.deleteSurroundingText(beforeLength, afterLength)
@@ -427,7 +439,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
                 beforeLength: Int,
                 afterLength: Int
             ): Boolean {
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 if (!raw()) {
                     composing = ""
                     return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
@@ -436,7 +448,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             }
 
             override fun performEditorAction(actionCode: Int): Boolean {
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 if (bulkEdit) return true
                 if (actionCode == EditorInfo.IME_ACTION_SEND || actionCode == EditorInfo.IME_ACTION_DONE) {
                     return enter()
@@ -445,7 +457,7 @@ internal class PtyInputEditText @JvmOverloads constructor(
             }
 
             override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (owner !== live || !current()) return false
+                if (opened != generation || owner !== live || !current()) return false
                 if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
                     return bulkEdit || event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || enter()
                 }

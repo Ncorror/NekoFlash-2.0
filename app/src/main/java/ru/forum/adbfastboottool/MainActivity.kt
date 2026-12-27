@@ -392,6 +392,17 @@ class MainActivity : AppCompatActivity() {
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
         viewModel = DeviceSessionStore.attachUi(application)
         viewModelReady = true
+        if (savedInstanceState == null) restoreTerminalDraft()
+        findViewById<TextView>(R.id.btnTerminalSessions).apply {
+            text = viewModel.terminalId.toString()
+            setOnClickListener { showTerminalSessions() }
+            setOnLongClickListener {
+                val tabs = viewModel.terminalTabs()
+                if (tabs.size == 1) showTerminalSessions()
+                else switchTerminal(tabs[(tabs.indexOfFirst { it.id == viewModel.terminalId } + 1) % tabs.size].id)
+                true
+            }
+        }
         terminalControls = TerminalControls(this, viewModel, etCommand, commandHistory, ::navigateHistory, ::showUsbPanel)
         etCommand.sessionIdentity = { viewModel.interactiveIdentity() }
         consoleDockController.showExtraKeys(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -1144,7 +1155,8 @@ class MainActivity : AppCompatActivity() {
             viewModel.appendLocalTerminalOutput(getString(R.string.terminal_bare, raw))
             return
         }
-        if (viewModel.terminalRun != null || viewModel.operationActive.value == true) {
+        if (viewModel.terminalRun != null ||
+            (viewModel.operationActive.value == true && !viewModel.otherTerminalOwnsTransport)) {
             // A draft is never queued. A second Enter after completion is required.
             terminalControls.busy()
             return
@@ -1169,7 +1181,13 @@ class MainActivity : AppCompatActivity() {
             interactiveAdbShellActive = viewModel.isInteractiveAdbShellActive(),
         )
         if (route !is TerminalCommandRoutingPolicy.Route.Local &&
-            route !is TerminalCommandRoutingPolicy.Route.FastbootShell) acceptTerminalLine(raw)
+            route !is TerminalCommandRoutingPolicy.Route.FastbootShell) {
+            if (viewModel.otherTerminalOwnsTransport) {
+                terminalControls.busy()
+                return
+            }
+            acceptTerminalLine(raw)
+        }
         when (route) {
             is TerminalCommandRoutingPolicy.Route.Local -> runLocalTerminal(raw, route.command)
             is TerminalCommandRoutingPolicy.Route.Adb -> handleAdbTerminalCommand(route.command)
@@ -2113,6 +2131,80 @@ class MainActivity : AppCompatActivity() {
         return drop(word.length)
     }
 
+    private fun rememberTerminalDraft() {
+        val draft = viewModel.terminalDraft
+        draft.history.clear()
+        draft.history.addAll(commandHistory)
+        draft.index = historyIndex
+        draft.held = historyDraft
+        draft.anchor = draftAnchor
+        draft.focus = draftFocus
+        // Raw PTY echo is drawn separately and never appears in this Editable.
+        draft.input = etCommand.text.toString()
+        draft.start = etCommand.selectionStart
+        draft.end = etCommand.selectionEnd
+        val layout = rvConsoleOutput.layoutManager as? LinearLayoutManager ?: return
+        draft.scrollRow = if (consoleFollowTail) -1 else layout.findFirstVisibleItemPosition()
+        draft.scrollOffset = layout.findViewByPosition(draft.scrollRow)?.let { it.top - rvConsoleOutput.paddingTop } ?: 0
+    }
+
+    private fun restoreTerminalDraft() {
+        val draft = viewModel.terminalDraft
+        commandHistory.clear()
+        commandHistory.addAll(draft.history)
+        historyIndex = draft.index.coerceIn(0, commandHistory.size)
+        historyDraft = draft.held
+        draftAnchor = draft.anchor
+        draftFocus = draft.focus
+        etCommand.setText(draft.input)
+        etCommand.setSelection(draft.start.coerceIn(0, draft.input.length), draft.end.coerceIn(0, draft.input.length))
+    }
+
+    internal fun switchTerminal(id: Int?, closeCurrent: Boolean = false) {
+        if (id == viewModel.terminalId) return
+        consoleSelection.finish()
+        rememberTerminalDraft()
+        if (!viewModel.selectTerminal(id, closeCurrent)) return
+        terminalControls.switching()
+        etCommand.switchEditor()
+        followConsoleAfterCommand = false
+        pendingConsoleSnapshot = null
+        rvConsoleOutput.stopScroll()
+        val draft = viewModel.terminalDraft
+        consoleFollowTail = draft.scrollRow < 0
+        restoreTerminalDraft()
+        findViewById<TextView>(R.id.btnTerminalSessions).text = viewModel.terminalId.toString()
+        viewModel.publishSelectedTerminal()
+        flushConsoleRender(pinToBottom = draft.scrollRow < 0, pinToTop = draft.scrollRow >= 0)
+        if (draft.scrollRow >= 0) {
+            (rvConsoleOutput.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(
+                draft.scrollRow.coerceAtMost((consoleLogAdapter.itemCount - 1).coerceAtLeast(0)), draft.scrollOffset)
+        }
+        renderTerminalOperationStatus()
+    }
+
+    internal fun showTerminalSessions(): androidx.appcompat.app.AlertDialog {
+        val tabs = viewModel.terminalTabs()
+        val current = viewModel.terminalId
+        return AppPanel(this, R.string.terminal_sessions, R.drawable.ic_panel_layers).apply {
+            tabs.forEach { tab ->
+                val title = getString(R.string.terminal_session_number, tab.id)
+                val detail = listOfNotNull(tab.running, tab.path).joinToString(" · ")
+                row(if (tab.id == current) "✓ $title" else title, R.drawable.ic_panel_terminal, detail) {
+                    switchTerminal(tab.id)
+                }
+            }
+            if (tabs.size > 1 && viewModel.terminalRun == null) {
+                val index = tabs.indexOfFirst { it.id == current }
+                val next = tabs[if (index == 0) 1 else index - 1]
+                row(getString(R.string.terminal_close_session, current), R.drawable.ic_close, destructive = true) {
+                    if (current == viewModel.terminalId) switchTerminal(next.id, closeCurrent = true)
+                }
+            }
+            primary(R.string.terminal_new_session, R.drawable.ic_panel_terminal) { switchTerminal(null) }
+        }.show()
+    }
+
     private fun addToHistory(command: String) {
         if (command.length <= 2048 && commandHistory.lastOrNull() != command) {
             commandHistory.add(command)
@@ -3011,6 +3103,7 @@ class MainActivity : AppCompatActivity() {
         if (!viewModelReady || !consoleDockController.isExpanded) return
         val protocol = viewModel.adbProtocol ?: return
         val owner = protocol.interactiveIdentity ?: return
+        if (owner !== viewModel.interactiveIdentity()) return
         val frame = findViewById<View>(R.id.inlineConsole)
         val width = frame.width - rvConsoleOutput.paddingLeft - rvConsoleOutput.paddingRight
         val height = frame.height - rvConsoleOutput.paddingTop - rvConsoleOutput.paddingBottom
@@ -5699,6 +5792,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (::consoleSelection.isInitialized) consoleSelection.finish()
+        if (viewModelReady) rememberTerminalDraft()
         if (viewModelReady) viewModel.flushDiagnostics("ACTIVITY_BACKGROUND_FLUSH", terminal = false)
         endWelcomeSessionIfTaskClosing()
         super.onStop()
@@ -5734,7 +5828,7 @@ class MainActivity : AppCompatActivity() {
         localScriptConfirmationDialog = null
         if (!isChangingConfigurations && viewModelReady) {
             viewModel.workspaceImport.cancel()
-            viewModel.cancelLocalTerminalCommand()
+            viewModel.cancelAllLocalTerminals()
         }
         if (!isChangingConfigurations && viewModelReady) {
             viewModel.flushDiagnostics("ACTIVITY_DESTROY", terminal = false)

@@ -108,6 +108,12 @@ internal class TerminalControls(
         render()
     }
 
+    fun switching() {
+        completionJob?.cancel()
+        busyNotice?.cancel()
+        keypad.reset()
+    }
+
     private fun sendControl(owner: Any?, code: Int) {
         if (owner != null && owner === vm.interactiveIdentity()) {
             editor.sendControl(code)
@@ -147,6 +153,7 @@ internal class TerminalControls(
 
     private fun complete() {
         completionJob?.cancel()
+        val tab = vm.terminalId
         val edit = draft()
         val prefix = edit.prefix
         val cwd = vm.localShell.workingDirectory
@@ -160,7 +167,7 @@ internal class TerminalControls(
             val paths = withContext(Dispatchers.IO) {
                 runCatching { TerminalInput.paths(prefix, cwd, vm.localTerminalHome) }.getOrDefault(emptyList())
             }
-            if (draft() != edit || vm.interactiveIdentity() != null || !editor.isShown ||
+            if (vm.terminalId != tab || draft() != edit || vm.interactiveIdentity() != null || !editor.isShown ||
                 vm.localShell.workingDirectory != cwd || !screen.hasWindowFocus()) return@launch
             val value = if (paths.isEmpty()) candidate else if (paths.size == 1) paths.single()
                 else if (paths.size >= 20) null
@@ -245,6 +252,7 @@ internal class TerminalControls(
     }
 
     private fun search(edit: TerminalInput.Edit, completing: Boolean): AlertDialog {
+        val tab = vm.terminalId
         val field = EditText(screen).apply {
             hint = screen.getText(R.string.terminal_search_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -288,7 +296,7 @@ internal class TerminalControls(
         list.setOnItemClickListener { _, _, index, _ ->
             val selected = results.getItem(index)
             dialog.dismiss()
-            insert(edit, selected, completing)
+            if (vm.terminalId == tab) insert(edit, selected, completing)
         }
         field.doAfterTextChanged { update() }
         dialog.setOnDismissListener { lookup?.cancel() }

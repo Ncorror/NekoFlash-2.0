@@ -532,6 +532,7 @@ class TerminalAndImportAndroidTest {
                     }
                 }
                 val owner = requireNotNull(vm().interactiveIdentity())
+                exerciseSessionSwitch(scenario, owner)
                 val progress = "printf 'stage-1\\r'; sleep 2; printf '\\033[2Kstage-2\\n'\n"
                 assertTrue(vm().sendTerminalKeys(progress.toByteArray()))
                 waitUntil("live progress before newline") {
@@ -571,6 +572,69 @@ class TerminalAndImportAndroidTest {
             }
         } finally {
             prefs.edit().putString("last_window", previousWindow).commit()
+        }
+    }
+
+    private fun exerciseSessionSwitch(scenario: ActivityScenario<MainActivity>, owner: Any) {
+        val first = vm().terminalId
+        val startDir = vm().localShell.prompt()
+        assertTrue(vm().sendTerminalKeys("sleep 1; echo first-\$NF_TEST\n".toByteArray()))
+        lateinit var panel: AlertDialog
+        scenario.onActivity { activity ->
+            panel = activity.showTerminalSessions()
+            val label = activity.getString(R.string.terminal_new_session)
+            panel.window!!.decorView.descendants.filterIsInstance<TextView>().first { it.text.toString() == label }
+                .let { button -> assertTrue(button.performClick()) }
+            assertNotEquals(first, vm().terminalId)
+            assertNull(vm().interactiveIdentity())
+            command(activity, "cd /")
+        }
+        val second = vm().terminalId
+        waitUntil("second independent cwd") { vm().terminalRun == null && vm().localShell.prompt() == "/" }
+        scenario.onActivity { activity ->
+            val editor = activity.findViewById<PtyInputEditText>(R.id.etCommand)
+            editor.setText("echo second-draft")
+            editor.setSelection(5, 11)
+            val oldIme = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+            activity.switchTerminal(null)
+            assertFalse(oldIme.commitText("stale", 1))
+            assertEquals("", editor.text.toString())
+            assertEquals("~", vm().localShell.prompt())
+            command(activity, "sh")
+        }
+        waitUntil("two live PTYs") { vm().interactiveIdentity()?.let { it !== owner } == true }
+        val third = vm().terminalId
+        assertTrue(vm().sendTerminalKeys("echo third-only\n".toByteArray()))
+        waitUntil("third reply") { vm().terminalSnapshot().contains("third-only") }
+        scenario.onActivity { activity ->
+            panel = activity.showTerminalSessions()
+        }
+        AndroidUiCapture.save(scenario, "terminal-sessions.png")
+        scenario.onActivity { activity ->
+            panel.dismiss()
+            assertTrue(activity.findViewById<View>(R.id.btnTerminalSessions).performLongClick())
+            assertEquals(first, vm().terminalId)
+            assertSame(owner, vm().interactiveIdentity())
+            assertEquals(startDir, vm().localShell.prompt())
+        }
+        waitUntil("first PTY kept running") { vm().terminalSnapshot().contains("first-retained") }
+        assertFalse(vm().terminalSnapshot().any { "third-only" in it })
+        scenario.onActivity { it.switchTerminal(third) }
+        assertTrue(vm().sendTerminalKeys("exit\n".toByteArray()))
+        waitUntil("third session stopped") { vm().terminalRun == null }
+        scenario.onActivity { activity ->
+            activity.switchTerminal(second, closeCurrent = true)
+            val editor = activity.findViewById<PtyInputEditText>(R.id.etCommand)
+            assertEquals("echo second-draft", editor.text.toString())
+            assertEquals(5, editor.selectionStart)
+            assertEquals(11, editor.selectionEnd)
+            assertEquals("/", vm().localShell.prompt())
+            assertTrue(editor.onKeyDown(KeyEvent.KEYCODE_DPAD_UP, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)))
+            assertEquals("cd /", editor.text.toString())
+            assertFalse(vm().terminalSnapshot().any { "third-only" in it || "first-retained" in it })
+            activity.switchTerminal(first, closeCurrent = true)
+            assertSame(owner, vm().interactiveIdentity())
+            assertEquals(1, vm().terminalTabs().size)
         }
     }
 
