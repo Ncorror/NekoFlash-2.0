@@ -72,7 +72,7 @@ def build(abi):
         run(bash, "./configure", "--build=x86_64-pc-linux-gnu", "--host=" + target,
             "--enable-static-link", "--disable-nls", "--without-bash-malloc",
             env=dict(os.environ, CC=prefix+"gcc", AR=prefix+"ar", RANLIB=prefix+"ranlib",
-                     CC_FOR_BUILD="gcc", CFLAGS="-Os -std=gnu17", LDFLAGS="-static " + flags,
+                     CC_FOR_BUILD="gcc", CFLAGS="-Os -std=gnu17 -fcommon", LDFLAGS="-static " + flags,
                      bash_cv_getcwd_malloc="yes", bash_cv_func_sigsetjmp="present"))
         run(bash, "make", "-j2", "CC_FOR_BUILD=gcc -std=gnu17", "CFLAGS_FOR_BUILD=-O2 -std=gnu17", "bash")
         box = work / "busybox-1.38.0"
