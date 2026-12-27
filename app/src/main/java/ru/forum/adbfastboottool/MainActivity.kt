@@ -394,7 +394,7 @@ class MainActivity : AppCompatActivity() {
         viewModelReady = true
         if (savedInstanceState == null) restoreTerminalDraft()
         findViewById<TextView>(R.id.btnTerminalSessions).apply {
-            text = viewModel.terminalId.toString()
+            updateSessionNumber()
             setOnClickListener { showTerminalSessions() }
             setOnLongClickListener {
                 val tabs = viewModel.terminalTabs()
@@ -2131,6 +2131,13 @@ class MainActivity : AppCompatActivity() {
         return drop(word.length)
     }
 
+    private fun updateSessionNumber() {
+        findViewById<TextView>(R.id.btnTerminalSessions).apply {
+            text = String.format(resources.configuration.locales[0], "[%d]", viewModel.terminalId)
+            contentDescription = getString(R.string.terminal_session_number, viewModel.terminalId)
+        }
+    }
+
     private fun rememberTerminalDraft() {
         val draft = viewModel.terminalDraft
         draft.history.clear()
@@ -2173,7 +2180,7 @@ class MainActivity : AppCompatActivity() {
         val draft = viewModel.terminalDraft
         consoleFollowTail = draft.scrollRow < 0
         restoreTerminalDraft()
-        findViewById<TextView>(R.id.btnTerminalSessions).text = viewModel.terminalId.toString()
+        updateSessionNumber()
         viewModel.publishSelectedTerminal()
         flushConsoleRender(pinToBottom = draft.scrollRow < 0, pinToTop = draft.scrollRow >= 0)
         if (draft.scrollRow >= 0) {

@@ -583,7 +583,7 @@ class TerminalAndImportAndroidTest {
         scenario.onActivity { activity ->
             panel = activity.showTerminalSessions()
             val label = activity.getString(R.string.terminal_new_session)
-            panel.window!!.decorView.descendants.filterIsInstance<TextView>().first { it.text.toString() == label }
+            (panel.window!!.decorView as android.view.ViewGroup).descendants.filterIsInstance<TextView>().first { it.text.toString() == label }
                 .let { button -> assertTrue(button.performClick()) }
             assertNotEquals(first, vm().terminalId)
             assertNull(vm().interactiveIdentity())

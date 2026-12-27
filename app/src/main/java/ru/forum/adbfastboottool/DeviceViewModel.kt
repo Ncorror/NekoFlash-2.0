@@ -495,7 +495,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val answer: CompletableDeferred<Boolean>,
     )
     private var localScriptConfirmationState: LocalScriptConfirmation? = null
-    @Volatile private var localScriptFastbootActive = false
     @Volatile private var localScriptExecutionActive = false
     @Volatile private var localScriptServiceOwned = false
     private val transportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1713,157 +1712,152 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         checkCancelled()
-        localScriptFastbootActive = true
-        try {
-            if (wipe) {
-                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                val vbmetaFlash = wipeSteps.filterIsInstance<FastbootExecutionStep.Flash>()
-                    .firstOrNull { it.partition in setOf("vbmeta", "vbmeta_a", "vbmeta_b") }
-                val patchedVbmeta = if ((disableVerity || disableVerification) && vbmetaFlash != null) {
-                    FastbootVbmeta.createPatchedCopy(
-                        source = vbmetaFlash.file,
-                        temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
-                        disableVerity = disableVerity,
-                        disableVerification = disableVerification,
-                    )
-                } else null
-                try {
-                    val plan = wipeSteps.map { step ->
-                        if (patchedVbmeta != null && step === vbmetaFlash) {
-                            (step as FastbootExecutionStep.Flash).copy(file = patchedVbmeta)
-                        } else step
-                    }
-                    executeFastbootHostPlan(proto, plan, sparseLimit, checkCancelled) { error(it) }
-                } finally {
-                    patchedVbmeta?.delete()
+        if (wipe) {
+            if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+            val vbmetaFlash = wipeSteps.filterIsInstance<FastbootExecutionStep.Flash>()
+                .firstOrNull { it.partition in setOf("vbmeta", "vbmeta_a", "vbmeta_b") }
+            val patchedVbmeta = if ((disableVerity || disableVerification) && vbmetaFlash != null) {
+                FastbootVbmeta.createPatchedCopy(
+                    source = vbmetaFlash.file,
+                    temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
+                    disableVerity = disableVerity,
+                    disableVerification = disableVerification,
+                )
+            } else null
+            try {
+                val plan = wipeSteps.map { step ->
+                    if (patchedVbmeta != null && step === vbmetaFlash) {
+                        (step as FastbootExecutionStep.Flash).copy(file = patchedVbmeta)
+                    } else step
                 }
-                return FastbootShellBridge.Result(0, listOf("✅ Fastboot host plan completed"))
+                executeFastbootHostPlan(proto, plan, sparseLimit, checkCancelled) { error(it) }
+            } finally {
+                patchedVbmeta?.delete()
             }
-            val outcome = when (verb) {
-                "devices" -> {
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    val actual = currentUsbSerial() ?: proto.getVar("serialno") ?: "unknown"
-                    FastbootShellBridge.Result(0, listOf("$actual	fastboot"))
-                }
-                "getvar" -> {
-                    val key = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "getvar KEY"))
-                    if (!key.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.rom_script_var_name, key))
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (key.equals("all", ignoreCase = true)) {
-                        val snapshot = proto.getVarAll() ?: return FastbootShellBridge.Result(1, listOf("❌ getvar all failed or returned an incomplete response"))
-                        if (!snapshot.complete || !snapshot.finalStatus.equals("OKAY", true)) {
-                            return FastbootShellBridge.Result(1, listOf("❌ getvar all was incomplete: ${snapshot.finalStatus}"))
-                        }
-                        FastbootShellBridge.Result(0, snapshot.variables.toSortedMap().map { "(bootloader) ${it.key}: ${it.value}" })
-                    } else {
-                        val value = proto.getVar(key) ?: return FastbootShellBridge.Result(1, listOf("❌ getvar:$key failed or returned no value"))
-                        FastbootShellBridge.Result(0, listOf("(bootloader) $key: $value"))
-                    }
-                }
-                "flash" -> {
-                    val partition = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
-                    if (!partition.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.notice_partition_invalid, partition))
-                    val imagePath = command.getOrNull(2) ?: return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
-                    if (command.size != 3) return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
-                    val requestedSlot = slot?.removePrefix("_")?.lowercase(Locale.US)
-                    if (requestedSlot != null && requestedSlot !in setOf("all", "other") &&
-                        !(requestedSlot.length == 1 && requestedSlot[0] in 'a'..'z')) {
-                        return usageError(text(R.string.notice_slot_invalid, requestedSlot))
-                    }
-                    val image = File(imagePath).let { if (it.isAbsolute) it else File(workingDirectory, imagePath) }.canonicalFile
-                    if (!image.isFile || !image.canRead()) return FastbootShellBridge.Result(1, listOf(text(R.string.notice_path_missing, image.path)))
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    val explicitTarget = FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
-                    // Exact partition names win over --slot, consistent with Quick/Mass Flash.
-                    val targetPartitions = if (explicitTarget) listOf(partition)
-                    else proto.resolveSlotPartitionTargets(partition, requestedSlot)
-                        ?: return FastbootShellBridge.Result(1, listOf(text(R.string.rom_script_target_unresolved, partition)))
-                    val lines = mutableListOf<String>()
-                    for (targetPartition in targetPartitions) {
-                        if (!beginScriptOperation()) return FastbootShellBridge.Result(1, lines + "❌ Fastboot session is not ready before flash:$targetPartition")
-                        val patchedVbmeta = if (
-                            (disableVerity || disableVerification) &&
-                            targetPartition in setOf("vbmeta", "vbmeta_a", "vbmeta_b")
-                        ) {
-                            FastbootVbmeta.createPatchedCopy(
-                                source = image,
-                                temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
-                                disableVerity = disableVerity,
-                                disableVerification = disableVerification,
-                            )
-                        } else null
-                        val result = try {
-                            flashImage(proto, targetPartition, FirmwareSource.WorkspaceFile(patchedVbmeta ?: image), checkCancelled = checkCancelled)
-                        } finally {
-                            patchedVbmeta?.delete()
-                        }
-                        if (!result.success) return FastbootShellBridge.Result(1, lines + "❌ ${formatFlashFailure(targetPartition, result)}")
-                        val flagNote = if (patchedVbmeta != null) " (AVB flags updated in a private copy)" else ""
-                        lines += "✅ flash $targetPartition: ${image.name} (${result.dataBytesTransferred} bytes)$flagNote"
-                    }
-                    FastbootShellBridge.Result(0, lines)
-                }
-                "erase" -> {
-                    val partition = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
-                    if (!partition.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.notice_partition_invalid, partition))
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (command.size != 2) return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
-                    if (proto.sendCommand("erase:$partition")) FastbootShellBridge.Result(0, listOf("✅ erased $partition"))
-                    else FastbootShellBridge.Result(1, listOf("❌ erase $partition failed"))
-                }
-                "set_active", "--set-active" -> {
-                    val active = command.getOrNull(1)?.removePrefix("_")?.lowercase(Locale.US)
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    executeFastbootHostPlan(proto, listOf(FastbootExecutionStep.SetActive(active)), 0, checkCancelled) { error(it) }
-                    FastbootShellBridge.Result(0, listOf("✅ active slot updated through shared Fastboot host plan"))
-                }
-                "reboot", "reboot-bootloader", "reboot-edl", "continue" -> {
-                    val wire = when {
-                        verb == "reboot" && command.getOrNull(1) == "bootloader" -> "reboot-bootloader"
-                        verb == "reboot" && command.getOrNull(1) == "fastboot" -> "reboot:fastboot"
-                        verb == "reboot" && command.size > 1 -> return usageError(text(R.string.rom_script_reboot_target, command.drop(1).joinToString(" ")))
-                        else -> verb
-                    }
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (setActiveRequested) {
-                        executeFastbootHostPlan(proto, listOf(
-                            FastbootExecutionStep.SetActive(setActiveOption ?: slot)
-                        ), 0, checkCancelled) { error(it) }
-                    }
-                    if (proto.sendCommand(wire)) FastbootShellBridge.Result(0, listOf("✅ $wire accepted"))
-                    else FastbootShellBridge.Result(1, listOf("❌ $wire failed"))
-                }
-                "flashing", "oem" -> {
-                    val request = command.joinToString(" ")
-                    if (request.any { it.code !in 32..126 } || request.length > 256) {
-                        return usageError(text(R.string.rom_script_invalid_args, verb))
-                    }
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (proto.runTerminalCommand(request)) FastbootShellBridge.Result(0, listOf("✅ $request"))
-                    else FastbootShellBridge.Result(1, listOf("❌ $request failed"))
-                }
-                "boot" -> {
-                    val imagePath = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "boot FILE"))
-                    val image = File(imagePath).let { if (it.isAbsolute) it else File(workingDirectory, imagePath) }.canonicalFile
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (proto.downloadAndRun(image, "boot")) FastbootShellBridge.Result(0, listOf("✅ boot ${image.name}"))
-                    else FastbootShellBridge.Result(1, listOf("❌ boot ${image.name} failed"))
-                }
-                else -> usageError(text(R.string.rom_script_unknown_command, verb))
-            }
-            if (setActiveRequested && outcome.exitCode == 0 &&
-                verb !in setOf("set_active", "--set-active", "reboot", "reboot-bootloader", "reboot-edl", "continue")
-            ) {
-                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, outcome.lines + "❌ Fastboot is not ready to set the active slot")
-                executeFastbootHostPlan(proto, listOf(
-                    FastbootExecutionStep.SetActive(setActiveOption ?: slot)
-                ), 0, checkCancelled) { error(it) }
-                return outcome.copy(lines = outcome.lines + "✅ active slot updated")
-            }
-            return outcome
-        } finally {
-            localScriptFastbootActive = false
+            return FastbootShellBridge.Result(0, listOf("✅ Fastboot host plan completed"))
         }
+        val outcome = when (verb) {
+            "devices" -> {
+                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+                val actual = currentUsbSerial() ?: proto.getVar("serialno") ?: "unknown"
+                FastbootShellBridge.Result(0, listOf("$actual	fastboot"))
+            }
+            "getvar" -> {
+                val key = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "getvar KEY"))
+                if (!key.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.rom_script_var_name, key))
+                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+                if (key.equals("all", ignoreCase = true)) {
+                    val snapshot = proto.getVarAll() ?: return FastbootShellBridge.Result(1, listOf("❌ getvar all failed or returned an incomplete response"))
+                    if (!snapshot.complete || !snapshot.finalStatus.equals("OKAY", true)) {
+                        return FastbootShellBridge.Result(1, listOf("❌ getvar all was incomplete: ${snapshot.finalStatus}"))
+                    }
+                    FastbootShellBridge.Result(0, snapshot.variables.toSortedMap().map { "(bootloader) ${it.key}: ${it.value}" })
+                } else {
+                    val value = proto.getVar(key) ?: return FastbootShellBridge.Result(1, listOf("❌ getvar:$key failed or returned no value"))
+                    FastbootShellBridge.Result(0, listOf("(bootloader) $key: $value"))
+                }
+            }
+            "flash" -> {
+                val partition = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
+                if (!partition.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.notice_partition_invalid, partition))
+                val imagePath = command.getOrNull(2) ?: return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
+                if (command.size != 3) return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
+                val requestedSlot = slot?.removePrefix("_")?.lowercase(Locale.US)
+                if (requestedSlot != null && requestedSlot !in setOf("all", "other") &&
+                    !(requestedSlot.length == 1 && requestedSlot[0] in 'a'..'z')) {
+                    return usageError(text(R.string.notice_slot_invalid, requestedSlot))
+                }
+                val image = File(imagePath).let { if (it.isAbsolute) it else File(workingDirectory, imagePath) }.canonicalFile
+                if (!image.isFile || !image.canRead()) return FastbootShellBridge.Result(1, listOf(text(R.string.notice_path_missing, image.path)))
+                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+                val explicitTarget = FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
+                // Exact partition names win over --slot, consistent with Quick/Mass Flash.
+                val targetPartitions = if (explicitTarget) listOf(partition)
+                else proto.resolveSlotPartitionTargets(partition, requestedSlot)
+                    ?: return FastbootShellBridge.Result(1, listOf(text(R.string.rom_script_target_unresolved, partition)))
+                val lines = mutableListOf<String>()
+                for (targetPartition in targetPartitions) {
+                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, lines + "❌ Fastboot session is not ready before flash:$targetPartition")
+                    val patchedVbmeta = if (
+                        (disableVerity || disableVerification) &&
+                        targetPartition in setOf("vbmeta", "vbmeta_a", "vbmeta_b")
+                    ) {
+                        FastbootVbmeta.createPatchedCopy(
+                            source = image,
+                            temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
+                            disableVerity = disableVerity,
+                            disableVerification = disableVerification,
+                        )
+                    } else null
+                    val result = try {
+                        flashImage(proto, targetPartition, FirmwareSource.WorkspaceFile(patchedVbmeta ?: image), checkCancelled = checkCancelled)
+                    } finally {
+                        patchedVbmeta?.delete()
+                    }
+                    if (!result.success) return FastbootShellBridge.Result(1, lines + "❌ ${formatFlashFailure(targetPartition, result)}")
+                    val flagNote = if (patchedVbmeta != null) " (AVB flags updated in a private copy)" else ""
+                    lines += "✅ flash $targetPartition: ${image.name} (${result.dataBytesTransferred} bytes)$flagNote"
+                }
+                FastbootShellBridge.Result(0, lines)
+            }
+            "erase" -> {
+                val partition = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
+                if (!partition.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.notice_partition_invalid, partition))
+                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+                if (command.size != 2) return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
+                if (proto.sendCommand("erase:$partition")) FastbootShellBridge.Result(0, listOf("✅ erased $partition"))
+                else FastbootShellBridge.Result(1, listOf("❌ erase $partition failed"))
+            }
+            "set_active", "--set-active" -> {
+                val active = command.getOrNull(1)?.removePrefix("_")?.lowercase(Locale.US)
+                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+                executeFastbootHostPlan(proto, listOf(FastbootExecutionStep.SetActive(active)), 0, checkCancelled) { error(it) }
+                FastbootShellBridge.Result(0, listOf("✅ active slot updated through shared Fastboot host plan"))
+            }
+            "reboot", "reboot-bootloader", "reboot-edl", "continue" -> {
+                val wire = when {
+                    verb == "reboot" && command.getOrNull(1) == "bootloader" -> "reboot-bootloader"
+                    verb == "reboot" && command.getOrNull(1) == "fastboot" -> "reboot:fastboot"
+                    verb == "reboot" && command.size > 1 -> return usageError(text(R.string.rom_script_reboot_target, command.drop(1).joinToString(" ")))
+                    else -> verb
+                }
+                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+                if (setActiveRequested) {
+                    executeFastbootHostPlan(proto, listOf(
+                        FastbootExecutionStep.SetActive(setActiveOption ?: slot)
+                    ), 0, checkCancelled) { error(it) }
+                }
+                if (proto.sendCommand(wire)) FastbootShellBridge.Result(0, listOf("✅ $wire accepted"))
+                else FastbootShellBridge.Result(1, listOf("❌ $wire failed"))
+            }
+            "flashing", "oem" -> {
+                val request = command.joinToString(" ")
+                if (request.any { it.code !in 32..126 } || request.length > 256) {
+                    return usageError(text(R.string.rom_script_invalid_args, verb))
+                }
+                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+                if (proto.runTerminalCommand(request)) FastbootShellBridge.Result(0, listOf("✅ $request"))
+                else FastbootShellBridge.Result(1, listOf("❌ $request failed"))
+            }
+            "boot" -> {
+                val imagePath = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "boot FILE"))
+                val image = File(imagePath).let { if (it.isAbsolute) it else File(workingDirectory, imagePath) }.canonicalFile
+                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+                if (proto.downloadAndRun(image, "boot")) FastbootShellBridge.Result(0, listOf("✅ boot ${image.name}"))
+                else FastbootShellBridge.Result(1, listOf("❌ boot ${image.name} failed"))
+            }
+            else -> usageError(text(R.string.rom_script_unknown_command, verb))
+        }
+        if (setActiveRequested && outcome.exitCode == 0 &&
+            verb !in setOf("set_active", "--set-active", "reboot", "reboot-bootloader", "reboot-edl", "continue")
+        ) {
+            if (!beginScriptOperation()) return FastbootShellBridge.Result(1, outcome.lines + "❌ Fastboot is not ready to set the active slot")
+            executeFastbootHostPlan(proto, listOf(
+                FastbootExecutionStep.SetActive(setActiveOption ?: slot)
+            ), 0, checkCancelled) { error(it) }
+            return outcome.copy(lines = outcome.lines + "✅ active slot updated")
+        }
+        return outcome
     }
 
     private val _terminalSession = MutableLiveData<String?>(null)
@@ -2043,7 +2037,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     throw error
                 } finally {
                     localScriptExecutionActive = false
-                    localScriptFastbootActive = false
                     _localTerminalCopyProgress.postValue(null)
                 }
             } != null
@@ -2388,6 +2381,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun interruptInteractiveAdbShell() {
+        if (owner !== transportTab) return
         val proto = adbProtocol
         if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.sendInteractiveShellInterrupt()
@@ -2397,6 +2391,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendInteractiveAdbShellEof() {
+        if (owner !== transportTab) return
         val proto = adbProtocol
         if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.sendInteractiveShellEof()
@@ -2406,6 +2401,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopInteractiveAdbShell() {
+        if (owner !== transportTab) return
         val proto = adbProtocol
         if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.stopInteractiveShell()
