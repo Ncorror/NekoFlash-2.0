@@ -65,6 +65,9 @@ def build(abi):
                 result.check_returncode()
 
         bash = work / "bash-5.2.37"
+        # Bash 5.2's bundled termcap calls write() without its POSIX declaration.
+        tparam = bash / "lib/termcap/tparam.c"
+        tparam.write_bytes(b"/* NekoFlash 2026-12-27: declare write for GCC 15+. */\n#include <unistd.h>\n" + tparam.read_bytes())
         flags = "-Wl,-z,max-page-size=16384"
         run(bash, "./configure", "--build=x86_64-pc-linux-gnu", "--host=" + target,
             "--enable-static-link", "--disable-nls", "--without-bash-malloc",
@@ -81,7 +84,7 @@ def build(abi):
             config = config.replace(f"CONFIG_{option}=y", f"# CONFIG_{option} is not set")
         cfg.write_text(config)
         run(box, *make, "oldconfig", input=b"\n" * 2048)
-        run(box, *make, "-j2", "EXTRA_CFLAGS=-std=gnu17", "EXTRA_LDFLAGS=" + flags)
+        run(box, *make, "-j2", "EXTRA_CFLAGS=-std=gnu17 -Wno-error=implicit-function-declaration", "EXTRA_LDFLAGS=" + flags)
         for directory in (bash, box):
             name = directory.name.split("-")[0]
             binary = dest / ("libneko_" + name + ".so")
