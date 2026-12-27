@@ -39,6 +39,8 @@ android {
     else if (terminalPreview) sourceSets.debug.res.srcDir('src/terminalPreview/res')
     sourceSets.main.jniLibs.srcDir(rootProject.file('build/filesystem-tools/jniLibs'))
     sourceSets.main.assets.srcDir(rootProject.file('build/filesystem-tools/assets'))
+    sourceSets.main.jniLibs.srcDir(rootProject.file('build/terminal-tools/jniLibs'))
+    sourceSets.main.assets.srcDir(rootProject.file('build/terminal-tools/assets'))
     packaging {
         resources {
             // Bouncy Castle modules include byte-identical copies of this license.
@@ -210,7 +212,12 @@ def buildFilesystemTools = tasks.register('buildFilesystemTools', Exec) {
     commandLine('python3', rootProject.file('scripts/build_filesystem_tools.py'),
         '--ndk', new File(android.sdkDirectory, "ndk/${android.ndkVersion}"))
 }
+def buildTerminalTools = tasks.register('buildTerminalTools', Exec) {
+    workingDir(rootProject.projectDir)
+    commandLine('python3', rootProject.file('scripts/build_terminal_tools.py'))
+}
 tasks.named('preBuild').configure { dependsOn(buildFilesystemTools) }
+tasks.named('preBuild').configure { dependsOn(buildTerminalTools) }
 
 
 // Production invariant: a release package must never be emitted unsigned.

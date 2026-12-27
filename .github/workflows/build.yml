@@ -100,6 +100,7 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           python3 scripts/build_filesystem_tools.py --ndk "$ANDROID_HOME/ndk/27.2.12479018"
+          python3 scripts/build_terminal_tools.py
 
       - name: Kotlin JVM queue and diagnostic regression tests
         timeout-minutes: 15
@@ -189,6 +190,7 @@ jobs:
           python3 scripts/stage_debug_apk.py app/build/outputs/apk/debug artifacts/debug
 
           cp build/filesystem-tools/filesystem-tools-source.tar.gz artifacts/debug/
+          cp build/terminal-tools/terminal-tools-source.tar.gz artifacts/debug/
           cp build/filesystem-tools/build-info.json artifacts/debug/filesystem-tools-build-info.json
 
           cd artifacts/debug
@@ -412,6 +414,7 @@ jobs:
 
           python3 tests/check_filesystem_apk.py "$FINAL_APK"
           cp build/filesystem-tools/filesystem-tools-source.tar.gz artifacts/release/
+          cp build/terminal-tools/terminal-tools-source.tar.gz artifacts/release/
           cp build/filesystem-tools/build-info.json artifacts/release/filesystem-tools-build-info.json
 
           cd artifacts/release
