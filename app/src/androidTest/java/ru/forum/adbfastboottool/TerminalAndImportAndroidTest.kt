@@ -767,14 +767,14 @@ class TerminalAndImportAndroidTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
             waitUi(scenario) { expanded(it) }
-            scenario.onActivity {
-                command(it, "bash -c 'v=(ok tools); echo host-\${v[1]}' && busybox --list | busybox grep -x wget")
-            }
-            waitUntil("bundled tools on host") {
-                vm().terminalRun == null && vm().terminalSnapshot().let {
-                    it.contains("> [Local] host-tools") && it.contains("> [Local] wget")
+            fun checkHost(line: String, expected: String) {
+                scenario.onActivity { command(it, line) }
+                waitUntil({ "Expected $expected in ${vm().terminalSnapshot().takeLast(10)}" }) {
+                    vm().terminalRun == null && vm().terminalSnapshot().contains("> [Local] $expected")
                 }
             }
+            checkHost("bash -c 'v=(ok tools); echo host-\${v[1]}'", "host-tools")
+            checkHost("busybox --list | busybox grep -x wget", "wget")
             java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
                 server.soTimeout = 8000
                 scenario.onActivity { command(it, "busybox wget -qO- http://127.0.0.1:${server.localPort}/") }
@@ -792,9 +792,13 @@ class TerminalAndImportAndroidTest {
             scenario.onActivity { command(it, "bash") }
             waitUntil("interactive Bash") { vm().interactiveTarget() == "LOCAL · bash" }
             assertTrue(vm().sendTerminalKeys("echo version-\$BASH_VERSION\n".toByteArray()))
-            waitUntil("GNU Bash version") { vm().terminalSnapshot().contains("version-5.2.37") }
+            waitUntil({ "Bash version in ${vm().terminalSnapshot().takeLast(8)}" }) {
+                vm().terminalSnapshot().any { it.contains("version-5.2.37") }
+            }
             assertTrue(vm().sendTerminalKeys("echo archive-ok | busybox gzip | busybox gunzip | busybox awk '{print toupper(\$0)}'\n".toByteArray()))
-            waitUntil("compressed pipeline") { vm().terminalSnapshot().contains("ARCHIVE-OK") }
+            waitUntil({ "archive pipeline in ${vm().terminalSnapshot().takeLast(8)}" }) {
+                vm().terminalSnapshot().any { it.endsWith("ARCHIVE-OK") }
+            }
             assertTrue(vm().sendTerminalKeys("exit 0\n".toByteArray()))
             waitUntil("Bash left no session") { vm().terminalRun == null && vm().interactiveIdentity() == null }
             scenario.onActivity { command(it, "echo after-bash") }
