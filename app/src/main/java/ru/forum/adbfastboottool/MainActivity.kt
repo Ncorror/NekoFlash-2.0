@@ -4942,6 +4942,7 @@ class MainActivity : AppCompatActivity() {
                 it.isConnected && it.peerMode != AdbProtocol.PeerMode.SIDELOAD
             } == true
             filesButton.isVisible = available
+            filesButton.isEnabled = available
         }
         updateFileAction()
         viewModel.connectionState.observe(dialog) { updateFileAction() }

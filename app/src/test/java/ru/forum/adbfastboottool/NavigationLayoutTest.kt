@@ -75,6 +75,7 @@ class NavigationLayoutTest {
             val buttons = (panel.window!!.decorView as ViewGroup).descendants.filterIsInstance<Button>()
             val files = buttons.first { it.text == activity.getString(R.string.adb_device_files) }
             assertFalse(files.isEnabled)
+            assertEquals(View.GONE, files.visibility)
             assertTrue(buttons.first { it.text == activity.getString(R.string.adb_wifi_title) }.performClick())
             assertFalse(panel.isShowing)
             ShadowDialog.getLatestDialog().dismiss()
