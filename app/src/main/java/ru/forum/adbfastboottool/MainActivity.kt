@@ -3037,38 +3037,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showReportsMenu() {
-        AppPanel(this, R.string.reports_sheet_title, R.drawable.ic_panel_list).apply {
+        AppPanel(this, R.string.reports_sheet_title, R.drawable.ic_panel_list, compact = true).apply {
             row(getString(R.string.reports_copy_short_summary), R.drawable.ic_terminal_copy) { copyDiagnosticSummary() }
             row(getString(R.string.logs_export_zip), R.drawable.ic_panel_archive) { requestDiagnosticArchive() }
             row(getString(R.string.reports_open_folder), R.drawable.ic_device_folder) { openReportsFolder() }
-            row(getString(R.string.reports_log_actions), R.drawable.ic_panel_activity) { showLogsMenu() }
+            row(getString(R.string.logs_sheet_title), R.drawable.ic_panel_activity) { showLogsMenu() }
         }.show()
     }
 
-    internal fun showLogsMenu() {
-        val compact = viewModel.currentLogFile()
-        val trace = viewModel.currentTraceLogFiles().lastOrNull()
-        val summaryFile = viewModel.currentSessionSummaryFile()
-        val snapshot = viewModel.currentDiagnosticSessionSummary()
-        val logsDir = activeDiagnosticLogsDirectory()
-        val entries = LogMenuPolicy.entries(logsDir.listFiles())
-        val activeNames = activeLogFileNames(summaryFile)
-        val oldCount = if (::workspacePath.isInitialized) {
-            entries.count { LogMenuPolicy.canDelete(it, activeNames) }
-        } else 0
-
-        AppPanel(this, R.string.logs_sheet_title, R.drawable.ic_panel_activity).apply {
-            info(getString(R.string.logs_overview_operations, snapshot.operationsSucceeded,
-                snapshot.operationsStarted, snapshot.warningCount, snapshot.errorCount),
-                getString(R.string.logs_overview_files, entries.size, oldCount))
-            row(getString(R.string.logs_current_summary), R.drawable.ic_panel_info) { showCurrentSessionSummaryDialog() }
-            row(getString(R.string.logs_export_zip), R.drawable.ic_panel_archive) { requestDiagnosticArchive() }
-            section(R.string.panel_log_list)
-            if (compact?.isFile == true) {
+    internal fun showLogsMenu(): androidx.appcompat.app.AlertDialog {
+        val compactLog = viewModel.currentLogFile()
+        val count = LogMenuPolicy.entries(activeDiagnosticLogsDirectory().listFiles()).size
+        val errors = viewModel.currentDiagnosticSessionSummary().errorCount
+        return AppPanel(this, R.string.logs_sheet_title, R.drawable.ic_panel_activity, compact = true).apply {
+            text(getString(R.string.logs_overview_files, count, errors))
+            if (compactLog?.isFile == true) {
                 row(getString(R.string.logs_current_compact), R.drawable.ic_device_file) {
-                    showLogFileActions(LogMenuPolicy.Entry(compact, LogMenuPolicy.Kind.COMPACT))
+                    showLogFileActions(LogMenuPolicy.Entry(compactLog, LogMenuPolicy.Kind.COMPACT))
                 }
             }
+            row(getString(R.string.logs_history), R.drawable.ic_panel_layers) { showLogHistoryDialog() }
+            row(getString(R.string.logs_more), R.drawable.ic_terminal_settings) { showLogDetails() }
+            primary(R.string.logs_export_zip, R.drawable.ic_panel_archive) { requestDiagnosticArchive() }
+        }.show()
+    }
+
+    internal fun showLogDetails(): androidx.appcompat.app.AlertDialog {
+        val trace = viewModel.currentTraceLogFiles().lastOrNull()
+        val summaryFile = viewModel.currentSessionSummaryFile()
+        val activeNames = activeLogFileNames(summaryFile)
+        val oldCount = if (::workspacePath.isInitialized) {
+            LogMenuPolicy.entries(activeDiagnosticLogsDirectory().listFiles()).count {
+                LogMenuPolicy.canDelete(it, activeNames)
+            }
+        } else 0
+        return AppPanel(this, R.string.logs_more, R.drawable.ic_panel_activity, compact = true).apply {
+            row(getString(R.string.logs_current_summary), R.drawable.ic_panel_info) { showCurrentSessionSummaryDialog() }
             if (trace?.isFile == true) {
                 row(getString(R.string.logs_current_trace), R.drawable.ic_panel_activity) {
                     showLogFileActions(LogMenuPolicy.Entry(trace, LogMenuPolicy.Kind.TRACE))
@@ -3079,15 +3083,7 @@ class MainActivity : AppCompatActivity() {
                     showLogFileActions(LogMenuPolicy.Entry(summaryFile, LogMenuPolicy.Kind.SESSION_SUMMARY))
                 }
             }
-            row(getString(R.string.logs_history_count, getString(R.string.logs_history), entries.size),
-                R.drawable.ic_panel_layers) { showLogHistoryDialog() }
             row(getString(R.string.logs_open_folder), R.drawable.ic_device_folder) { openLogsFolder() }
-            section(R.string.panel_log_tools)
-            row(getString(R.string.rev26_terminal_copy), R.drawable.ic_terminal_copy) { copyTerminalOutput() }
-            row(getString(R.string.logs_clear_console), R.drawable.ic_panel_terminal,
-                detail = getString(R.string.logs_clear_console_detail), destructive = true) {
-                viewModel.clearTerminal()
-            }
             if (oldCount > 0) {
                 row(getString(R.string.logs_history_count, getString(R.string.logs_delete_old), oldCount),
                     R.drawable.ic_panel_trash, destructive = true) { confirmDeleteOldLogs() }
@@ -3264,11 +3260,6 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.logs_summary_session, snapshot.sessionId),
                 getString(R.string.logs_summary_transport_session, snapshot.activeTransportSessionId ?: none)
             ).joinToString("\n\n"))
-            viewModel.currentSessionSummaryFile()?.let { file ->
-                row(getString(R.string.logs_current_json), R.drawable.ic_device_file) {
-                    showLogFileActions(LogMenuPolicy.Entry(file, LogMenuPolicy.Kind.SESSION_SUMMARY))
-                }
-            }
             primary(R.string.copy_upper, R.drawable.ic_terminal_copy) {
                 copyTextToClipboard(getString(R.string.logs_clipboard_session_label), summaryText,
                     getString(R.string.logs_session_summary_copied))
@@ -3284,7 +3275,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val formatter = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-        AppPanel(this, R.string.logs_history, R.drawable.ic_panel_layers).apply {
+        AppPanel(this, R.string.logs_history, R.drawable.ic_panel_layers, compact = true).apply {
             entries.forEach { entry ->
                 val metadata = listOf(logKindLabel(entry.kind), formatLogFileSize(entry.file.length()),
                     formatter.format(java.util.Date(entry.file.lastModified()))).joinToString(" · ")
@@ -3300,7 +3291,7 @@ class MainActivity : AppCompatActivity() {
         }
         val activeNames = activeLogFileNames(viewModel.currentSessionSummaryFile())
         val canDelete = LogMenuPolicy.canDelete(entry, activeNames)
-        AppPanel(this, R.string.panel_log_tools, R.drawable.ic_device_file).apply {
+        AppPanel(this, R.string.panel_log_tools, R.drawable.ic_device_file, compact = true).apply {
             text(getString(R.string.logs_entry_summary, logKindLabel(entry.kind),
                 entry.file.name, formatLogFileSize(entry.file.length())))
             row(getString(R.string.logs_preview), R.drawable.ic_panel_list) { showLogPreview(entry.file) }

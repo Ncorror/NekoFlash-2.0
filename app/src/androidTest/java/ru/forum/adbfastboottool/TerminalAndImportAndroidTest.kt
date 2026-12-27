@@ -291,6 +291,28 @@ class TerminalAndImportAndroidTest {
 
     @Test fun closedTerminalDefersOutputAndReopensWithNewestTranscript() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var logs: AlertDialog
+            fun labels() = (logs.window!!.decorView as android.view.ViewGroup).descendants
+                .filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            scenario.onActivity { activity -> logs = activity.showLogsMenu() }
+            scenario.onActivity { activity ->
+                val menu = labels()
+                for (id in listOf(R.string.logs_history, R.string.logs_more, R.string.logs_export_zip)) {
+                    assertEquals(1, menu.count { it == activity.getString(id) })
+                }
+                for (id in listOf(R.string.terminal_clear, R.string.terminal_copy_short,
+                    R.string.logs_current_summary, R.string.logs_open_folder)) {
+                    assertFalse(activity.getString(id) in menu)
+                }
+                logs.dismiss()
+                logs = activity.showLogDetails()
+            }
+            AndroidUiCapture.save(scenario, "terminal-log-details.png")
+            scenario.onActivity { activity ->
+                assertTrue(activity.getString(R.string.logs_current_summary) in labels())
+                assertTrue(activity.getString(R.string.logs_open_folder) in labels())
+                logs.dismiss()
+            }
             var hiddenRows = -1
             scenario.onActivity {
                 assertFalse(expanded(it))

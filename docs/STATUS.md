@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 27 December 2026
+**Updated:** 28 December 2026
 
 ## Signed release
 
@@ -112,7 +112,7 @@ Shell v2 receives the current window size in a separate packet (ID 5). Only the 
 
 ### Cleanup after [build 990](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/51869119787)
 
-Commit `cf4c66e` passed 591 JVM tests, lint and 38 installed tests on each of API 26 and 34. Cleanup keeps the header search as the single entry to commands and history, removes unused transport wrappers, and keeps the diagnostic JSON schema. The one-shot shell now always tracks its working directory. Terminal checks still pending on phones include Gboard paste, rotation, local su/exit, and real USB and Wi-Fi ADB resize, interrupt and disconnect. Preview signing still needs a stable identity.
+Commit `cf4c66e` passed 591 JVM tests, lint and 38 installed tests on each of API 26 and 34. Cleanup keeps the header search as the single entry to commands and history, removes unused transport wrappers, and keeps the diagnostic JSON schema. The one-shot shell now always tracks its working directory. Terminal checks still pending on phones include Gboard paste, rotation, local su/exit, and real USB and Wi-Fi ADB resize, interrupt and disconnect. Preview builds retain ordinary debug signing.
 
 ### Interactive shell editing and progress
 
@@ -138,9 +138,13 @@ Tap the number to create, select or close an idle session. Hold to cycle. Closin
 
 [Engine 998](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52032573896) at c45c189 passed 601 JVM tests, lint and 38 installed tests each on API 26 and 34. This is the multi-session baseline.
 
-Step 4 adds standalone GNU Bash and BusyBox to the local PATH. Build with Python 3 on Linux x86_64 using `python3 scripts/build_terminal_tools.py` or Gradle preBuild. Keep terminal-tools-source.tar.gz alongside the APK. The installed suite checks a Bash array, compressed pipeline and loopback HTTP. For musl the active network DNS list is refreshed on launch unless Android Private DNS is active. External DNS and HTTPS, ARM phones and background operation still need hardware verification. Stable preview signing comes next, before device qualification and merge.
+Step 4 adds standalone GNU Bash and BusyBox to the local PATH. Build with Python 3 on Linux x86_64 using `python3 scripts/build_terminal_tools.py` or Gradle preBuild. Keep terminal-tools-source.tar.gz alongside the APK. The installed suite checks a Bash array, compressed pipeline and loopback HTTP. For musl the active network DNS list is refreshed on launch unless Android Private DNS is active. Stable preview signing was skipped. Release signing is unchanged.
 
 [Engine 1006](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52095293385) at f8a6020 passed 601 JVM tests, clean lint and 38 installed tests on each emulator. Android 14 arm64 hardware confirmed Bash 5.2.37, arrays and a gzip round trip. The phone exposed a 200-row cutoff in ordinary shell output at mkfs.ext2. Stream all completed rows, retaining a rolling 3,000-row screen history. Check the unfiltered BusyBox listing through zcip.
+
+Engine 1007 (6fc2f48) passed 601 JVM tests and 38 installed tests per emulator with clean lint. Android 14 ARM64 passed the seven shell checks including a 407-entry BusyBox list and 3,200-line pipeline. Two Bash sessions retained separate variables and Ctrl+C returned to Bash. Long background operation, direct scrolling, external DNS/HTTPS, physical ADB and Fastboot remain open.
+
+Logs and diagnostics now keeps current log, all logs, more options and ZIP export together. Session summary, trace, JSON, folder, cleanup and build information are under More options. Copy and clear remain in terminal settings.
 
 ### After the terminal · community request for simg2img
 

@@ -273,7 +273,6 @@
     <string name="layout_reports_menu">Отчёты</string>
     <string name="reports_sheet_title">Отчёты и логи</string>
     <string name="reports_open_folder">Открыть папку отчётов</string>
-    <string name="reports_log_actions">Логи и сессии</string>
     <string name="settings_open_language">Язык</string>
     <string name="settings_open_permissions">Разрешения</string>
     <string name="settings_open_battery">Оптимизация батареи</string>
@@ -332,26 +331,25 @@
     <string name="mi_login_retry">Повторить вход</string>
     <string name="mi_login_missing_cookies">Xiaomi завершила вход, но не вернула обязательные cookies сессии unlockApi. Повторите вход или сначала выйдите из Mi Аккаунта в браузере.</string>
     <string name="mi_login_cancelled_by_user">Вход отменён пользователем.</string>
-    <string name="logs_export_zip">Экспорт всех логов в ZIP</string>
+    <string name="logs_export_zip">Экспортировать ZIP</string>
     <string name="logs_export_raw_warning">В ZIP попадут журналы без очистки. В них могут быть идентификаторы устройств и вывод команд. Передавай архив только проверенным тестировщикам.</string>
     <string name="logs_export_continue">Выбрать место для ZIP</string>
     <string name="logs_export_done">ZIP журналов сохранён. Файлов в архиве: %1$d. Приложи его к отчёту тестирования.</string>
     <string name="logs_export_failed">Не удалось экспортировать журналы: %1$s</string>
     <string name="logs_export_incomplete">ZIP создан, но история диагностики неполная или менялась при экспорте. Файлов: %1$d. Предупреждений: %2$d. Проверь EXPORT-MANIFEST.txt; не считай архив полным отчётом.</string>
-    <string name="logs_sheet_title">Логи и сессии</string>
-    <string name="logs_current_summary">Текущая сессия</string>
-    <string name="logs_current_compact">Компактный лог</string>
+    <string name="logs_more">Дополнительно</string>
+    <string name="logs_sheet_title">Логи и диагностика</string>
+    <string name="logs_current_summary">Сводка сессии</string>
+    <string name="logs_current_compact">Текущий журнал</string>
     <string name="logs_current_trace">Трассировка протокола</string>
     <string name="logs_current_json">Сводка сессии (JSON)</string>
-    <string name="logs_history">Все файлы журналов</string>
+    <string name="logs_history">Все журналы</string>
     <string name="logs_open_folder">Открыть папку журналов</string>
     <string name="logs_zip_preview">Что попадёт в ZIP</string>
     <string name="logs_preview_loading">Проверяю список файлов…</string>
     <string name="logs_preview_summary">Файлов сейчас • %1$d · %2$s. Состав может измениться до сохранения.</string>
     <string name="logs_preview_more">Ещё файлов • %1$d</string>
     <string name="logs_preview_incomplete">Не удалось проверить весь список.</string>
-    <string name="logs_clear_console_detail">История команд и файлы журналов сохранятся.</string>
-    <string name="logs_clear_console">Очистить экран</string>
     <string name="logs_delete_old">Удалить старые журналы</string>
     <string name="logs_no_files">Файлы журналов ещё не созданы.</string>
     <string name="logs_preview">Просмотр</string>
@@ -443,8 +441,7 @@
     <string name="reports_copy_short_summary">Копировать краткую сводку</string>
     <string name="reports_short_summary_copied">Краткая сводка скопирована</string>
     <string name="logs_overview_build">Сборка: %1$s</string>
-    <string name="logs_overview_operations">Операции: %1$d/%2$d  •  ⚠ %3$d  •  ✕ %4$d</string>
-    <string name="logs_overview_files">Файлы: %1$d  •  старых: %2$d</string>
+    <string name="logs_overview_files">Файлов: %1$d  •  Ошибок: %2$d</string>
     <string name="logs_summary_build">Сборка: %1$s</string>
     <string name="logs_summary_session">Сессия: %1$s</string>
     <string name="logs_summary_transport_session">Транспортная сессия: %1$s</string>
@@ -673,7 +670,6 @@
     </plurals>
     <string name="rev26_terminal_close">Закрыть терминал</string>
     <string name="rev26_terminal_completed">Выполнено.</string>
-    <string name="rev26_terminal_copy">Копировать вывод терминала</string>
     <string name="terminal_copy_description">Удерживай текст в терминале для выделения строк. Долгое нажатие на «Копировать всё» открывает весь вывод.</string>
     <string name="terminal_transcript_title">Вывод терминала</string>
     <string name="terminal_transcript_select_hint">Удерживай текст, чтобы выделить фрагмент.</string>
@@ -750,7 +746,6 @@
     <string name="panel_source_one">Выбери один образ без импорта</string>
     <string name="panel_source_workspace">Из папки Download/NekoFlash</string>
     <string name="panel_source_many">Назначь раздел для каждого файла</string>
-    <string name="panel_log_list">Файлы журналов</string>
     <string name="panel_log_tools">Действия</string>
     <string name="panel_transfer">Выбери, куда сохранить архив журналов. Исходные файлы останутся на этом телефоне.</string>
     <string name="panel_battery_button">Настройки батареи</string>
@@ -936,6 +931,6 @@
     <string name="terminal_reset">Сбросить настройки терминала</string>
     <string name="terminal_actions">Действия</string>
     <string name="terminal_select">Выделить текст</string>
-    <string name="terminal_logs">Журналы и отчёты</string>
+    <string name="terminal_logs">@string/logs_sheet_title</string>
     <string name="terminal_clear">Очистить экран</string>
 </resources>

@@ -271,7 +271,6 @@
     <string name="layout_reports_menu">Reports</string>
     <string name="reports_sheet_title">Reports and logs</string>
     <string name="reports_open_folder">Open reports folder</string>
-    <string name="reports_log_actions">Logs and sessions</string>
     <string name="settings_open_language">Language</string>
     <string name="settings_open_permissions">Permissions</string>
     <string name="settings_open_battery">Battery optimization</string>
@@ -328,26 +327,25 @@ This cannot be undone.</string>
     <string name="mi_login_retry">Try again</string>
     <string name="mi_login_missing_cookies">Xiaomi completed the sign-in, but the required unlockApi session cookies were not returned. Try again or sign out of Xiaomi Account in the browser first.</string>
     <string name="mi_login_cancelled_by_user">Login was cancelled by the user.</string>
-    <string name="logs_export_zip">Export raw diagnostics ZIP</string>
+    <string name="logs_export_zip">Export logs as ZIP</string>
     <string name="logs_export_raw_warning">The ZIP contains unfiltered logs, including possible device IDs and command output. Share it only with trusted testers.</string>
     <string name="logs_export_continue">Choose ZIP destination</string>
     <string name="logs_export_done">Diagnostic ZIP saved. Files included: %1$d. Attach it to the test report.</string>
     <string name="logs_export_failed">Could not export diagnostics: %1$s</string>
     <string name="logs_export_incomplete">ZIP created, but diagnostic evidence is incomplete or still changing. Files included: %1$d. Warnings: %2$d. Read EXPORT-MANIFEST.txt; do not treat this as a complete report.</string>
-    <string name="logs_sheet_title">Logs and sessions</string>
-    <string name="logs_current_summary">Current session</string>
-    <string name="logs_current_compact">Compact log</string>
+    <string name="logs_more">More options</string>
+    <string name="logs_sheet_title">Logs and diagnostics</string>
+    <string name="logs_current_summary">Session summary</string>
+    <string name="logs_current_compact">Current log</string>
     <string name="logs_current_trace">Protocol trace</string>
     <string name="logs_current_json">Session summary JSON</string>
-    <string name="logs_history">All log files</string>
+    <string name="logs_history">All logs</string>
     <string name="logs_open_folder">Open logs folder</string>
     <string name="logs_zip_preview">Preview ZIP contents</string>
     <string name="logs_preview_loading">Checking file list…</string>
     <string name="logs_preview_summary">Current files • %1$d · %2$s. Contents may change before saving.</string>
     <string name="logs_preview_more">Additional files • %1$d</string>
     <string name="logs_preview_incomplete">Could not check the entire list.</string>
-    <string name="logs_clear_console_detail">Keeps command history and saved logs.</string>
-    <string name="logs_clear_console">Clear screen</string>
     <string name="logs_delete_old">Delete old logs</string>
     <string name="logs_no_files">No log files have been created yet.</string>
     <string name="logs_preview">Preview</string>
@@ -439,8 +437,7 @@ This cannot be undone.</string>
     <string name="reports_copy_short_summary">Copy short summary</string>
     <string name="reports_short_summary_copied">Short summary copied</string>
     <string name="logs_overview_build">Build: %1$s</string>
-    <string name="logs_overview_operations">Operations: %1$d/%2$d  •  ⚠ %3$d  •  ✕ %4$d</string>
-    <string name="logs_overview_files">Files: %1$d  •  old: %2$d</string>
+    <string name="logs_overview_files">Files: %1$d  •  Errors: %2$d</string>
     <string name="logs_summary_build">Build: %1$s</string>
     <string name="logs_summary_session">Session: %1$s</string>
     <string name="logs_summary_transport_session">Transport session: %1$s</string>
@@ -667,7 +664,6 @@ This cannot be undone.</string>
     </plurals>
     <string name="rev26_terminal_close">Close terminal</string>
     <string name="rev26_terminal_completed">Completed.</string>
-    <string name="rev26_terminal_copy">Copy terminal output</string>
     <string name="terminal_copy_description">Long-press the output to select across lines. Hold Copy all to open the full text.</string>
     <string name="terminal_transcript_title">Terminal transcript</string>
     <string name="terminal_transcript_select_hint">Touch and hold the text to select a fragment.</string>
@@ -744,7 +740,6 @@ This cannot be undone.</string>
     <string name="panel_source_one">Select one image without importing it</string>
     <string name="panel_source_workspace">Use a file in Download/NekoFlash</string>
     <string name="panel_source_many">Choose files and assign partitions</string>
-    <string name="panel_log_list">Log files</string>
     <string name="panel_log_tools">Actions</string>
     <string name="panel_transfer">Save the original logs to a folder you choose. This leaves the files on this phone unchanged.</string>
     <string name="panel_battery_button">Battery settings</string>
@@ -930,6 +925,6 @@ This cannot be undone.</string>
     <string name="terminal_reset">Reset terminal settings</string>
     <string name="terminal_actions">Actions</string>
     <string name="terminal_select">Select output</string>
-    <string name="terminal_logs">Logs and reports</string>
+    <string name="terminal_logs">@string/logs_sheet_title</string>
     <string name="terminal_clear">Clear screen</string>
 </resources>
