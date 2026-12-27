@@ -138,7 +138,7 @@ Tap the number to create, select or close an idle session. Hold to cycle. Closin
 
 [Engine 998](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52032573896) at c45c189 passed 601 JVM tests, lint and 38 installed tests each on API 26 and 34. This is the multi-session baseline.
 
-Step 4 adds standalone GNU Bash and BusyBox to the local PATH. Build with Python 3 on Linux x86_64 using `python3 scripts/build_terminal_tools.py` or Gradle preBuild. Keep terminal-tools-source.tar.gz alongside the APK. The installed suite checks a Bash array, compressed pipeline and loopback HTTP. External DNS and HTTPS, ARM phones and background operation still need hardware verification. Stable preview signing comes next, before device qualification and merge.
+Step 4 adds standalone GNU Bash and BusyBox to the local PATH. Build with Python 3 on Linux x86_64 using `python3 scripts/build_terminal_tools.py` or Gradle preBuild. Keep terminal-tools-source.tar.gz alongside the APK. The installed suite checks a Bash array, compressed pipeline and loopback HTTP. For musl the active network DNS list is refreshed on launch unless Android Private DNS is active. External DNS and HTTPS, ARM phones and background operation still need hardware verification. Stable preview signing comes next, before device qualification and merge.
 
 ### After the terminal · community request for simg2img
 

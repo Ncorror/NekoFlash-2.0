@@ -224,6 +224,7 @@ internal class LocalShell(
                 if (pty.shell == "bash") put("PS1", "bash:\\w \\\$ ")
                 put("TERM", "dumb")
                 put("PATH", tools?.path(SYSTEM_PATHS) ?: SYSTEM_PATHS.joinToString(":"))
+                tools?.configureDns(this)
                 put("TMPDIR", File(root, "tmp").apply { mkdirs() }.absolutePath)
                 put("LANG", "C.UTF-8")
             }
@@ -440,6 +441,7 @@ esac
             }
             val paths = (SYSTEM_PATHS + binDirectory.absolutePath).distinct()
             env["PATH"] = tools?.path(paths) ?: paths.joinToString(":")
+            tools?.configureDns(env)
             env["LANG"] = "C.UTF-8"
             val lines = mutableListOf<String>()
             val consume: (InputStream) -> Unit = { input ->

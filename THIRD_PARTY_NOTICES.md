@@ -96,7 +96,7 @@ These references informed Android-to-Android USB workflows, ADB/Fastboot behavio
 GNU Bash 5.2.37 (GPL-3.0-or-later, https://www.gnu.org/software/bash/) and
 BusyBox 1.38.0 (GPL-2.0-only, https://busybox.net/) run as separate processes.
 The app launches them through the ordinary command line and process streams.
-Neither program is linked into the Android app. Both use musl (https://musl.libc.org/).
+Neither program is linked into the Android app. Both use an Android-adapted build of musl (https://musl.libc.org/).
 See assets/licenses/terminal in the APK for license texts and copyright notices.
 
 Distribute terminal-tools-source.tar.gz from the same build with the APK.

@@ -42,6 +42,28 @@ def fetch(name, expected, *mirrors):
     raise RuntimeError(f"No verified download for {name}")
 
 
+def android_libc(libc):
+    # Select musl's existing modern Linux implementations on every ABI, as
+    # Android apps use openat/fstatat/clone/pipe2 rather than legacy calls.
+    def patch(name, before, after):
+        path = libc / "src" / name
+        data = path.read_text()
+        assert before in data, name
+        path.write_text(data.replace(before, after, 1))
+
+    old = """open stat lstat access link unlink mkdir rmdir readlink symlink
+             chmod chown lchown rename mknod fork pipe dup2 select poll accept""".split()
+    patch("internal/syscall.h", "#ifndef SYS_accept",
+          "".join("#undef SYS_" + name + "\n" for name in old) + "#ifndef SYS_accept")
+    # Use the API 26 Linux interfaces directly, including on 32-bit phones.
+    patch("stat/fstatat.c", "if (sizeof((struct kstat){0}.st_atime_sec) < sizeof(time_t))", "if (0)")
+    patch("time/clock_gettime.c", "if (sizeof(time_t) > 4)", "if (SYS_clock_gettime == SYS_clock_gettime64)")
+    patch("unistd/faccessat.c", "if (flag) {", "if (0) {")
+    patch("stat/fchmodat.c", "int ret = __syscall(SYS_fchmodat2, fd, path, mode, flag);", "int ret = -ENOSYS;")
+    patch("network/resolvconf.c", 'f = __fopen_rb_ca("/etc/resolv.conf",',
+          'const char *config = getenv("NEKO_RESOLV_CONF");\n\tf = __fopen_rb_ca(config ? config : "/etc/resolv.conf",')
+
+
 def build(abi):
     target, digest = TARGETS[abi]
     work = OUT / abi
@@ -51,7 +73,7 @@ def build(abi):
     work.mkdir()
     print("Building", abi, flush=True)
     sdk = fetch(target + ".tar.xz", digest, SDK)
-    for archive in [sdk, *[CACHE / name for name in SOURCES if not name.startswith("musl")]]:
+    for archive in [sdk, *[CACHE / name for name in SOURCES]]:
         subprocess.run(["tar", "-xf", archive, "-C", work], check=True)
     prefix = str(work / target / "bin" / target) + "-"
     with (OUT / (abi + ".log")).open("w") as log:
@@ -64,6 +86,16 @@ def build(abi):
                 print((OUT / (abi + ".log")).read_text(errors="replace")[-6000:], flush=True)
                 result.check_returncode()
 
+        libc = work / "musl-1.2.6"
+        android_libc(libc)
+        run(libc, "./configure", "--target=" + target, "--disable-shared",
+            env=dict(os.environ, CC=prefix+"gcc", CROSS_COMPILE=prefix))
+        run(libc, "make", "-j2", "lib/libc.a")
+        # Only the disposable per-ABI SDK uses this libc.
+        archive = Path(subprocess.check_output([prefix+"gcc", "-print-file-name=libc.a"], text=True).strip()).resolve()
+        assert archive.is_relative_to(work) and archive.is_file()
+        archive.unlink()
+        shutil.copyfile(libc / "lib/libc.a", archive)
         bash = work / "bash-5.2.37"
         # Bash 5.2's bundled termcap calls write() without its POSIX declaration.
         tparam = bash / "lib/termcap/tparam.c"

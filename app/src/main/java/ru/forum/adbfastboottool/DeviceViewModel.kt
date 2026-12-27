@@ -122,7 +122,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         availableSpace = { StatFs(it.absolutePath).availableBytes },
         initialHome = localTerminalHome,
         tools = application.applicationInfo.nativeLibraryDir?.let {
-            TerminalTools(File(it), File(application.filesDir, "terminal-tools"))
+            TerminalTools(File(it), File(application.filesDir, "terminal-tools"),
+                application.getSystemService(android.net.ConnectivityManager::class.java))
         },
         truncationNotice = { TerminalWelcomeMessage.truncated(application) },
     )
