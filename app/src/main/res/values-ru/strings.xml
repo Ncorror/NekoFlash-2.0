@@ -226,7 +226,7 @@
     <string name="terminal_paste_next">Вставить строку (%1$d) · удержи для сброса</string>
     <string name="terminal_input_rejected">Ввод не отправлен. Проверь сессию и длину текста.</string>
     <string name="terminal_no_command">Совпадений нет</string>
-    <string name="terminal_pty_guide">sh открывает местную оболочку. bash запускает встроенный GNU Bash. busybox --list показывает доступные утилиты. adb shell открывает оболочку второго телефона. Для выхода введи exit или нажми Ctrl+D на пустой строке. Ctrl+C прерывает команду.</string>
+    <string name="terminal_pty_guide">sh открывает местную оболочку. bash запускает встроенный GNU Bash. busybox показывает доступные утилиты. adb shell открывает оболочку второго телефона. Для выхода введи exit или нажми Ctrl+D на пустой строке. Ctrl+C прерывает команду.</string>
     <string name="terminal_su_guide">su запрашивает root на этом телефоне. Проверь права командой id в оболочке. Только uid=0 подтверждает root. Для разовой проверки введи su -c id или adb shell su -c id.</string>
     <string name="terminal_tools_guide">Нажми на статус подключения для управления USB и Wi-Fi. Поиск подставляет команду или путь. Удерживай текст и тяни маркеры для выделения нескольких строк. Размер текста и дополнительные клавиши доступны в настройках.</string>
     <string name="terminal_bash_missing">Bash недоступен. Для системной оболочки введи sh.</string>

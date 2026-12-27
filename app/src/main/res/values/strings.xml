@@ -226,7 +226,7 @@
     <string name="terminal_paste_next">Paste line (%1$d) · hold to clear</string>
     <string name="terminal_input_rejected">Input not sent. Check the session and input length.</string>
     <string name="terminal_no_command">No matches</string>
-    <string name="terminal_pty_guide">sh opens a local shell. bash opens the bundled GNU Bash. busybox --list shows available tools. adb shell opens the other phone. Use exit or Ctrl+D on an empty line to leave a shell. Ctrl+C interrupts a command.</string>
+    <string name="terminal_pty_guide">sh opens a local shell. bash opens the bundled GNU Bash. busybox shows available tools. adb shell opens the other phone. Use exit or Ctrl+D on an empty line to leave a shell. Ctrl+C interrupts a command.</string>
     <string name="terminal_su_guide">su requests root on this phone. Check with id in the shell. Only uid=0 confirms root. For a single check use su -c id or adb shell su -c id.</string>
     <string name="terminal_tools_guide">Tap the connection to manage USB and Wi-Fi. Search inserts a command or path. Hold output and drag the handles across lines to copy. Open settings for text size and extra keys.</string>
     <string name="terminal_bash_missing">Bash is unavailable. Use sh for a system shell.</string>
