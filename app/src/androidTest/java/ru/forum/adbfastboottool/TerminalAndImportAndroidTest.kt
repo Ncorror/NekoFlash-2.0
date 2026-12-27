@@ -774,7 +774,11 @@ class TerminalAndImportAndroidTest {
                 }
             }
             checkHost("bash -c 'v=(ok tools); echo host-\${v[1]}'", "host-tools")
-            checkHost("busybox --list | busybox grep -x wget", "wget")
+            checkHost("busybox --list", "zcip")
+            val applets = vm().terminalSnapshot().takeLastWhile { it.startsWith("> [Local] ") }
+            assertEquals(407, applets.size)
+            assertEquals("> [Local] [", applets.first())
+            assertTrue("> [Local] wget" in applets)
             java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
                 server.soTimeout = 8000
                 scenario.onActivity { command(it, "busybox wget -qO- http://127.0.0.1:${server.localPort}/") }

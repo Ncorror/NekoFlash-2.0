@@ -443,10 +443,12 @@ esac
             env["PATH"] = tools?.path(paths) ?: paths.joinToString(":")
             tools?.configureDns(env)
             env["LANG"] = "C.UTF-8"
-            val lines = mutableListOf<String>()
+            // Stream every row to the session. Keep only the same rolling
+            // window as the UI for callers that inspect the completed result.
+            val recent = TerminalTranscript()
             val consume: (InputStream) -> Unit = { input ->
                 readPreview(input, checkCancelled, onShellPreview) { line ->
-                    lines += line
+                    recent.append(line)
                     onShellOutput(line)
                 }
             }
@@ -470,7 +472,7 @@ esac
                 previousCwd = cwd
                 cwd = nextDirectory
             }
-            Output(cwd ?: activeHome, lines, exitCode = exitCode, streamedOutput = true)
+            Output(cwd ?: activeHome, recent.snapshot(), exitCode = exitCode, streamedOutput = true)
         } finally {
             cwdStateFile.delete()
             bridge?.close()
@@ -482,8 +484,6 @@ esac
         input: InputStream, checkCancelled: () -> Unit, preview: (String) -> Unit, emit: (String) -> Unit
     ) {
         val row = InlineShellRow(MAX_TEXT_PREVIEW_CHARS)
-        var rows = 0
-        var chars = 0
         var warned = false
         var visible = false
         fun resetPreview() {
@@ -495,13 +495,8 @@ esac
             val value = row.text(colors = true)
             var end = minOf(value.length, MAX_TEXT_PREVIEW_CHARS)
             if (end > 0 && value[end - 1].isHighSurrogate()) end--
-            val fits = rows < MAX_OUTPUT_LINES && chars + end <= MAX_TEXT_OUTPUT_CHARS
-            if (fits) {
-                emit(value.substring(0, end))
-                rows++
-                chars += end
-            }
-            if (!warned && (!fits || row.clipped || end < value.length)) {
+            emit(value.substring(0, end))
+            if (!warned && (row.clipped || end < value.length)) {
                 warned = true
                 emit(truncationNotice())
             }
@@ -517,7 +512,7 @@ esac
                 for (i in 0 until n) {
                     if (buffer[i] == '\n') publish() else row.accept(buffer[i])
                 }
-                if (row.dirty && rows < MAX_OUTPUT_LINES && chars < MAX_TEXT_OUTPUT_CHARS) {
+                if (row.dirty) {
                     val text = row.text(colors = true)
                     preview(text)
                     visible = text.isNotEmpty()

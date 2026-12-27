@@ -70,23 +70,23 @@ class LocalShellTest {
             val stream = mutableListOf<String>()
             val result = home.runCommand(shell, line, stream)
             assertEquals(exit, result.exitCode)
-            assertEquals(stream, result.lines)
+            assertEquals(stream.takeLast(CompactLogRenderPolicy.MAX_VISIBLE_LINES), result.lines)
             assertEquals(expectedRows + expectedWarnings, stream.size)
             assertEquals(expectedWarnings, stream.count { it == marker })
             return stream
         }
         fun numbers(n: Int) = "i=0; while [ \"\$i\" -lt $n ]; do i=\$((i+1)); echo \"\$i\"; done"
-        val full = run(numbers(200), 200, 0)
-        val trimmed = run(numbers(205) + "; exit 7", 200, 1, 7)
-        assertEquals(full, trimmed.take(200))
-        assertEquals(marker, trimmed.last())
+        for (n in listOf(200, 201, 407, CompactLogRenderPolicy.MAX_VISIBLE_LINES + 5)) {
+            val rows = run(numbers(n) + "; exit 7", n, 0, 7)
+            assertEquals((1..n).map { it.toString() }, rows)
+        }
         run("printf '%08192d\\n' 0", 1, 0)
         val wide = run("printf '%08191d🚀\\n%s\\n' 0 done", 2, 1)
         assertEquals(8191, wide.first().length)
         assertEquals("done", wide.last())
         val block = "printf '%08192d\\n' 0 0 0 0 0 0 0 0"
         run(block, 8, 0)
-        run("$block; echo extra; echo another", 8, 1)
+        assertEquals("another", run("$block; echo extra; echo another", 10, 0).last())
     }
 
     @Test fun hostProgressUpdatesOneLineWithoutLosingBlankLinesOrStatus() = withWorkspace { home ->
