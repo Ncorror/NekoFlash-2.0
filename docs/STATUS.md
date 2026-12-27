@@ -146,6 +146,8 @@ Engine 1007 (6fc2f48) passed 601 JVM tests and 38 installed tests per emulator w
 
 Logs and diagnostics now keeps current log, all logs, more options and ZIP export together. Session summary, trace, JSON, folder, cleanup and build information are under More options. Copy and clear remain in terminal settings.
 
+[Engine 1008](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52164541534) at 7fe6733 passed 601 JVM tests, clean lint and 38 installed tests on each emulator. The next UI pass uses flat secondary actions in terminal settings, USB, Wi-Fi and device files. Device files appear when ADB supports browsing. Selecting a file reveals its download destination. Settings reuse a single row layout for app and community links.
+
 ### After the terminal · community request for simg2img
 
 **Planned, outside PR #124 implementation.** Convert Android sparse images to raw images locally without root or a PC. Use one streaming converter for the terminal (`simg2img input.img output.img`) and file picker. Support images over 4 GiB, validate chunk sizes and expanded length, check free space, show progress and allow cancellation. Preserve the source and any existing destination on failure. Verify RAW, FILL, DONT_CARE and CRC32 chunks, malformed/truncated input, insufficient space, cancellation and output parity against reference fixtures. Document both workflows in Russian and English. Start after terminal validation.

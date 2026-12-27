@@ -3669,7 +3669,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(getColor(R.color.accent))
             textSize = 15f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(dp(6), dp(18), dp(6), dp(8))
+            setPadding(dp(6), dp(12), dp(6), dp(6))
             letterSpacing = 0f
         }
         fun card(): android.widget.LinearLayout = android.widget.LinearLayout(this).apply {
@@ -3686,16 +3686,16 @@ class MainActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            minimumHeight = dp(56)
+            minimumHeight = dp(48)
             contentDescription = listOfNotNull(text, sub).joinToString(". ")
             val ripple = android.util.TypedValue()
             theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
             if (ripple.resourceId != 0) setBackgroundResource(ripple.resourceId)
-            setPadding(dp(14), dp(14), dp(12), dp(14))
+            setPadding(dp(12), dp(9), dp(10), dp(9))
             addView(android.widget.TextView(this@MainActivity).apply {
                 this.text = text
                 setTextColor(getColor(R.color.text_primary))
-                textSize = 16f
+                textSize = 15f
                 setCompoundDrawablesRelativeWithIntrinsicBounds(leadingIcon, 0, R.drawable.ic_arrow_right, 0)
                 compoundDrawableTintList = ColorStateList.valueOf(getColor(R.color.text_muted))
                 compoundDrawablePadding = dp(8)
@@ -3708,48 +3708,6 @@ class MainActivity : AppCompatActivity() {
             })
             setOnClickListener { onClick() }
         }
-
-        fun linkRow(iconRes: Int, text: String, sub: String, onClick: () -> Unit) =
-            android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                isClickable = true
-                isFocusable = true
-                minimumHeight = dp(72)
-                contentDescription = "$text. $sub"
-                val ripple = android.util.TypedValue()
-                theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
-                if (ripple.resourceId != 0) setBackgroundResource(ripple.resourceId)
-                setPadding(dp(14), dp(14), dp(12), dp(14))
-
-                addView(android.widget.ImageView(this@MainActivity).apply {
-                    setImageResource(iconRes)
-                    scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    layoutParams = android.widget.LinearLayout.LayoutParams(dp(32), dp(32)).apply {
-                        marginEnd = dp(16)
-                    }
-                })
-
-                addView(android.widget.LinearLayout(this@MainActivity).apply {
-                    orientation = android.widget.LinearLayout.VERTICAL
-                    layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(android.widget.TextView(this@MainActivity).apply {
-                        this.text = text
-                        setTextColor(getColor(R.color.text_primary))
-                        textSize = 16f
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    })
-                    addView(android.widget.TextView(this@MainActivity).apply {
-                        this.text = sub
-                        setTextColor(getColor(R.color.text_secondary))
-                        textSize = 13f
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    })
-                })
-
-                setOnClickListener { onClick() }
-            }
 
         container.addView(sectionTitle(getString(R.string.settings_theme)))
         val themeSwitch = layoutInflater.inflate(R.layout.settings_theme_switch, container, false)
@@ -3785,8 +3743,7 @@ class MainActivity : AppCompatActivity() {
         svcCard.addView(row(getString(R.string.layout_reports_menu), R.drawable.ic_panel_list) { showReportsMenu() })
         svcCard.addView(row(getString(R.string.settings_import_workspace), R.drawable.ic_device_folder,
             getString(R.string.settings_import_workspace_sub)) { startImportFilePicker() })
-        svcCard.addView(row(getString(R.string.settings_clear_workspace), R.drawable.ic_panel_trash,
-            getString(R.string.settings_clear_workspace_sub)) { confirmClearWorkspace() })
+        svcCard.addView(row(getString(R.string.settings_clear_workspace), R.drawable.ic_panel_trash) { confirmClearWorkspace() })
         svcCard.addView(row(getString(R.string.settings_about), R.drawable.ic_panel_info,
             getString(R.string.settings_about_sub, appVersionName())) { showAboutDialog() })
         container.addView(svcCard)
@@ -3794,16 +3751,12 @@ class MainActivity : AppCompatActivity() {
         // ── Ссылки ──
         container.addView(sectionTitle(getString(R.string.settings_section_links)))
         val linksCard = card()
-        linksCard.addView(linkRow(
-            R.drawable.ic_brand_github,
-            getString(R.string.settings_github),
-            getString(R.string.settings_github_sub)
-        ) { openExternalLink(GITHUB_URL) })
-        linksCard.addView(linkRow(
-            R.drawable.ic_brand_telegram,
-            getString(R.string.settings_telegram),
-            getString(R.string.settings_telegram_sub)
-        ) { openExternalLink(TELEGRAM_URL) })
+        linksCard.addView(row(getString(R.string.settings_github), R.drawable.ic_brand_github) {
+            openExternalLink(GITHUB_URL)
+        })
+        linksCard.addView(row(getString(R.string.settings_telegram), R.drawable.ic_brand_telegram) {
+            openExternalLink(TELEGRAM_URL)
+        })
         container.addView(linksCard)
     }
 
@@ -4980,9 +4933,7 @@ class MainActivity : AppCompatActivity() {
             openAdbDeviceFiles()
         }
         root.addView(filesButton)
-        val filesHint = controls.label(R.string.connection_file_mode)
-        root.addView(filesHint)
-        root.addView(controls.action(R.string.adb_wifi_title, icon = R.drawable.ic_wifi) {
+        root.addView(controls.menuAction(R.string.adb_wifi_title, icon = R.drawable.ic_wifi) {
             dialog.dismiss()
             openAdbWifiDialog()
         })
@@ -4990,8 +4941,7 @@ class MainActivity : AppCompatActivity() {
             val available = viewModel.adbProtocol?.let {
                 it.isConnected && it.peerMode != AdbProtocol.PeerMode.SIDELOAD
             } == true
-            filesButton.isEnabled = available
-            filesHint.isVisible = !available
+            filesButton.isVisible = available
         }
         updateFileAction()
         viewModel.connectionState.observe(dialog) { updateFileAction() }
@@ -5037,16 +4987,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
         details.visibility = View.GONE
-        root.addView(controls.action(R.string.shell_usb_refresh) {
+        root.addView(controls.menuAction(R.string.shell_usb_refresh, R.drawable.ic_connection_usb) {
             dialog.dismiss()
             updateOtgStatus()
             scanForDevices()
         })
-        root.addView(controls.action(R.string.connection_usb_details, icon = R.drawable.ic_expand_more) {
+        val toggle = controls.menuAction(R.string.connection_usb_details, R.drawable.ic_expand_more) {}
+        toggle.setOnClickListener {
             details.isVisible = !details.isVisible
-        })
+            toggle.setIconResource(if (details.isVisible) R.drawable.ic_expand_less else R.drawable.ic_expand_more)
+            androidx.core.view.ViewCompat.setStateDescription(toggle, getString(
+                if (details.isVisible) R.string.panel_expanded else R.string.panel_collapsed
+            ))
+        }
+        androidx.core.view.ViewCompat.setStateDescription(toggle, getString(R.string.panel_collapsed))
+        root.addView(toggle)
         root.addView(details)
-        root.addView(controls.action(R.string.shell_usb_diagnostics, icon = R.drawable.ic_nf_reports) {
+        root.addView(controls.menuAction(R.string.shell_usb_diagnostics, icon = R.drawable.ic_nf_reports) {
             dialog.dismiss()
             showLogsMenu()
         })

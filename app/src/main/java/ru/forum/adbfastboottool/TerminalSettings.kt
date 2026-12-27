@@ -3,6 +3,7 @@ package ru.forum.adbfastboottool
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
+import android.view.View
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -100,15 +101,16 @@ internal class TerminalSettings(
         }.also { body.addView(it, MATCH_PARENT, WRAP_CONTENT) }
         val keys = option(R.id.terminalExtraKeys, R.string.terminal_extras, KEYS, false)
         val welcome = option(R.id.terminalStartup, R.string.terminal_startup, WELCOME, true)
-        body.addView(ui.action(R.string.terminal_reset, icon = R.drawable.ic_panel_reboot) {
+        body.addView(ui.menuAction(R.string.terminal_reset, icon = R.drawable.ic_panel_reboot) {
             keys.isChecked = false
             welcome.isChecked = true
             zoom(defaultSize - current())
             refreshSize()
         })
-        body.addView(ui.label(R.string.terminal_actions))
+        body.addView(View(screen).apply { setBackgroundColor(screen.getColor(R.color.stroke)) },
+            LinearLayout.LayoutParams(MATCH_PARENT, ui.dp(1)))
         fun action(label: Int, icon: Int, callback: () -> Unit) =
-            ui.action(label, icon = icon) { dialog.dismiss(); callback() }.also { body.addView(it) }
+            ui.menuAction(label, icon = icon) { dialog.dismiss(); callback() }.also { body.addView(it) }
         action(R.string.terminal_copy_short, R.drawable.ic_terminal_copy, copy).apply {
             contentDescription = screen.getString(R.string.terminal_copy_description)
             setOnLongClickListener { dialog.dismiss(); select(); true }
@@ -116,7 +118,7 @@ internal class TerminalSettings(
         action(R.string.terminal_select, R.drawable.ic_panel_list, select)
         action(R.string.terminal_logs, R.drawable.ic_nf_reports, logs)
         action(R.string.terminal_welcome_title, R.drawable.ic_panel_info) { TerminalWelcomeMessage.showReference(screen) }
-        action(R.string.terminal_clear, R.drawable.ic_panel_trash, clear).setTextColor(screen.getColor(R.color.log_error))
+        action(R.string.terminal_clear, R.drawable.ic_panel_trash, clear)
         dialog.setContentView(root)
         dialog.behavior.apply {
             skipCollapsed = true

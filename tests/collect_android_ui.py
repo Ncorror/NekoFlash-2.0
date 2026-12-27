@@ -15,7 +15,7 @@ names = ['mass-1000-header', 'mass-999-restored'] + [
     for page in ('home', 'quick', 'sideload', 'unlock', 'settings', 'mass-empty')
 ]
 names += ['terminal-live', 'terminal-sessions', 'terminal-paste', 'terminal-palette']
-names += ['terminal-log-details']
+names += ['terminal-log-details', 'terminal-settings']
 names += ['terminal-command', 'terminal-output', 'terminal-reference', 'terminal-keyboard', 'terminal-landscape', 'import-copying', 'import-cancelled']
 names += ['operation-running', 'operation-verify_pending', 'operation-failed', 'operation-success',
           'operation-cancelled', 'operation-interrupted', 'operation-landscape-large', 'operation-cancelling']

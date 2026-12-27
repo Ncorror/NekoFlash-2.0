@@ -44,7 +44,7 @@
     <string name="adb_device_files_no_entries">Нет файлов и папок для отображения.</string>
     <string name="adb_device_files_connection_changed">Подключение ADB изменилось. Откройте файлы устройства заново.</string>
     <string name="adb_wifi_title">ADB по Wi-Fi</string>
-    <string name="adb_wifi_discovery_guide">Подключи оба телефона к одной сети Wi-Fi. На втором открой «Беспроводная отладка» → «Сопряжение с помощью кода». Оставь окно с кодом открытым.</string>
+    <string name="adb_wifi_discovery_guide">Оба телефона должны быть в одной сети Wi-Fi. На втором открой «Беспроводная отладка» → «Сопряжение по коду» и оставь код на экране.</string>
     <string name="adb_wifi_discovery_searching">Ищу телефон с открытым кодом…</string>
     <string name="adb_wifi_new_code">Не удалось выполнить сопряжение. Открой окно на втором телефоне заново и введи новый код.</string>
     <string name="adb_wifi_manual_paired">Код принят. Введи порт подключения с главного экрана беспроводной отладки.</string>
@@ -55,7 +55,7 @@
     <string name="adb_wifi_reconnect">Подключиться снова</string>
     <string name="adb_wifi_discovery_unavailable">Сбой поиска. Проверь Wi-Fi и повтори поиск.</string>
     <string name="adb_wifi_discovery_wait_connect">Сопряжено. Ищу порт подключения…</string>
-    <string name="adb_wifi_manual_expand">Дополнительно</string>
+    <string name="adb_wifi_manual_expand">Ввести адрес вручную</string>
     <string name="adb_wifi_host">IP-адрес или хост</string>
     <string name="adb_wifi_connection_port">Порт подключения</string>
     <string name="adb_wifi_pairing_port">Порт сопряжения</string>
@@ -286,15 +286,12 @@
     <string name="settings_section_system">Система</string>
     <string name="settings_section_service">Сервис</string>
     <string name="settings_section_links">Ссылки</string>
-    <string name="settings_github">GitHub</string>
-    <string name="settings_github_sub">Исходный код, релизы и задачи проекта</string>
-    <string name="settings_telegram">Telegram</string>
-    <string name="settings_telegram_sub">Группа тестировщиков NekoFlash</string>
+    <string name="settings_github">GitHub · Проект</string>
+    <string name="settings_telegram">Telegram · Группа тестирования</string>
     <string name="settings_link_open_error">Не удалось открыть ссылку: %1$s</string>
     <string name="settings_import_workspace">Импорт в рабочую папку</string>
-    <string name="settings_import_workspace_sub">Скопировать файл в Download/NekoFlash</string>
+    <string name="settings_import_workspace_sub">Download/NekoFlash</string>
     <string name="settings_clear_workspace">Очистить рабочую папку</string>
-    <string name="settings_clear_workspace_sub">Удалить импортированные файлы из рабочей папки</string>
     <string name="settings_clear_workspace_confirm">Удалить все файлы в:
 %1$s
 
@@ -507,7 +504,7 @@
     <string name="shell_usb_yes">разрешён</string>
     <string name="shell_usb_no">не разрешён</string>
     <string name="shell_usb_refresh">Найти USB-устройства</string>
-    <string name="shell_usb_diagnostics">Журналы и диагностика</string>
+    <string name="shell_usb_diagnostics">@string/logs_sheet_title</string>
     <string name="home_actual_device_facts">Сведения об устройстве</string>
     <string name="home_connect_hint">Подключи второй телефон по USB или Wi-Fi.</string>
     <string name="home_codename_unknown">Кодовое имя: —</string>
@@ -707,7 +704,6 @@
     <string name="adb_wifi_choose_device">Выбери устройство</string>
     <string name="adb_wifi_endpoint_gone">Телефон пропал из списка. Проверь беспроводную отладку на нём.</string>
     <string name="adb_device_files_pull_file">Скачать на этот телефон</string>
-    <string name="adb_device_files_download_destination">Чтобы скачать файл на этот телефон, выбери его в списке.</string>
     <string name="adb_device_files_selected">Сохранить в Download/NekoFlash/\n%1$s</string>
     <string name="adb_device_files_send_title">Отправка на устройство</string>
     <string name="adb_device_files_download_title">Скачивание на этот телефон</string>
@@ -928,8 +924,7 @@
     <string name="terminal_extras">Дополнительные клавиши · 2 ряда</string>
     <string name="terminal_running_inline">%1$s %2$s · %3$s · Ctrl+C</string>
     <string name="terminal_startup">Приветствие при запуске</string>
-    <string name="terminal_reset">Сбросить настройки терминала</string>
-    <string name="terminal_actions">Действия</string>
+    <string name="terminal_reset">Сбросить настройки</string>
     <string name="terminal_select">Выделить текст</string>
     <string name="terminal_logs">@string/logs_sheet_title</string>
     <string name="terminal_clear">Очистить экран</string>

@@ -120,7 +120,7 @@ internal class AdbWifiDialog(
                 setTextColor(context.getColor(R.color.log_error))
                 isVisible = false
             }
-            root.addView(ui.action(R.string.adb_wifi_disconnect) {
+            root.addView(ui.menuAction(R.string.adb_wifi_disconnect) {
                 val error = viewModel.disconnectWirelessAdb(wireless)
                 if (error == null) dialog.dismiss() else {
                     status.setText(error)
@@ -192,10 +192,10 @@ internal class AdbWifiDialog(
         }
         root.addView(status)
         val action = ui.action(R.string.adb_wifi_pair_and_connect, true) { }.apply { id = R.id.wifiSubmit }
-        val reconnect = ui.action(R.string.adb_wifi_use_connection) { }.apply { id = R.id.wifiReconnect }
-        val retry = ui.action(R.string.adb_wifi_retry_search) { }.apply { id = R.id.wifiRetry }
-        val manualMode = ui.action(R.string.adb_wifi_pair) { }
-        val mode = ui.action(R.string.adb_wifi_manual_expand) { }.apply { id = R.id.wifiManual }
+        val reconnect = ui.menuAction(R.string.adb_wifi_use_connection) { }.apply { id = R.id.wifiReconnect }
+        val retry = ui.menuAction(R.string.adb_wifi_retry_search) { }.apply { id = R.id.wifiRetry }
+        val manualMode = ui.menuAction(R.string.adb_wifi_pair) { }
+        val mode = ui.menuAction(R.string.adb_wifi_manual_expand) { }.apply { id = R.id.wifiManual }
         root.addView(action)
         root.addView(reconnect)
         root.addView(retry)

@@ -111,6 +111,7 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         panel("about") { setting(R.string.settings_about) }
         panel("reports") { setting(R.string.layout_reports_menu) }
         panel("logs") { scenario.onActivity { it.showLogsMenu() } }
+        panel("terminal-settings") { scenario.onActivity { it.showTerminalSettings() } }
         panel("terminal-reference") { scenario.onActivity { TerminalWelcomeMessage.showReference(it) } }
         panel("transcript") { scenario.onActivity { it.showSelectableTerminalTranscript() } }
         panel("log-summary") { scenario.onActivity { it.showCurrentSessionSummaryDialog() } }

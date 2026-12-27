@@ -44,7 +44,7 @@
     <string name="adb_device_files_no_entries">No files or folders to display.</string>
     <string name="adb_device_files_connection_changed">The ADB connection changed. Reopen Device files.</string>
     <string name="adb_wifi_title">ADB over Wi-Fi</string>
-    <string name="adb_wifi_discovery_guide">Connect both phones to the same Wi-Fi. On the other phone, open Wireless debugging → Pair device with pairing code. Leave the code on screen.</string>
+    <string name="adb_wifi_discovery_guide">Use the same Wi-Fi on both phones. On the other phone, open Wireless debugging → Pair device with pairing code. Keep the code visible.</string>
     <string name="adb_wifi_discovery_searching">Looking for the pairing code window…</string>
     <string name="adb_wifi_new_code">Pairing failed. Reopen the pairing window on the other phone and enter the new code.</string>
     <string name="adb_wifi_manual_paired">Paired. Enter the connection port on the main Wireless debugging screen.</string>
@@ -55,7 +55,7 @@
     <string name="adb_wifi_reconnect">Reconnect</string>
     <string name="adb_wifi_discovery_unavailable">Discovery failed. Check Wi-Fi and retry.</string>
     <string name="adb_wifi_discovery_wait_connect">Paired. Looking for the connection port…</string>
-    <string name="adb_wifi_manual_expand">Advanced</string>
+    <string name="adb_wifi_manual_expand">Enter address manually</string>
     <string name="adb_wifi_host">IP address or host</string>
     <string name="adb_wifi_connection_port">Connection port</string>
     <string name="adb_wifi_pairing_port">Pairing port</string>
@@ -284,15 +284,12 @@
     <string name="settings_section_system">System</string>
     <string name="settings_section_service">Tools</string>
     <string name="settings_section_links">Links</string>
-    <string name="settings_github">GitHub</string>
-    <string name="settings_github_sub">Source code, releases and project issues</string>
-    <string name="settings_telegram">Telegram</string>
-    <string name="settings_telegram_sub">NekoFlash tester group</string>
+    <string name="settings_github">GitHub · Project</string>
+    <string name="settings_telegram">Telegram · Test group</string>
     <string name="settings_link_open_error">Could not open link: %1$s</string>
     <string name="settings_import_workspace">Import file to workspace</string>
-    <string name="settings_import_workspace_sub">Copy a document into Download/NekoFlash</string>
+    <string name="settings_import_workspace_sub">Download/NekoFlash</string>
     <string name="settings_clear_workspace">Clear workspace folder</string>
-    <string name="settings_clear_workspace_sub">Delete imported files from the working folder</string>
     <string name="settings_clear_workspace_confirm">Delete all files in:
 %1$s
 
@@ -503,7 +500,7 @@ This cannot be undone.</string>
     <string name="shell_usb_yes">granted</string>
     <string name="shell_usb_no">not granted</string>
     <string name="shell_usb_refresh">Find USB devices</string>
-    <string name="shell_usb_diagnostics">Logs and diagnostics</string>
+    <string name="shell_usb_diagnostics">@string/logs_sheet_title</string>
     <string name="home_actual_device_facts">Device information</string>
     <string name="home_connect_hint">Connect the other phone by USB or Wi-Fi.</string>
     <string name="home_codename_unknown">Codename: —</string>
@@ -701,7 +698,6 @@ This cannot be undone.</string>
     <string name="adb_wifi_choose_device">Choose a device</string>
     <string name="adb_wifi_endpoint_gone">This device is no longer visible. Check Wireless debugging on the other phone.</string>
     <string name="adb_device_files_pull_file">Save to this phone</string>
-    <string name="adb_device_files_download_destination">Tap a file above to download it to this phone.</string>
     <string name="adb_device_files_selected">Save to Download/NekoFlash/\n%1$s</string>
     <string name="adb_device_files_send_title">Send to device</string>
     <string name="adb_device_files_download_title">Download to this phone</string>
@@ -922,8 +918,7 @@ This cannot be undone.</string>
     <string name="terminal_extras">Extra keys · 2 rows</string>
     <string name="terminal_running_inline">%1$s %2$s · %3$s · Ctrl+C</string>
     <string name="terminal_startup">Welcome on next launch</string>
-    <string name="terminal_reset">Reset terminal settings</string>
-    <string name="terminal_actions">Actions</string>
+    <string name="terminal_reset">Restore defaults</string>
     <string name="terminal_select">Select output</string>
     <string name="terminal_logs">@string/logs_sheet_title</string>
     <string name="terminal_clear">Clear screen</string>
