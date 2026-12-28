@@ -602,7 +602,7 @@ int main(int argc,char** argv) {
         set<string> names;
         while (i<argc) {
             string arg=argv[i];
-            if (arg=="--list") list=true;
+            if (arg=="--list" || arg=="-l") list=true;
             else if (arg=="--single") single=true;
             else if (arg=="-p" && i+1<argc) names.insert(argv[++i]);
             else if (arg=="--slot" && i+1<argc) slot=stoul(argv[++i]);

@@ -318,9 +318,9 @@
     <string-array name="local_terminal_help">
         <item>simg2img input.img output.img</item>
         <item>img2simg raw.img sparse.img</item>
-        <item>lpunpack --list super.img</item>
+        <item>lpunpack -l super.img</item>
         <item>lpunpack -p system_a super.img super_out</item>
-        <item>payload-dumper --list payload.bin</item>
+        <item>payload-dumper -l payload.bin</item>
         <item>payload-dumper -p boot payload.bin ota_out</item>
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>

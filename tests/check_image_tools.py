@@ -89,7 +89,7 @@ def main(work):
     subprocess.run([work/'simg2img',work/'sparse.img',work/'raw.img'],check=True,capture_output=True)
     assert (work/'raw.img').read_bytes() == image
     for n, data in enumerate((image,(work/'sparse.img').read_bytes())):
-        assert b'PART 12288 system_a' in run('lpunpack','--list','-',data=data)
+        assert b'PART 12288 system_a' in run('lpunpack','-l','-',data=data)
         run('lpunpack','-',str(n),data=data)
         assert (work/str(n)/'system_a.img').read_bytes() == b's'*block + bytes(block) + pattern
         assert (work/str(n)/'vendor_a.img').read_bytes() == b'v'*block
