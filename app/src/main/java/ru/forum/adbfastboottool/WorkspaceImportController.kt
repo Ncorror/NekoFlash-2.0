@@ -30,7 +30,8 @@ internal class WorkspaceImportController(private val application: Application, p
     enum class Phase { COPYING, CANCELLING, COMPLETED, CANCELLED, FAILED }
     data class State(val sparse: Boolean = false, val name: String = "", val copied: Long = 0, val expected: Long? = null,
                      val phase: Phase = Phase.COPYING, val target: String? = null,
-                     val error: String? = null, val required: Long? = null, val available: Long? = null) {
+                     val error: String? = null, val required: Long? = null, val available: Long? = null,
+                     val bytesPerSecond: Long = 0) {
         val finished: Boolean get() = phase in setOf(Phase.COMPLETED, Phase.CANCELLED, Phase.FAILED)
     }
     private val lock = Any()
@@ -41,7 +42,7 @@ internal class WorkspaceImportController(private val application: Application, p
     private var control: ImportCancellation? = null
     val isBusy: Boolean get() = synchronized(lock) { control != null }
 
-    fun start(uri: Uri, workspace: File, sparse: Boolean = false): Boolean = synchronized(lock) {
+    fun start(uri: Uri, workspace: File, sparse: Boolean = false, outputName: String? = null): Boolean = synchronized(lock) {
         if (control != null) return false
         val cancellation = ImportCancellation { close ->
             // Provider close can block; never close on the UI thread or as a
@@ -79,11 +80,14 @@ internal class WorkspaceImportController(private val application: Application, p
                 cancellation.check()
                 current = current.copy(name = WorkspaceImportNaming.sanitizeImportedFileName(
                     current.name.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "imported-${System.currentTimeMillis()}" }))
-                if (sparse) current = current.copy(
-                    name = current.name.substringBeforeLast('.').ifBlank { "image" } + "_raw.img", expected = null)
+                if (sparse) {
+                    log(application.getString(R.string.sparse_started, current.name))
+                    current = current.copy(name = outputName ?: SparseHeader.outputName(current.name), expected = null)
+                } else {
+                    log(application.getString(R.string.rev11_import_started, current.name, workspace.absolutePath))
+                    current.expected?.let { log(application.resources.firmwareSourceSize(it)) }
+                }
                 publish(current)
-                log(application.getString(R.string.rev11_import_started, current.name, workspace.absolutePath))
-                current.expected?.let { log(application.resources.firmwareSourceSize(it)) }
                 var lastProgressAt = 0L
                 val target = WorkspaceFileImporter.importFile(workspace, application.packageName,
                     current.name, current.expected, cancellation,
@@ -110,23 +114,34 @@ internal class WorkspaceImportController(private val application: Application, p
                     privateLockFile = File(application.filesDir, "workspace-import.lock"),
                     transform = if (!sparse) null else { input, staged ->
                         val tool = File(application.applicationInfo.nativeLibraryDir, "libneko_simg2img.so")
+                        val started = android.os.SystemClock.elapsedRealtime()
                         SparseConversion.run(tool, input, staged, cancellation, signal::cancel) { done, total ->
-                            current = current.copy(copied = done, expected = total)
+                            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                            val speed = if (elapsed < 250) 0L else (done * 1000.0 / elapsed).toLong()
+                            current = current.copy(copied = done, expected = total, bytesPerSecond = speed)
                             publish(current)
                         }
                     })
                 current = current.copy(phase = Phase.COMPLETED, target = target.absolutePath)
-                log("✅ " + application.getString(R.string.rev11_import_finished, target.absolutePath, "${target.length()} B"))
+                if (!sparse) log("✅ " + application.getString(R.string.rev11_import_finished, target.absolutePath, "${target.length()} B"))
             } catch (error: Exception) {
                 val cancelled = try { cancellation.check(); false } catch (_: CancellationException) { true }
                 current = if (cancelled && error.suppressed.isEmpty()) current.copy(phase = Phase.CANCELLED)
                 else current.copy(phase = Phase.FAILED, error = error.message ?: error.javaClass.simpleName,
                     required = (error as? LocalFileCopy.NotEnoughSpace)?.required,
                     available = (error as? LocalFileCopy.NotEnoughSpace)?.available)
-                log(if (current.phase == Phase.CANCELLED) application.getString(R.string.rev26_import_cancelled)
+                if (!sparse) log(if (current.phase == Phase.CANCELLED) application.getString(R.string.rev26_import_cancelled)
                     else "❌ " + application.getString(R.string.rev11_import_failed, current.error.orEmpty()))
             } finally {
                 synchronized(lock) { if (control === cancellation) { control = null; publish(current) } }
+                if (sparse && current.finished) {
+                    val mark = when (current.phase) {
+                        Phase.COMPLETED -> "✅ "
+                        Phase.FAILED -> "❌ "
+                        else -> ""
+                    }
+                    log(mark + application.getString(R.string.sparse_logged, application.sparseResult(current)))
+                }
             }
         }
         true

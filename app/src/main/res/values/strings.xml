@@ -240,7 +240,44 @@
     <string name="sparse_failed">Cannot create RAW. %1$s</string>
     <string name="sparse_space">Not enough space for the expanded RAW image</string>
     <string name="sparse_invalid">Select an Android sparse image</string>
-    <string name="sparse_title">Sparse to RAW</string>
+    <string name="sparse_title">Image converter</string>
+    <string name="sparse_source">Source image</string>
+    <string name="sparse_save_as">Save as</string>
+    <string name="sparse_folder">Output folder</string>
+    <string name="sparse_choose">Select this folder</string>
+    <string name="sparse_up">Parent folder</string>
+    <string name="sparse_format">Android Sparse · %1$s</string>
+    <string name="sparse_size">RAW size</string>
+    <string name="sparse_free">Free space</string>
+    <string name="sparse_run">Convert</string>
+    <string name="sparse_local">No connected device needed</string>
+    <string name="sparse_started">Image conversion · %1$s → RAW</string>
+    <string name="sparse_logged">Image conversion · %1$s</string>
+    <string name="sparse_busy">Wait for the current operation to finish</string>
+    <string name="sparse_bad_name">Enter a valid file name ending in .img</string>
+    <string name="sparse_read_error">Cannot read the source image. Check access and select it again.</string>
+    <string name="sparse_truncated">The sparse image is truncated.</string>
+    <string name="sparse_header">Invalid sparse header or block size.</string>
+    <string name="sparse_length">Image size does not match the header.</string>
+    <string name="sparse_chunk">Invalid %1$s chunk size.</string>
+    <string name="sparse_unknown_chunk">Unsupported sparse chunk type.</string>
+    <string name="sparse_crc_chunk">CRC32 check failed for a sparse chunk.</string>
+    <string name="sparse_crc_header">The image CRC32 does not match the header.</string>
+    <string name="sparse_write_error">Could not write the complete RAW image. Check storage access and space.</string>
+    <string name="sparse_folder_error">Cannot write to this folder. Select a different folder.</string>
+    <string name="sparse_exists">The destination already exists.</string>
+    <string name="sparse_long_path">The output path is too long.</string>
+    <string name="sparse_unexpected">Check the source image and output folder.</string>
+    <string name="sparse_rate">%1$d%% · %2$s/s · about %3$s left</string>
+    <string-array name="sparse_units">
+        <item>B</item>
+        <item>KiB</item>
+        <item>MiB</item>
+        <item>GiB</item>
+        <item>TiB</item>
+        <item>PiB</item>
+        <item>EiB</item>
+    </string-array>
     <string-array name="local_terminal_help">
         <item>simg2img input.img output.img</item>
         <item>@string/terminal_pty_guide</item>

@@ -150,11 +150,11 @@ Logs and diagnostics now keeps current log, all logs, more options and ZIP expor
 
 ### After the terminal · community request for simg2img
 
-Engine preview in PR #125. One standalone NDK decoder handles Android sparse v1 RAW, FILL, DONT_CARE (zero bytes), extended headers and CRC32. Uses 64-bit lengths, bounded buffers and a free-space check. Physical testing is deferred until the combined terminal and image pass. No automatic flash.
+Engine preview in PR #125. One standalone NDK decoder handles Android sparse v1 RAW, FILL, DONT_CARE (zero bytes), extended headers and CRC32. Uses 64-bit lengths, bounded buffers and a free-space check. ARM64 build 1012 passed 18 local checks. The picker produced the expected sizes, rejected CRC and truncation errors and handled two cancellations. Output hashes from that picker run were not verified. Recheck the new Tools panel on hardware. No automatic flash.
 
-**RU** В локальном терминале или Bash выполни `simg2img input.img output.img`. Для отмены нажми Ctrl+C. Выбери новое имя для результата. Через «Настройки → Сервис → Sparse в RAW» выбери один sparse-образ. Результат появится в `Download/NekoFlash/<имя>_raw.img`. При совпадении имён приложение добавит номер. Кнопка отмены доступна в окне прогресса. Понадобится место под полный RAW.
+**RU** В локальном терминале или Bash выполни `simg2img input.img output.img`. Для отмены нажми Ctrl+C. Выбери новое имя для результата. В «Прошивка → Инструменты → Конвертер образов» выбери Sparse, проверь размер RAW и свободное место в двоичных единицах, при необходимости измени имя и папку. Нажми «Конвертировать». По умолчанию результат сохраняется в `Download/NekoFlash/<имя>_raw.img`. При совпадении имён приложение добавит номер. Кнопка отмены доступна в окне прогресса. Понадобится место под полный RAW.
 
-**EN** In the local terminal or Bash run `simg2img input.img output.img` with a new destination. Press Ctrl+C to cancel. Alternatively use Settings → Tools → Sparse to RAW and select one sparse image. Find the result in `Download/NekoFlash/<name>_raw.img` with a numeric suffix on conflict. Cancel in the progress dialog. Allow space for the fully expanded RAW file.
+**EN** In the local terminal or Bash run `simg2img input.img output.img` with a new destination. Press Ctrl+C to cancel. In Flash → Tools → Image converter, select a sparse image. Check the expanded size and free space in binary units, optionally change the name and local output folder and tap Convert. The default destination is `Download/NekoFlash/<name>_raw.img` with a numeric suffix on conflict. Cancel in the progress dialog. Allow space for the fully expanded RAW file.
 
 ### Terminal follow-up · 17 December 2026
 

@@ -255,7 +255,7 @@ class InterfacePolishAndroidTest {
                     assertEquals("Navigation label wraps: ${label.text}", 1, label.lineCount)
                 }
                 if (page == R.id.containerFastboot) {
-                    listOf(R.id.btnFastbootSectionQuick, R.id.btnFastbootSectionMass).forEach { id ->
+                    listOf(R.id.btnFastbootSectionQuick, R.id.btnFastbootSectionMass, R.id.btnFastbootSectionTools).forEach { id ->
                         val label = it.findViewById<TextView>(id)
                         assertEquals("Section label wraps: ${label.text}", 1, label.lineCount)
                     }
@@ -275,9 +275,23 @@ class InterfacePolishAndroidTest {
                 fullyVisible(it.findViewById(R.id.spinMassPartition))
                 fullyVisible(it.findViewById(R.id.btnMassSelectImage))
             }
-            assertEquals(View.GONE, it.findViewById<View>(R.id.btnFastbootSectionTools).visibility)
+            val tools = it.findViewById<View>(R.id.btnFastbootSectionTools)
+            fullyVisible(tools)
             assertEquals(View.GONE, it.findViewById<View>(R.id.fastbootToolsSection).visibility)
+            assertTrue(tools.performClick())
+            assertTrue(it.findViewById<View>(R.id.fastbootToolsSection).isShown)
+            assertFalse(it.findViewById<View>(R.id.fastbootMassSection).isShown)
+            assertFalse(it.findViewById<View>(R.id.btnToolErase).isShown)
+            assertTrue(it.findViewById<View>(R.id.sparseSource).isShown)
+            assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled)
+            assertEquals("512 МиБ", it.imageSize(512L * 1024 * 1024))
+            assertTrue(it.sparseFailure("simg2img: bad CRC32 chunk").startsWith("Ошибка"))
+            assertTrue(it.sparseFailure("simg2img: truncated sparse image").contains("обрывается"))
+            assertFalse(it.sparseFailure("simg2img: system failure").contains("system failure"))
+            assertEquals("Конвертация образа · sample.img → RAW", it.getString(R.string.sparse_started, "sample.img"))
         }
+        AndroidUiCapture.save(scenario, "$prefix-tools.png")
+        scenario.onActivity { it.findViewById<View>(R.id.btnFastbootSectionMass).performClick() }
     }
 
     @Test fun wifiPairsByCodeAndReconnectsOnlyAfterAnExplicitTap() {

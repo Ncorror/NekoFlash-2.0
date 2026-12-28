@@ -240,7 +240,44 @@
     <string name="sparse_failed">Не удалось создать RAW. %1$s</string>
     <string name="sparse_space">Недостаточно места для полного RAW</string>
     <string name="sparse_invalid">Выбери образ Android Sparse</string>
-    <string name="sparse_title">Sparse в RAW</string>
+    <string name="sparse_title">Конвертер образов</string>
+    <string name="sparse_source">Исходный образ</string>
+    <string name="sparse_save_as">Сохранить как</string>
+    <string name="sparse_folder">Папка сохранения</string>
+    <string name="sparse_choose">Выбрать эту папку</string>
+    <string name="sparse_up">На уровень выше</string>
+    <string name="sparse_format">Android Sparse · %1$s</string>
+    <string name="sparse_size">Размер RAW</string>
+    <string name="sparse_free">Свободно</string>
+    <string name="sparse_run">Конвертировать</string>
+    <string name="sparse_local">Подключение устройства не требуется</string>
+    <string name="sparse_started">Конвертация образа · %1$s → RAW</string>
+    <string name="sparse_logged">Конвертация образа · %1$s</string>
+    <string name="sparse_busy">Дождись завершения текущей операции</string>
+    <string name="sparse_bad_name">Введи допустимое имя файла с расширением .img</string>
+    <string name="sparse_read_error">Не удалось прочитать образ. Проверь доступ к файлу и выбери его снова.</string>
+    <string name="sparse_truncated">Файл Sparse обрывается до конца образа.</string>
+    <string name="sparse_header">Некорректный заголовок Sparse или размер блока.</string>
+    <string name="sparse_length">Размер образа не совпадает с указанным в заголовке.</string>
+    <string name="sparse_chunk">Неверный размер фрагмента %1$s.</string>
+    <string name="sparse_unknown_chunk">Неизвестный тип фрагмента Sparse.</string>
+    <string name="sparse_crc_chunk">Ошибка проверки CRC32 во фрагменте Sparse.</string>
+    <string name="sparse_crc_header">Контрольная сумма CRC32 образа не совпадает с заголовком.</string>
+    <string name="sparse_write_error">Не удалось записать RAW полностью. Проверь доступ к папке и свободное место.</string>
+    <string name="sparse_folder_error">Запись в эту папку недоступна. Выбери другую папку.</string>
+    <string name="sparse_exists">Файл с таким именем уже существует.</string>
+    <string name="sparse_long_path">Слишком длинный путь к выходному файлу.</string>
+    <string name="sparse_unexpected">Проверь исходный образ и папку сохранения.</string>
+    <string name="sparse_rate">%1$d%% · %2$s/с · осталось примерно %3$s</string>
+    <string-array name="sparse_units">
+        <item>Б</item>
+        <item>КиБ</item>
+        <item>МиБ</item>
+        <item>ГиБ</item>
+        <item>ТиБ</item>
+        <item>ПиБ</item>
+        <item>ЭиБ</item>
+    </string-array>
     <string-array name="local_terminal_help">
         <item>simg2img input.img output.img</item>
         <item>@string/terminal_pty_guide</item>

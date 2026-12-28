@@ -558,6 +558,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         registerUsbReceiver()
+        sparsePanel = SparsePanel(this, savedInstanceState, { ensureWorkspaceReady() }) { uri, folder, name ->
+            viewModel.importWorkspaceFile(uri, folder, sparse = true, outputName = name)
+        }
         registerImportLauncher()
         registerDirectSideloadLauncher()
         registerQuickImageLauncher()
@@ -654,6 +657,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("fastboot_section", selectedFastbootSection)
+        if (::sparsePanel.isInitialized) sparsePanel.save(outState)
         outState.putString("mass_picker_partition", pendingMassPartition)
         if (::massQueueUi.isInitialized) outState.putBundle("mass_queue_ui", massQueueUi.saveFormState())
         outState.putBundle(STATE_ADB_WIFI_DRAFT, adbWifiDraft.toBundle())
@@ -2521,14 +2525,9 @@ class MainActivity : AppCompatActivity() {
         showFileSelector { viewModel.selectQuickFlashSource(FirmwareSource.WorkspaceFile(it)) }
     })
 
-    private lateinit var sparsePicker: androidx.activity.result.ActivityResultLauncher<Array<String>>
+    private lateinit var sparsePanel: SparsePanel
 
     private fun registerImportLauncher() {
-        sparsePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null && ensureWorkspaceReady() && !viewModel.importWorkspaceFile(uri, workspacePath, sparse = true)) {
-                Toast.makeText(this, R.string.rev26_import_busy, Toast.LENGTH_LONG).show()
-            }
-        }
         importFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != Activity.RESULT_OK) {
                 viewModel.log(getString(R.string.notice_import_cancelled))
@@ -2754,19 +2753,7 @@ class MainActivity : AppCompatActivity() {
                     dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener { viewModel.workspaceImport.dismissResult() }
                 }
         }
-        val detail = if (state.sparse) when (state.phase) {
-            WorkspaceImportController.Phase.COPYING -> state.expected?.let {
-                getString(R.string.sparse_progress, formatFileSize(state.copied), formatFileSize(it))
-            } ?: getString(R.string.sparse_reading)
-            WorkspaceImportController.Phase.CANCELLING -> getString(R.string.rev26_import_cancelling)
-            WorkspaceImportController.Phase.CANCELLED -> getString(R.string.sparse_cancelled)
-            WorkspaceImportController.Phase.COMPLETED -> getString(R.string.sparse_saved, state.target.orEmpty(), formatFileSize(state.copied))
-            WorkspaceImportController.Phase.FAILED -> when (state.error) {
-                "simg2img: insufficient free space" -> getString(R.string.sparse_space)
-                "simg2img: expected Android sparse v1" -> getString(R.string.sparse_invalid)
-                else -> getString(R.string.sparse_failed, state.error.orEmpty())
-            }
-        } else when (state.phase) {
+        val detail = if (state.sparse) sparseResult(state) else when (state.phase) {
             WorkspaceImportController.Phase.COPYING -> if (state.expected != null) {
                 getString(R.string.rev26_import_progress_known, formatFileSize(state.copied), formatFileSize(state.expected))
             } else getString(R.string.rev26_import_progress_unknown, formatFileSize(state.copied))
@@ -2777,7 +2764,9 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.rev26_import_space, formatFileSize(state.required), formatFileSize(state.available))
             } else getString(R.string.rev11_import_failed, state.error.orEmpty())
         }
-        importMessage?.text = listOf(state.name, detail).filter { it.isNotBlank() }.joinToString("\n\n")
+        if (state.sparse && state.finished) sparsePanel.refreshSpace()
+        importMessage?.text = if (state.phase == WorkspaceImportController.Phase.COMPLETED) detail
+            else listOf(state.name, detail).filter { it.isNotBlank() }.joinToString("\n\n")
         importProgress?.apply {
             visibility = if (state.finished) View.GONE else View.VISIBLE
             isIndeterminate = state.expected == null || state.expected == 0L || state.phase == WorkspaceImportController.Phase.CANCELLING
@@ -3771,13 +3760,6 @@ class MainActivity : AppCompatActivity() {
         svcCard.addView(row(getString(R.string.layout_reports_menu), R.drawable.ic_panel_list) { showReportsMenu() })
         svcCard.addView(row(getString(R.string.settings_import_workspace), R.drawable.ic_device_folder,
             getString(R.string.settings_import_workspace_sub)) { startImportFilePicker() })
-        svcCard.addView(row(getString(R.string.sparse_title), R.drawable.ic_device_file) {
-            if (ensureWorkspaceReady()) try {
-                sparsePicker.launch(arrayOf("*/*"))
-            } catch (e: android.content.ActivityNotFoundException) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, e.message.orEmpty()))
-            }
-        })
         svcCard.addView(row(getString(R.string.settings_clear_workspace), R.drawable.ic_panel_trash) { confirmClearWorkspace() })
         svcCard.addView(row(getString(R.string.settings_about), R.drawable.ic_panel_info,
             getString(R.string.settings_about_sub, appVersionName())) { showAboutDialog() })
@@ -3856,18 +3838,17 @@ class MainActivity : AppCompatActivity() {
         // is guessed by the GUI.
         val pages = listOf(
             findViewById<View>(R.id.fastbootQuickSection),
-            findViewById<View>(R.id.fastbootMassSection)
+            findViewById<View>(R.id.fastbootMassSection),
+            findViewById<View>(R.id.fastbootToolsSection)
         )
         val controls = listOf(
             findViewById<View>(R.id.btnFastbootSectionQuick),
-            findViewById<View>(R.id.btnFastbootSectionMass)
+            findViewById<View>(R.id.btnFastbootSectionMass),
+            findViewById<View>(R.id.btnFastbootSectionTools)
         )
-        // Temporarily hide Tools, retaining its existing controls and handlers.
-        // Old saved selection 2 must fall back to Quick, never a blank page.
-        findViewById<View>(R.id.btnFastbootSectionTools).visibility = View.GONE
-        findViewById<View>(R.id.fastbootToolsSection).visibility = View.GONE
         fun selectSection(index: Int) {
             selectedFastbootSection = index.takeIf { it in pages.indices } ?: 0
+            if (selectedFastbootSection == 2) sparsePanel.refreshSpace()
             pages.forEachIndexed { n, page -> page.visibility = if (n == selectedFastbootSection) View.VISIBLE else View.GONE }
             controls.forEachIndexed { n, view ->
                 val button = view as MaterialButton

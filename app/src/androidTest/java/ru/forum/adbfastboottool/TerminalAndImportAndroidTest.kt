@@ -1578,6 +1578,12 @@ class TerminalAndImportAndroidTest {
         assertArrayEquals(ByteArray(4096) { (it % 4 + 1).toByte() } + ByteArray(4096),
             File(workspace, "sample_raw-1.img").readBytes())
 
+        assertEquals(8192L, sparse.inputStream().use(SparseHeader::expandedSize))
+        instrumentation.runOnMainSync {
+            assertTrue(vm().importWorkspaceFile(Uri.fromFile(sparse), workspace, sparse = true, outputName = "custom.img"))
+        }
+        waitUntil { !vm().workspaceImport.isBusy }
+        assertArrayEquals(File(workspace, "sample_raw-1.img").readBytes(), File(workspace, "custom.img").readBytes())
         File(workspace, "provider_image.img").writeText("old image")
         instrumentation.runOnMainSync { assertTrue(vm().importWorkspaceFile(uri, workspace)) }
         waitUntil { !vm().workspaceImport.isBusy }

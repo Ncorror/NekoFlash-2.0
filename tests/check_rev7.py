@@ -23,10 +23,10 @@ def git_blob_sha(data):
 # extension is accepted below only with explicit admission, cancellation,
 # workspace isolation, and confirmation invariants asserted.
 vm_blob = git_blob_sha(raw_vm)
-# Only the optional conversion flag and its forwarding change in this VM.
-if vm_blob == '6db2b9a4cd8df3f887d35f7315c39e09a497127c':
-    baseline = raw_vm.replace(b'workspace: File, sparse: Boolean = false)', b'workspace: File)', 1)
-    baseline = baseline.replace(b'workspaceImport.start(uri, workspace, sparse)', b'workspaceImport.start(uri, workspace)', 1)
+# Only the optional conversion flag, output name and its forwarding change in this VM.
+if vm_blob == '0fbf35f586c95fa572166764b8938ddd4697eb23':
+    baseline = raw_vm.replace(b'workspace: File, sparse: Boolean = false, outputName: String? = null)', b'workspace: File)', 1)
+    baseline = baseline.replace(b'workspaceImport.start(uri, workspace, sparse, outputName)', b'workspaceImport.start(uri, workspace)', 1)
     vm_blob = git_blob_sha(baseline)
     assert vm_blob == 'af70049f464786e62709e8ad5ff318be6f2443bf'
 
@@ -363,19 +363,17 @@ for field in reviewed_fields:
     attr = b' android:importantForAutofill="no"'
     assert normalized_lines[index].count(attr) == 1, 'Unexpected REV45 Autofill configuration'
     normalized_lines[index] = normalized_lines[index].replace(attr, b'', 1)
-# REV48 hides only the Tools tab; all existing controls/handlers stay intact.
-for i, line in enumerate(normalized_lines):
-    if b'android:id="@+id/btnFastbootSectionTools"' in line:
-        assert line.count(b' android:visibility="gone"') == 1
-        normalized_lines[i] = line.replace(b' android:visibility="gone"', b'', 1)
+# Local tools are visible. The previously hidden device commands stay hidden.
+assert b'<include layout="@layout/panel_sparse" />' in raw_flash
 original_flash = b''.join(normalized_lines)
 # The approved Mass Flash selector now stays above the scrolling queue.
 # Keep the full new file pinned while retaining normalized older snapshots.
 approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
 # PR 123 restyles the workflow controls without changing their IDs, initial states or order.
+converter_flash_blob = '35cf8fdb904e49b6bc20be526787e897a522129d'
 workflow_panel_flash_blob = '0b415720f6dd63304b6a736c7a39c61c75d2f9fd'
 assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
-    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob)
+    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob, converter_flash_blob)
 ), 'Unexpected Fastboot layout change'
 flash = ET.parse(flash_path).getroot()
 flash_ids = [node.attrib.get(a+'id','') for node in flash.iter()]
