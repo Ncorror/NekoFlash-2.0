@@ -23,10 +23,10 @@ def git_blob_sha(data):
 # extension is accepted below only with explicit admission, cancellation,
 # workspace isolation, and confirmation invariants asserted.
 vm_blob = git_blob_sha(raw_vm)
-# Only the optional conversion flag, output name and its forwarding change in this VM.
-if vm_blob == '0fbf35f586c95fa572166764b8938ddd4697eb23':
-    baseline = raw_vm.replace(b'workspace: File, sparse: Boolean = false, outputName: String? = null)', b'workspace: File)', 1)
-    baseline = baseline.replace(b'workspaceImport.start(uri, workspace, sparse, outputName)', b'workspaceImport.start(uri, workspace)', 1)
+# Only the optional conversion options and their forwarding change in this VM.
+if vm_blob == '92249045e4cc99073c3f44ab4df93d04db82ed91':
+    baseline = raw_vm.replace(b'workspace: File, sparse: Boolean = false, outputName: String? = null, image: ImageTask? = null)', b'workspace: File)', 1)
+    baseline = baseline.replace(b'workspaceImport.start(uri, workspace, sparse, outputName, image)', b'workspaceImport.start(uri, workspace)', 1)
     vm_blob = git_blob_sha(baseline)
     assert vm_blob == 'af70049f464786e62709e8ad5ff318be6f2443bf'
 

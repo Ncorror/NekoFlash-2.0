@@ -808,6 +808,18 @@ class TerminalAndImportAndroidTest {
             val expected = data + ByteArray(4096) { (it % 4 + 1).toByte() } + ByteArray(4096)
             checkHost("simg2img '$sparse' '$raw' && echo raw-ready", "raw-ready")
             assertArrayEquals(expected, raw.readBytes())
+            val encoded = File(workspace, "encoded.img")
+            val restored = File(workspace, "restored.img")
+            checkHost("img2simg '$raw' '$encoded' && simg2img '$encoded' '$restored' && echo round-trip", "round-trip")
+            assertArrayEquals(expected, restored.readBytes())
+            val superFile = ImageFixtures.superImage(workspace)
+            val payload = ImageFixtures.payload(workspace)
+            checkHost("lpunpack -p vendor_a '$superFile' '$workspace/super_out' && echo lp-ready", "lp-ready")
+            assertArrayEquals(ByteArray(4096) { 118 }, File(workspace, "super_out/vendor_a.img").readBytes())
+            checkHost("payload-dumper '$payload' '$workspace/ota' && echo ota-ready", "ota-ready")
+            assertArrayEquals(data, File(workspace, "ota/dtbo.img").readBytes())
+            assertArrayEquals(data + ByteArray(4096) + ByteArray(4096) { 65 } + ByteArray(4096) { 66 },
+                File(workspace, "ota/boot.img").readBytes())
             checkHost("busybox --list", "zcip")
             val applets = vm().terminalSnapshot().takeLastWhile { it.startsWith("> [Local] ") }
             assertEquals(407, applets.size)
@@ -1584,6 +1596,18 @@ class TerminalAndImportAndroidTest {
         }
         waitUntil { !vm().workspaceImport.isBusy }
         assertArrayEquals(File(workspace, "sample_raw-1.img").readBytes(), File(workspace, "custom.img").readBytes())
+        val payload = ImageFixtures.payload(workspace)
+        val all = payload.inputStream().use {
+            ImageTask(ImageTool.PAYLOAD).inspect(context.applicationInfo.nativeLibraryDir, it, ImportCancellation())
+        }
+        assertEquals(mapOf("boot" to 16384L, "dtbo" to 4096L), all)
+        instrumentation.runOnMainSync {
+            assertTrue(vm().importWorkspaceFile(Uri.fromFile(payload), workspace, sparse = true,
+                outputName = "images", image = ImageTask(ImageTool.PAYLOAD, payload.length(), all)))
+        }
+        waitUntil { !vm().workspaceImport.isBusy }
+        assertArrayEquals(ByteArray(4096) { it.toByte() }, File(workspace, "images/dtbo.img").readBytes())
+        assertEquals(16384L, File(workspace, "images/boot.img").length())
         File(workspace, "provider_image.img").writeText("old image")
         instrumentation.runOnMainSync { assertTrue(vm().importWorkspaceFile(uri, workspace)) }
         waitUntil { !vm().workspaceImport.isBusy }

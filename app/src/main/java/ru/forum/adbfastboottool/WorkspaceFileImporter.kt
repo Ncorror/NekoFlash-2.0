@@ -15,6 +15,7 @@ internal object WorkspaceFileImporter {
                    cancellation: ImportCancellation, openInput: () -> InputStream,
                    onProgress: (Long) -> Unit = {}, availableSpace: (File) -> Long,
                    privateLockFile: File? = null,
+                   directory: Boolean = false, isolated: Boolean = false,
                    transform: ((InputStream, File) -> Long)? = null): File {
         require(owner.matches(Regex("[A-Za-z0-9._-]+")))
         cancellation.check()
@@ -29,7 +30,8 @@ internal object WorkspaceFileImporter {
             val lock = try { channel.tryLock() } catch (_: OverlappingFileLockException) { null }
                 ?: throw IOException("Another workspace import is still running")
             lock.use {
-                val staged = File(staging, "pending.part")
+                val batch = if (isolated || directory) Files.createTempDirectory(staging.toPath(), "batch-").toFile() else null
+                val staged = if (batch == null) File(staging, "pending.part") else File(batch, "images")
                 // Only this reserved file is ours; never sweep unrelated user .part files.
                 Files.deleteIfExists(staged.toPath())
                 var failure: Throwable? = null
@@ -45,7 +47,7 @@ internal object WorkspaceFileImporter {
                     }
                     cancellation.detachInput()
                     cancellation.check()
-                    if (copied <= 0L || staged.length() != copied) throw IOException("Imported file is empty or incomplete")
+                    if (copied <= 0L || (if (directory) !staged.isDirectory else staged.length() != copied)) throw IOException("Imported file is empty or incomplete")
                     val displayName = WorkspaceImportNaming.sanitizeImportedFileName(name)
                     return cancellation.commit {
                         var target = WorkspaceImportNaming.uniqueTargetFile(workspace, displayName)
@@ -62,7 +64,12 @@ internal object WorkspaceFileImporter {
                     throw error
                 } finally {
                     cancellation.detachInput()
-                    try { Files.deleteIfExists(staged.toPath()) }
+                    try {
+                        if (batch == null) Files.deleteIfExists(staged.toPath())
+                        else Files.walk(batch.toPath()).use { paths ->
+                            paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+                        }
+                    }
                     catch (cleanup: Exception) { if (failure != null) failure.addSuppressed(cleanup) else throw cleanup }
                 }
             }

@@ -8,17 +8,22 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="6dp" android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-            android:text="@string/sparse_title" android:textColor="@color/text_primary" android:textStyle="bold"
+            android:id="@+id/imageHeading" android:text="@string/sparse_title" android:textColor="@color/text_primary" android:textStyle="bold"
             android:textSize="20sp" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="6dp" android:text="@string/sparse_tool" android:fontFamily="monospace"
+            android:layout_marginStart="6dp" android:id="@+id/imageCommand" android:text="@string/sparse_tool" android:fontFamily="monospace"
             android:textSize="13sp" android:textColor="@color/accent" />
     </LinearLayout>
+    <com.google.android.material.button.MaterialButton android:id="@+id/imageMode"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
+        android:gravity="start|center_vertical" android:text="@string/sparse_direction"
+        android:textColor="@color/accent" android:textAllCaps="false" android:letterSpacing="0"
+        app:icon="@android:drawable/arrow_down_float" app:iconTint="@color/accent" app:iconGravity="end"
+        app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" app:strokeWidth="1dp" app:strokeColor="@color/stroke" />
+    <TextView android:id="@+id/imageHint" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:visibility="gone" android:textColor="@color/text_secondary" android:textSize="13sp" />
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/sparse_direction" android:textSize="17sp" android:layout_marginTop="6dp"
-        android:textColor="@color/text_primary" />
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="16dp" android:text="@string/sparse_source" android:textSize="14sp"
+        android:layout_marginTop="16dp" android:id="@+id/imageSourceLabel" android:text="@string/sparse_source" android:textSize="14sp"
         android:textColor="@color/text_secondary" />
     <com.google.android.material.button.MaterialButton android:id="@+id/sparseSource"
         android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
@@ -28,7 +33,12 @@
         app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" app:strokeWidth="1dp" app:strokeColor="@color/stroke" />
     <TextView android:id="@+id/sparseInfo" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:textColor="@color/text_secondary" android:textSize="13sp" android:accessibilityLiveRegion="polite" />
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+    <com.google.android.material.button.MaterialButton android:id="@+id/imagePartitions"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
+        android:text="@string/image_pick" android:textColor="@color/text_primary" android:visibility="gone"
+        android:textAllCaps="false" android:letterSpacing="0" app:icon="@drawable/ic_panel_layers"
+        app:iconTint="@color/accent" app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" />
+    <TextView android:id="@+id/imageNameLabel" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/sparse_save_as" android:labelFor="@id/sparseOutput" android:textColor="@color/text_secondary"
         android:layout_marginTop="12dp" android:textSize="14sp" />
     <EditText android:id="@+id/sparseOutput" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -47,7 +57,7 @@
         android:background="@color/stroke" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/sparse_size" android:textColor="@color/text_secondary" />
+            android:id="@+id/imageSizeLabel" android:text="@string/sparse_size" android:textColor="@color/text_secondary" />
         <TextView android:id="@+id/sparseSize" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:gravity="end" android:textColor="@color/text_primary" />
     </LinearLayout>

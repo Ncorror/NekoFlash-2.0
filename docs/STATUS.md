@@ -148,7 +148,20 @@ Logs and diagnostics now keeps current log, all logs, more options and ZIP expor
 
 [Engine 1008](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52164541534) at 7fe6733 passed 601 JVM tests, clean lint and 38 installed tests on each emulator. The next UI pass uses flat secondary actions in terminal settings, USB, Wi-Fi and device files. Device files appear when ADB supports browsing. Selecting a file reveals its download destination. Settings reuse a single row layout for app and community links.
 
-### After the terminal · community request for simg2img
+### Local images · PR #125
+
+The last verified converter build is [1016](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52314309058) at 7daf285. 603 JVM tests, clean lint, 38 installed tests on each of API 26 and 34. Test the combined panel on a physical phone after CI.
+
+**RU** В «Прошивка → Инструменты» нажми на строку «Sparse → RAW» и выбери режим. Для одного раздела укажи имя файла. Для нескольких укажи имя новой папки. При совпадении имён добавляется номер. Доступ к устройству по USB и root не нужны. Для теста сравни исходник с результатом обратного преобразования, проверь выбор разделов и отмену во время записи.
+
+**EN** In Flash → Tools, tap the direction selector. Choose a file, then the partitions if extracting. A single partition produces a file. Multiple partitions produce a new directory. No USB, root or automatic flashing. The shell uses the same native programs.
+
+- `img2simg raw.img sparse.img` converts nonempty RAW input aligned to 4096 bytes. Repeated words use FILL, including zeros. No implicit padding.
+- `lpunpack --list super.img` lists a single-device RAW or sparse super image. `lpunpack -p system_a super.img super_out` extracts the selected partition. Slot 0 is the default. CLI accepts `--slot N`.
+- `payload-dumper --list payload.bin` lists a full CrAU v2 payload. `payload-dumper payload.bin ota_out` extracts all. REPLACE, BZ2, XZ, ZERO and DISCARD are supported. Source-based deltas and split super images are rejected. Supply payload.bin directly, outside its ZIP.
+- Both extractors accept repeated `-p NAME` and require a new output directory in the terminal. Allow space for the result and one compressed operation. Payload partition hashes are checked when provided. No OTA signature verification is implied.
+
+### Sparse to RAW
 
 Engine preview in PR #125. One standalone NDK decoder handles Android sparse v1 RAW, FILL, DONT_CARE (zero bytes), extended headers and CRC32. Uses 64-bit lengths, bounded buffers and a free-space check. ARM64 build 1012 passed 18 local checks. The picker produced the expected sizes, rejected CRC and truncation errors and handled two cancellations. Output hashes from that picker run were not verified. Recheck the new Tools panel on hardware. No automatic flash.
 

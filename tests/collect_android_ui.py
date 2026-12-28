@@ -29,6 +29,7 @@ names += [
     'log-summary', 'export-warning', 'theme-light', 'theme-dark', 'theme-system',
     'before-recents', 'system-recents', 'after-recents',
 ]
+names += ['tools-img2simg', 'tools-lpunpack', 'tools-payload-dumper']
 missing = []
 for name in names:
     result = subprocess.run([

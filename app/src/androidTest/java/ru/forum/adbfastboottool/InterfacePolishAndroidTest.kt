@@ -301,6 +301,34 @@ class InterfacePolishAndroidTest {
             assertFalse(vm().workspaceImport.isBusy)
         }
         AndroidUiCapture.save(scenario, "$prefix-tools.png")
+        if (prefix == "portrait") {
+            val dir = File(context.cacheDir, "local-image-fixtures").apply { mkdirs() }
+            val superFile = ImageFixtures.superImage(dir)
+            val payload = ImageFixtures.payload(dir)
+            try {
+                for ((mode, file) in listOf(ImageTool.ENCODE to superFile, ImageTool.SUPER to superFile,
+                        ImageTool.PAYLOAD to payload)) {
+                    scenario.onActivity {
+                        it.sparsePanel.changeMode(mode)
+                        it.sparsePanel.select(android.net.Uri.fromFile(file))
+                    }
+                    waitUi(scenario) {
+                        if (mode.extract) it.findViewById<View>(R.id.imagePartitions).isShown
+                        else it.findViewById<EditText>(R.id.sparseOutput).text.toString() == "super_sparse.img"
+                    }
+                    AndroidUiCapture.save(scenario, "tools-" + mode.command + ".png")
+                    if (mode.extract) scenario.onActivity { activity ->
+                        assertFalse(activity.findViewById<View>(R.id.sparseConvert).isEnabled)
+                        assertEquals(activity.getString(R.string.image_parts, 0, 2),
+                            activity.findViewById<TextView>(R.id.imagePartitions).text.toString())
+                    }
+                }
+            } finally {
+                scenario.onActivity { it.sparsePanel.changeMode(ImageTool.DECODE) }
+                superFile.delete()
+                payload.delete()
+            }
+        }
         scenario.onActivity { it.findViewById<View>(R.id.btnFastbootSectionMass).performClick() }
     }
 

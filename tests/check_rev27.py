@@ -160,3 +160,5 @@ for values_file in (root/'app/src/main/res').glob('values*/*.xml'):
             )
 
 subprocess.run(['python3', str(root/'tests/check_terminal_welcome.py')], cwd=root, check=True)
+
+subprocess.run(['python3', str(root/'tests/check_image_tools.py')], cwd=root, check=True)

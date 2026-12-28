@@ -22,6 +22,17 @@ internal fun Context.imageSize(bytes: Long): String {
 internal fun Context.sparseFailure(message: String?): String {
     val reason = message.orEmpty().removePrefix("simg2img: ")
     val text = when (reason) {
+        "truncated input" -> R.string.image_truncated
+        "bad metadata", "incomplete partition", "overlapping extents" -> R.string.image_bad_meta
+        "checksum mismatch" -> R.string.image_checksum
+        "unaligned raw" -> R.string.image_raw_block
+        "already sparse" -> R.string.image_sparse_input
+        "invalid super" -> R.string.image_super_bad
+        "split super" -> R.string.image_split
+        "invalid payload" -> R.string.image_bad_payload
+        "delta payload" -> R.string.image_delta
+        "unknown partition", "no partitions", "select partition" -> R.string.image_missing
+        "filter failed" -> R.string.image_filter
         "insufficient free space", "No space left on device" -> R.string.sparse_space
         "expected Android sparse v1" -> R.string.sparse_invalid
         "input read error", "Could not open source document" -> R.string.sparse_read_error
@@ -46,9 +57,15 @@ internal fun Context.sparseFailure(message: String?): String {
 }
 
 internal fun Context.sparseResult(state: WorkspaceImportController.State): String = when (state.phase) {
-    WorkspaceImportController.Phase.COMPLETED -> getString(R.string.sparse_saved, state.target.orEmpty(), imageSize(state.copied))
-    WorkspaceImportController.Phase.CANCELLED -> getString(R.string.sparse_cancelled)
-    WorkspaceImportController.Phase.FAILED -> getString(R.string.sparse_failed, sparseFailure(state.error))
+    WorkspaceImportController.Phase.COMPLETED -> getString(if (state.tool == ImageTool.DECODE) R.string.sparse_saved else R.string.image_saved, state.target.orEmpty(), imageSize(state.copied))
+    WorkspaceImportController.Phase.CANCELLED -> getString(if (state.tool.extract) R.string.image_cancelled else R.string.sparse_cancelled)
+    WorkspaceImportController.Phase.FAILED -> if (state.tool == ImageTool.DECODE) {
+        getString(R.string.sparse_failed, sparseFailure(state.error))
+    } else when (state.error) {
+        "output write failed" -> getString(R.string.image_output_error)
+        "insufficient free space" -> getString(R.string.image_space)
+        else -> sparseFailure(state.error)
+    }
     WorkspaceImportController.Phase.CANCELLING -> getString(R.string.rev26_import_cancelling)
     WorkspaceImportController.Phase.COPYING -> state.expected?.let { total ->
         val written = getString(R.string.sparse_progress, imageSize(state.copied), imageSize(total))

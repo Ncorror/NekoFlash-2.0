@@ -563,8 +563,8 @@ class MainActivity : AppCompatActivity() {
                 showPermissionsDialog()
                 false
             }
-        }, { viewModel.log(it) }) { uri, folder, name ->
-            viewModel.importWorkspaceFile(uri, folder, sparse = true, outputName = name)
+        }, { viewModel.log(it) }) { uri, folder, name, task ->
+            viewModel.importWorkspaceFile(uri, folder, sparse = true, outputName = name, image = task)
         }
         registerImportLauncher()
         registerDirectSideloadLauncher()
@@ -2752,7 +2752,7 @@ class MainActivity : AppCompatActivity() {
             content.addView(importProgress, LinearLayout.LayoutParams(-1, dp(12)).apply { topMargin = dp(20) })
             importDialog = ConnectionUi(this).dialog().setView(ScrollView(this).apply { addView(content) }).setCancelable(false)
                 .setNegativeButton(R.string.cancel_upper, null).setPositiveButton(R.string.close_upper, null)
-                .createPanel(getString(if (state.sparse) R.string.sparse_title else R.string.layout_sideload_import),
+                .createPanel(getString(if (!state.sparse) R.string.layout_sideload_import else if (state.tool.extract) state.tool.label else R.string.sparse_title),
                     R.drawable.ic_nf_import, canClose = false).also { dialog ->
                     dialog.show()
                     dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener { viewModel.workspaceImport.cancel() }

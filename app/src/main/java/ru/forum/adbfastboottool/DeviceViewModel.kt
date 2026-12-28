@@ -138,11 +138,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val _localScriptConfirmation = MutableLiveData<LocalScriptConfirmationRequest?>()
     internal val localScriptConfirmation: LiveData<LocalScriptConfirmationRequest?> = _localScriptConfirmation
 
-    internal fun importWorkspaceFile(uri: android.net.Uri, workspace: File, sparse: Boolean = false, outputName: String? = null): Boolean = synchronized(operationLaunchLock) {
+    internal fun importWorkspaceFile(uri: android.net.Uri, workspace: File, sparse: Boolean = false, outputName: String? = null, image: ImageTask? = null): Boolean = synchronized(operationLaunchLock) {
         if (viewModelCleared.get() || anyLocalRunning() || workspaceImport.isBusy || hasUnfinishedUsbOperation()) {
             false
         } else {
-            workspaceImport.start(uri, workspace, sparse, outputName)
+            workspaceImport.start(uri, workspace, sparse, outputName, image)
         }
     }
 

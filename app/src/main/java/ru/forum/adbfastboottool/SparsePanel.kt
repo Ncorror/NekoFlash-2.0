@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Local image tools are independent of USB state and never enqueue a flash. */
 internal class SparsePanel(
@@ -26,8 +28,19 @@ internal class SparsePanel(
     saved: Bundle?,
     private val ready: () -> Boolean,
     private val log: (String) -> Unit,
-    private val start: (Uri, File, String) -> Boolean
+    private val start: (Uri, File, String, ImageTask) -> Boolean
 ) {
+    private val mode = activity.findViewById<Button>(R.id.imageMode)
+    private val parts = activity.findViewById<Button>(R.id.imagePartitions)
+    private val hint = activity.findViewById<TextView>(R.id.imageHint)
+    private val label = activity.findViewById<TextView>(R.id.imageNameLabel)
+    private var tool = ImageTool.entries.firstOrNull { it.command == saved?.getString("image.mode") } ?: ImageTool.DECODE
+    private var inputBytes: Long? = null
+    private var partitions = emptyMap<String, Long>()
+    private var chosen = emptySet<String>()
+    private var inputName = ""
+    private var control: ImportCancellation? = null
+    private var options: androidx.appcompat.app.AlertDialog? = null
     private val source = activity.findViewById<Button>(R.id.sparseSource)
     private val info = activity.findViewById<TextView>(R.id.sparseInfo)
     private val output = activity.findViewById<EditText>(R.id.sparseOutput)
@@ -51,6 +64,15 @@ internal class SparsePanel(
     }
 
     init {
+        renderMode()
+        mode.setOnClickListener {
+            val modes = ImageTool.entries
+            options = ConnectionUi(activity).dialog()
+                .setItems(modes.map { activity.getString(it.label) }.toTypedArray()) { _, index ->
+                    changeMode(modes[index])
+                }.showPanel(activity.getString(R.string.image_mode), R.drawable.ic_panel_layers)
+        }
+        parts.setOnClickListener { chooseParts() }
         source.setOnClickListener {
             try {
                 picker.launch(arrayOf("*/*"))
@@ -62,13 +84,16 @@ internal class SparsePanel(
         output.doAfterTextChanged { update() }
         convert.setOnClickListener {
             val input = uri ?: return@setOnClickListener
-            if (ready() && writable && !start(input, folder, output.text.toString())) notice(R.string.sparse_busy)
+            val task = ImageTask(tool, inputBytes, partitions.filterKeys { it in chosen })
+            if (ready() && writable && !start(input, folder, output.text.toString(), task)) notice(R.string.sparse_busy)
         }
-        saved?.getString("sparse.uri")?.let { select(it.toUri(), saved.getString("sparse.name")) }
+        saved?.getString("sparse.uri")?.let { select(it.toUri(), saved.getString("sparse.name"), saved.getStringArrayList("image.parts")?.toSet()) }
         update()
     }
 
     fun save(state: Bundle) {
+        state.putString("image.mode", tool.command)
+        if (partitions.isNotEmpty()) state.putStringArrayList("image.parts", ArrayList(chosen))
         state.putString("sparse.folder", folder.path)
         state.putString("sparse.uri", uri?.toString())
         state.putString("sparse.name", output.text.toString())
@@ -78,16 +103,21 @@ internal class SparsePanel(
 
     private fun update() {
         val name = output.text.toString()
-        val valid = name.length > 4 && name.endsWith(".img", true) &&
+        val directory = tool.extract && chosen.size > 1
+        val valid = (if (directory) name.isNotEmpty() && !name.startsWith('.') else name.length > 4 && name.endsWith(".img", true)) &&
             name == WorkspaceImportNaming.sanitizeImportedFileName(name)
-        output.error = if (valid || name.isEmpty()) null else activity.getString(R.string.sparse_bad_name)
+        output.error = if (valid || name.isEmpty()) null else activity.getString(if (directory) R.string.image_bad_folder else R.string.sparse_bad_name)
         val needsPermission = !PermissionGate.hasStorage(activity)
-        val insufficient = available?.let { it < expanded } == true
+        val insufficient = tool != ImageTool.ENCODE && available?.let { it < expanded } == true
         convert.isEnabled = expanded > 0 && valid && !insufficient && (writable || needsPermission)
-        convert.setText(if (needsPermission) R.string.onboarding_storage_grant else R.string.sparse_run)
+        convert.setText(when {
+            needsPermission -> R.string.onboarding_storage_grant
+            tool.extract -> R.string.image_extract
+            else -> R.string.sparse_run
+        })
         convert.alpha = if (convert.isEnabled) 1f else 0.55f
         val issue = when {
-            insufficient -> R.string.sparse_space
+            insufficient -> if (tool.extract) R.string.image_space else R.string.sparse_space
             !needsPermission && !writable && available != null -> R.string.sparse_folder_error
             else -> null
         }
@@ -116,38 +146,140 @@ internal class SparsePanel(
         }
     }
 
-    fun select(input: Uri, restoredName: String? = null) {
+    private fun renderMode() {
+        mode.setText(tool.label)
+        activity.findViewById<TextView>(R.id.imageHeading)
+            .setText(if (tool.extract) R.string.image_extract_title else R.string.sparse_title)
+        activity.findViewById<TextView>(R.id.imageCommand).text = tool.command
+        activity.findViewById<TextView>(R.id.imageSourceLabel)
+            .setText(if (tool.extract) R.string.image_input else R.string.sparse_source)
+        activity.findViewById<TextView>(R.id.imageSizeLabel).setText(when (tool) {
+            ImageTool.ENCODE -> R.string.image_source_size
+            ImageTool.DECODE -> R.string.sparse_size
+            else -> R.string.image_size
+        })
+        hint.visibility = if (tool == ImageTool.DECODE) View.GONE else View.VISIBLE
+        when (tool) {
+            ImageTool.SUPER -> hint.setText(R.string.image_super_info)
+            ImageTool.PAYLOAD -> hint.setText(R.string.image_payload_info)
+            ImageTool.ENCODE -> hint.setText(R.string.image_encoder_info)
+            ImageTool.DECODE -> Unit
+        }
+        source.setText(if (tool.extract) R.string.image_select else R.string.flash_rev7_choose_image)
+        label.setText(R.string.sparse_save_as)
+    }
+
+    fun changeMode(next: ImageTool) {
+        if (next == tool) return
+        reset()
+        tool = next
+        renderMode()
+        update()
+    }
+
+    private fun reset() {
         probe?.cancel()
-        uri = input
+        control?.cancel()
+        uri = null
         expanded = 0
-        source.setText(R.string.flash_rev7_choose_image)
-        info.setText(R.string.sparse_reading)
+        inputBytes = null
+        chosen = emptySet()
+        partitions = emptyMap()
+        parts.visibility = View.GONE
+        info.text = null
         size.text = null
-        output.setText(restoredName.orEmpty())
+        output.setText("")
         output.isEnabled = false
+        renderMode()
+    }
+
+    private fun chooseParts() {
+        val entries = partitions.keys.toList()
+        val checks = BooleanArray(entries.size) { entries[it] in chosen }
+        val labels = entries.map { "$it · " + activity.imageSize(partitions.getValue(it)) }.toTypedArray()
+        val dialog = ConnectionUi(activity).dialog()
+            .setMultiChoiceItems(labels, checks) { _, i, on -> checks[i] = on }
+            .setNegativeButton(R.string.cancel_upper, null)
+            .setNeutralButton(R.string.image_all, null)
+            .setPositiveButton(R.string.image_done) { _, _ ->
+                chosen = entries.filterIndexed { i, _ -> checks[i] }.toSet()
+                renderParts(null)
+            }.showPanel(activity.getString(R.string.image_pick), R.drawable.ic_panel_layers)
+        options = dialog
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+            val select = !checks.all { checked -> checked }
+            for (i in checks.indices) {
+                checks[i] = select
+                dialog.listView?.setItemChecked(i, select)
+            }
+        }
+    }
+
+    private fun renderParts(restoredName: String?) {
+        parts.visibility = View.VISIBLE
+        parts.text = activity.getString(R.string.image_parts, chosen.size, partitions.size)
+        expanded = chosen.sumOf { partitions.getValue(it) }
+        size.text = activity.imageSize(expanded)
+        label.setText(if (chosen.size > 1) R.string.image_directory else R.string.sparse_save_as)
+        val name = when (chosen.size) {
+            0 -> ""
+            1 -> chosen.first() + ".img"
+            else -> WorkspaceImportNaming.sanitizeImportedFileName(inputName.substringBeforeLast('.')) + "_out"
+        }
+        output.setText(restoredName?.takeIf { it.isNotBlank() } ?: name)
+        output.isEnabled = chosen.isNotEmpty()
+        update()
+    }
+
+    fun select(input: Uri, restoredName: String? = null, restoredParts: Set<String>? = null) {
+        reset()
+        uri = input
+        info.setText(R.string.sparse_reading)
         refreshSpace()
+        val selected = tool
+        val cancel = ImportCancellation { action ->
+            Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { action() })
+        }
+        control = cancel
         probe = activity.lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { inspect(input) } }
-            result.onSuccess { (name, bytes, raw) ->
-                expanded = raw
-                source.text = name
-                info.text = bytes?.let { activity.getString(R.string.sparse_format, activity.imageSize(it)) }
-                    ?: activity.getString(R.string.sparse_type)
-                size.text = activity.imageSize(raw)
-                output.setText(restoredName ?: SparseHeader.outputName(name))
-                output.isEnabled = true
+            val result = withContext(Dispatchers.IO) { runCatching { inspect(input, selected, cancel) } }
+            result.onSuccess { preview ->
+                inputName = preview.name
+                inputBytes = preview.bytes
+                source.text = inputName
+                val bytes = preview.bytes?.let { activity.imageSize(it) } ?: activity.getString(R.string.image_unknown)
+                if (selected.extract) {
+                    info.text = bytes
+                    partitions = preview.parts
+                    chosen = restoredParts?.intersect(partitions.keys) ?: partitions.keys.takeIf { it.size == 1 }.orEmpty()
+                    renderParts(restoredName)
+                } else {
+                    val decode = selected == ImageTool.DECODE
+                    expanded = preview.raw
+                    info.text = if (decode && preview.bytes == null) activity.getString(R.string.sparse_type)
+                        else activity.getString(if (decode) R.string.sparse_format else R.string.image_raw, bytes)
+                    size.text = if (decode) activity.imageSize(expanded) else bytes
+                    val name = if (decode) SparseHeader.outputName(inputName)
+                        else WorkspaceImportNaming.sanitizeImportedFileName(inputName.substringBeforeLast('.') + "_sparse.img")
+                    output.setText(restoredName?.takeIf { it.isNotBlank() } ?: name)
+                    output.isEnabled = true
+                }
             }.onFailure {
                 uri = null
-                val error = if (it.message in listOf("truncated sparse image", "expected Android sparse v1", "invalid sparse header"))
-                    activity.sparseFailure(it.message) else activity.getString(R.string.sparse_read_error)
+                val reason = activity.sparseFailure(it.message)
+                val error = if (reason == activity.getString(R.string.sparse_unexpected))
+                    activity.getString(R.string.sparse_read_error) else reason
                 info.text = error
-                log(activity.getString(R.string.sparse_logged, error))
+                log(activity.getString(R.string.image_started, selected.command, error))
             }
             update()
         }
     }
 
-    private fun inspect(input: Uri): Triple<String, Long?, Long> {
+    private data class Preview(val name: String, val bytes: Long?, val raw: Long = 0,
+                               val parts: Map<String, Long> = emptyMap())
+
+    private fun inspect(input: Uri, selected: ImageTool, cancel: ImportCancellation): Preview {
         val resolver = activity.contentResolver
         var name = input.lastPathSegment?.substringAfterLast('/') ?: "image"
         var bytes: Long? = null
@@ -163,11 +295,28 @@ internal class SparsePanel(
             }
         }
         if (input.scheme == "file") bytes = input.path?.let { File(it).length() }
-        val raw = resolver.openInputStream(input)?.use(SparseHeader::expandedSize) ?: throw IOException()
-        return Triple(name, bytes, raw)
+        cancel.check()
+        return resolver.openInputStream(input)?.use { stream ->
+            when (selected) {
+                ImageTool.DECODE -> Preview(name, bytes, SparseHeader.expandedSize(stream))
+                ImageTool.ENCODE -> {
+                    if (bytes?.let { it == 0L || it % 4096L != 0L } == true) throw IOException("unaligned raw")
+                    val magic = java.io.DataInputStream(stream).readInt()
+                    if (magic == 0x3aff26ed) throw IOException("already sparse")
+                    Preview(name, bytes, bytes ?: 1L)
+                }
+                else -> {
+                    val entries = ImageTask(selected).inspect(activity.applicationInfo.nativeLibraryDir, stream, cancel)
+                    entries.values.fold(0L) { total, n -> Math.addExact(total, n) }
+                    Preview(name, bytes, parts = entries)
+                }
+            }
+        } ?: throw IOException("input read error")
     }
 
     fun close() {
+        control?.cancel()
+        options?.dismiss()
         folderDialog?.dismiss()
         folderDialog = null
     }

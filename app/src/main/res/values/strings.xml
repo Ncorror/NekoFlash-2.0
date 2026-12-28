@@ -233,6 +233,43 @@
     <string name="terminal_usb_lost">USB disconnected</string>
     <string name="terminal_session_title">Interactive mode</string>
     <string name="terminal_bare">Enter a command after %1$s. Use search to choose an example.</string>
+    <string name="image_encode">RAW → Sparse</string>
+    <string name="image_super">Extract super.img</string>
+    <string name="image_payload">Extract payload.bin</string>
+    <string name="image_started">%1$s · %2$s</string>
+    <string name="image_saved">Saved to %1$s (%2$s)</string>
+    <string name="image_extract">Extract</string>
+    <string name="image_parts">Partitions · %1$d of %2$d</string>
+    <string name="image_pick">Select partitions</string>
+    <string name="image_all">Select all</string>
+    <string name="image_done">Apply</string>
+    <string name="image_size">Output size</string>
+    <string name="image_source_size">Input size</string>
+    <string name="image_directory">New folder name</string>
+    <string name="image_bad_folder">Enter a valid folder name</string>
+    <string name="image_raw">RAW · %1$s</string>
+    <string name="image_space">Not enough free space</string>
+    <string name="image_input">Source file</string>
+    <string name="image_unknown">Unknown</string>
+    <string name="image_select">Choose a file</string>
+    <string name="image_mode">Image tools</string>
+    <string name="image_bad_meta">Invalid partition metadata or unsupported layout.</string>
+    <string name="image_truncated">The input file is incomplete.</string>
+    <string name="image_checksum">Checksum mismatch. Check the original file.</string>
+    <string name="image_raw_block">Select a nonempty RAW image aligned to 4096 bytes.</string>
+    <string name="image_sparse_input">This image is already sparse.</string>
+    <string name="image_super_bad">Select a complete super.img in RAW or Sparse format.</string>
+    <string name="image_split">This super image uses multiple physical devices.</string>
+    <string name="image_bad_payload">Select a full OTA payload.bin (CrAU v2).</string>
+    <string name="image_delta">This incremental OTA needs the original partitions. Select a full OTA.</string>
+    <string name="image_missing">No matching partitions were found.</string>
+    <string name="image_filter">Cannot unpack the data. Check the source file.</string>
+    <string name="image_output_error">Cannot write the result. Check folder access and free space.</string>
+    <string name="image_cancelled">Extraction cancelled</string>
+    <string name="image_extract_title">Partition extraction</string>
+    <string name="image_encoder_info">The input size must be a multiple of 4096 bytes. Sparse size depends on the data.</string>
+    <string name="image_payload_info">Full OTA payload.bin only. Select the partitions to extract.</string>
+    <string name="image_super_info">RAW or Android Sparse super.img, metadata slot 0.</string>
     <string name="sparse_reading">Reading header…</string>
     <string name="sparse_progress">Written %1$s of %2$s</string>
     <string name="sparse_saved">RAW saved to %1$s (%2$s)</string>
@@ -280,6 +317,11 @@
     </string-array>
     <string-array name="local_terminal_help">
         <item>simg2img input.img output.img</item>
+        <item>img2simg raw.img sparse.img</item>
+        <item>lpunpack --list super.img</item>
+        <item>lpunpack -p system_a super.img super_out</item>
+        <item>payload-dumper --list payload.bin</item>
+        <item>payload-dumper -p boot payload.bin ota_out</item>
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>
         <item>@string/terminal_tools_guide</item>

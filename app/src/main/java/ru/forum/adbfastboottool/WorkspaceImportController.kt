@@ -31,7 +31,7 @@ internal class WorkspaceImportController(private val application: Application, p
     data class State(val sparse: Boolean = false, val name: String = "", val copied: Long = 0, val expected: Long? = null,
                      val phase: Phase = Phase.COPYING, val target: String? = null,
                      val error: String? = null, val required: Long? = null, val available: Long? = null,
-                     val bytesPerSecond: Long = 0) {
+                     val bytesPerSecond: Long = 0, val tool: ImageTool = ImageTool.DECODE) {
         val finished: Boolean get() = phase in setOf(Phase.COMPLETED, Phase.CANCELLED, Phase.FAILED)
     }
     private val lock = Any()
@@ -42,17 +42,18 @@ internal class WorkspaceImportController(private val application: Application, p
     private var control: ImportCancellation? = null
     val isBusy: Boolean get() = synchronized(lock) { control != null }
 
-    fun start(uri: Uri, workspace: File, sparse: Boolean = false, outputName: String? = null): Boolean = synchronized(lock) {
+    fun start(uri: Uri, workspace: File, sparse: Boolean = false, outputName: String? = null, image: ImageTask? = null): Boolean = synchronized(lock) {
         if (control != null) return false
         val cancellation = ImportCancellation { close ->
             // Provider close can block; never close on the UI thread or as a
             // child of the cancelled job whose read it must unblock.
             Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { close() })
         }
+        val task = image ?: ImageTask(ImageTool.DECODE)
         control = cancellation
-        publish(State(sparse = sparse))
+        publish(State(sparse = sparse, tool = task.tool))
         scope.launch {
-            var current = State(sparse = sparse)
+            var current = State(sparse = sparse, tool = task.tool)
             try {
                 val resolver = application.contentResolver
                 val signal = CancellationSignal()
@@ -81,7 +82,9 @@ internal class WorkspaceImportController(private val application: Application, p
                 current = current.copy(name = WorkspaceImportNaming.sanitizeImportedFileName(
                     current.name.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "imported-${System.currentTimeMillis()}" }))
                 if (sparse) {
-                    log(application.withAppLanguage().getString(R.string.sparse_started, current.name))
+                    val local = application.withAppLanguage()
+                    log(if (task.tool == ImageTool.DECODE) local.getString(R.string.sparse_started, current.name)
+                        else local.getString(R.string.image_started, task.tool.command, current.name))
                     current = current.copy(name = outputName ?: SparseHeader.outputName(current.name), expected = null)
                 } else {
                     log(application.getString(R.string.rev11_import_started, current.name, workspace.absolutePath))
@@ -112,17 +115,18 @@ internal class WorkspaceImportController(private val application: Application, p
                     },
                     availableSpace = { StatFs(it.absolutePath).availableBytes },
                     privateLockFile = File(application.filesDir, "workspace-import.lock"),
+                    directory = task.directory, isolated = sparse && task.tool != ImageTool.DECODE,
                     transform = if (!sparse) null else { input, staged ->
-                        val tool = File(application.applicationInfo.nativeLibraryDir, "libneko_simg2img.so")
                         val started = android.os.SystemClock.elapsedRealtime()
-                        SparseConversion.run(tool, input, staged, cancellation, signal::cancel) { done, total ->
+                        task.run(application.applicationInfo.nativeLibraryDir, input, staged, cancellation, signal::cancel) { done, total ->
                             val elapsed = android.os.SystemClock.elapsedRealtime() - started
                             val speed = if (elapsed < 250) 0L else (done * 1000.0 / elapsed).toLong()
-                            current = current.copy(copied = done, expected = total, bytesPerSecond = speed)
+                            current = current.copy(copied = done, expected = total.takeIf { it > 0L }, bytesPerSecond = speed)
                             publish(current)
                         }
                     })
-                current = current.copy(phase = Phase.COMPLETED, target = target.absolutePath)
+                current = current.copy(phase = Phase.COMPLETED, target = target.absolutePath,
+                    copied = if (sparse && !task.directory) target.length() else current.copied)
                 if (!sparse) log("✅ " + application.getString(R.string.rev11_import_finished, target.absolutePath, "${target.length()} B"))
             } catch (error: Exception) {
                 val cancelled = try { cancellation.check(); false } catch (_: CancellationException) { true }
@@ -141,7 +145,9 @@ internal class WorkspaceImportController(private val application: Application, p
                         else -> ""
                     }
                     val localized = application.withAppLanguage()
-                    log(mark + localized.getString(R.string.sparse_logged, localized.sparseResult(current)))
+                    val result = localized.sparseResult(current)
+                    log(mark + if (task.tool == ImageTool.DECODE) localized.getString(R.string.sparse_logged, result)
+                        else localized.getString(R.string.image_started, task.tool.command, result))
                 }
             }
         }

@@ -233,6 +233,43 @@
     <string name="terminal_usb_lost">USB отключён</string>
     <string name="terminal_session_title">Интерактивный режим</string>
     <string name="terminal_bare">После %1$s нужна команда. Нажми лупу, чтобы выбрать пример.</string>
+    <string name="image_encode">RAW → Sparse</string>
+    <string name="image_super">Извлечь из super.img</string>
+    <string name="image_payload">Извлечь из payload.bin</string>
+    <string name="image_started">%1$s · %2$s</string>
+    <string name="image_saved">Сохранено в %1$s (%2$s)</string>
+    <string name="image_extract">Извлечь</string>
+    <string name="image_parts">Разделы · %1$d из %2$d</string>
+    <string name="image_pick">Выбери разделы</string>
+    <string name="image_all">Выбрать все</string>
+    <string name="image_done">Применить</string>
+    <string name="image_size">Размер результата</string>
+    <string name="image_source_size">Размер исходника</string>
+    <string name="image_directory">Имя новой папки</string>
+    <string name="image_bad_folder">Введи допустимое имя папки</string>
+    <string name="image_raw">RAW · %1$s</string>
+    <string name="image_space">Недостаточно свободного места</string>
+    <string name="image_input">Исходный файл</string>
+    <string name="image_unknown">Неизвестно</string>
+    <string name="image_select">Выбрать файл</string>
+    <string name="image_mode">Инструменты для образов</string>
+    <string name="image_bad_meta">Повреждены метаданные разделов или формат не поддерживается.</string>
+    <string name="image_truncated">Исходный файл обрывается до конца данных.</string>
+    <string name="image_checksum">Не совпала контрольная сумма. Проверь исходный файл.</string>
+    <string name="image_raw_block">Нужен непустой RAW-образ с размером, кратным 4096 байтам.</string>
+    <string name="image_sparse_input">Этот образ уже в формате Sparse.</string>
+    <string name="image_super_bad">Выбери полный super.img в формате RAW или Sparse.</string>
+    <string name="image_split">Этот super.img содержит данные нескольких физических устройств.</string>
+    <string name="image_bad_payload">Выбери payload.bin из полного OTA-обновления (CrAU v2).</string>
+    <string name="image_delta">Для инкрементального OTA нужны исходные разделы. Выбери полное обновление.</string>
+    <string name="image_missing">Подходящие разделы не найдены.</string>
+    <string name="image_filter">Не удалось распаковать данные. Проверь исходный файл.</string>
+    <string name="image_output_error">Не удалось записать результат. Проверь доступ к папке и свободное место.</string>
+    <string name="image_cancelled">Извлечение отменено</string>
+    <string name="image_extract_title">Извлечение разделов</string>
+    <string name="image_encoder_info">Размер исходника должен быть кратен 4096 байтам. Размер Sparse зависит от данных.</string>
+    <string name="image_payload_info">Выбери payload.bin из полного OTA, затем укажи нужные разделы.</string>
+    <string name="image_super_info">Образ super.img в формате RAW или Android Sparse, слот метаданных 0.</string>
     <string name="sparse_reading">Чтение заголовка…</string>
     <string name="sparse_progress">Записано %1$s из %2$s</string>
     <string name="sparse_saved">RAW сохранён в %1$s (%2$s)</string>
@@ -280,6 +317,11 @@
     </string-array>
     <string-array name="local_terminal_help">
         <item>simg2img input.img output.img</item>
+        <item>img2simg raw.img sparse.img</item>
+        <item>lpunpack --list super.img</item>
+        <item>lpunpack -p system_a super.img super_out</item>
+        <item>payload-dumper --list payload.bin</item>
+        <item>payload-dumper -p boot payload.bin ota_out</item>
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>
         <item>@string/terminal_tools_guide</item>
