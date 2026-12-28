@@ -150,7 +150,9 @@ Logs and diagnostics now keeps current log, all logs, more options and ZIP expor
 
 ### Local images · PR #125
 
-The last verified converter build is [1016](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52314309058) at 7daf285. 603 JVM tests, clean lint, 38 installed tests on each of API 26 and 34. Test the combined panel on a physical phone after CI.
+[Engine 1018](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52323737893) at eae60c1 passed 603 JVM tests, clean lint and 38 installed tests each on API 26 and 34. Physical Android 14 ARM64 returned 15/18 CLI and 10/14 targeted OTA checks. Both codecs passed through pipes and all private HOME cases passed. Only compressed extraction to Download failed, including the bad hash case. The compact log did not record the failing syscall.
+
+Reproduced the four failures by refusing early unlink of open scratch files on shared storage. The terminal now uses its private TMPDIR and the panel passes the application cache directory for packed operations. Final image staging stays beside the destination. Retest on hardware with the same OTA1018.sh and NF1018/test.sh fixtures, then extract boot and dtbo from the Tools panel. The kit label identifies the fixtures. Check the installed build separately.
 
 **RU** В «Прошивка → Инструменты» нажми на строку «Sparse → RAW» и выбери режим. Для одного раздела укажи имя файла. Для нескольких укажи имя новой папки. При совпадении имён добавляется номер. Доступ к устройству по USB и root не нужны. Для теста сравни исходник с результатом обратного преобразования, проверь выбор разделов и отмену во время записи.
 

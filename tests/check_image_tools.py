@@ -2,6 +2,7 @@
 import bz2
 import hashlib
 import lzma
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -76,11 +77,35 @@ def payload(delta=False, mismatch=False):
 
 def main(work):
     exe = work / 'images'
-    subprocess.run(['g++','-std=c++17','-O2','-Wall','-Wextra','-Werror',cpp/'image_tools.cpp','-lz','-o',exe],check=True)
+    # Reproduce shared storage refusing to unlink a still-open scratch file.
+    # Final outputs must still be staged on the destination filesystem.
+    private = work / 'private cache'
+    private.mkdir()
+    wrap = work / 'unlink.cpp'
+    wrap.write_text(r"""
+#include <cerrno>
+#include <sys/stat.h>
+#include <unistd.h>
+extern "C" int __real_unlink(const char*);
+extern "C" int __wrap_unlink(const char* path) {
+    struct stat target{}, current{};
+    if (*path != '/' && !stat(path, &target)) {
+        for (int fd = 3; fd < 64; ++fd) {
+            if (!fstat(fd, &current) && current.st_dev == target.st_dev && current.st_ino == target.st_ino) {
+                errno = EPERM;
+                return -1;
+            }
+        }
+    }
+    return __real_unlink(path);
+}
+""")
+    subprocess.run(['g++','-std=c++17','-O2','-Wall','-Wextra','-Werror',cpp/'image_tools.cpp',wrap,'-Wl,--wrap=unlink','-lz','-o',exe],check=True)
     subprocess.run(['cc','-O2',cpp/'simg2img.c','-lz','-o',work/'simg2img'],check=True)
 
-    def run(*args, data=None, ok=True):
-        p = subprocess.run([exe,*args],input=data,cwd=work,capture_output=True,timeout=12)
+    def run(*args, data=None, ok=True, scratch=private):
+        p = subprocess.run([exe,*args],input=data,cwd=work,capture_output=True,timeout=12,
+                           env=dict(os.environ, TMPDIR=str(scratch)))
         assert (p.returncode == 0 if ok else p.returncode == 1), (args,p.returncode,p.stderr)
         return p.stdout if ok else p.stderr
 
@@ -102,6 +127,13 @@ def main(work):
     assert (work/'ota/dtbo.img').read_bytes() == pattern
     run('payload-dumper','-p','boot','-','only',data=payload())
     assert list((work/'only').iterdir()) == [work/'only/boot.img']
+    run('payload-dumper','-p','boot','--single','-','single.img',data=payload())
+    assert (work/'single.img').read_bytes() == (work/'ota/boot.img').read_bytes()
+    assert b'checksum mismatch' in run('payload-dumper','-','wrong',data=payload(mismatch=True),ok=False)
+    assert not (work/'wrong').exists()
+    assert b'output write failed' in run('payload-dumper','-','missing',data=payload(),scratch=work/'absent',ok=False)
+    assert not (work/'missing').exists()
+    assert not list(private.iterdir())
     for data in (payload(delta=True),payload(mismatch=True),payload()[:-12],b'x'*32):
         run('payload-dumper','-','bad',data=data,ok=False)
         assert not (work/'bad').exists()
@@ -109,7 +141,7 @@ def main(work):
     run('img2simg','-','v.img',data=image,ok=False)
     assert (work/'v.img').read_bytes() == b'v'*block
     assert not list(work.glob('*.part-*'))
-    print('PASS RAW round trip, LP raw/sparse, non-linear extents, OTA XZ/BZ2/ZERO, hashes, selection, cleanup')
+    print('PASS RAW round trip, LP raw/sparse, non-linear extents, OTA XZ/BZ2/ZERO, private OTA scratch, hashes, selection, cleanup')
 
 
 if __name__ == '__main__':

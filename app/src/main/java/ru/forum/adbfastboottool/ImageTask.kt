@@ -1,5 +1,6 @@
 package ru.forum.adbfastboottool
 
+import android.app.Application
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -32,8 +33,9 @@ internal data class ImageTask(
         return sizes
     }
 
-    fun run(nativeDir: String, input: InputStream, staged: File, cancellation: ImportCancellation,
+    fun run(application: Application, input: InputStream, staged: File, cancellation: ImportCancellation,
             abortProvider: () -> Unit, progress: (Long, Long) -> Unit): Long {
+        val nativeDir = application.applicationInfo.nativeLibraryDir
         if (tool == ImageTool.DECODE) return SparseConversion.run(File(nativeDir, "libneko_simg2img.so"),
             input, staged, cancellation, abortProvider, progress)
         val args = mutableListOf<String>()
@@ -45,7 +47,7 @@ internal data class ImageTask(
         args.add("-")
         args.add(staged.absolutePath)
         var finished = false
-        pipe(nativeDir, args, input, cancellation, abortProvider) { line ->
+        pipe(nativeDir, args, input, cancellation, abortProvider, application.cacheDir) { line ->
             if (line == "DONE") finished = true
             val fields = line.split(' ')
             if (fields.size == 3 && fields[0] == "RAW") progress(fields[1].toLong(), fields[2].toLong())
@@ -62,11 +64,13 @@ internal data class ImageTask(
     }
 
     private fun pipe(nativeDir: String, args: List<String>, input: InputStream,
-                     cancellation: ImportCancellation, abort: () -> Unit, onLine: (String) -> Unit) {
+                     cancellation: ImportCancellation, abort: () -> Unit, scratch: File? = null,
+                     onLine: (String) -> Unit) {
         cancellation.check()
         val exe = File(nativeDir, "libneko_images.so")
-        val process = ProcessBuilder(listOf(exe.absolutePath, tool.command) + args)
-            .redirectErrorStream(true).start()
+        val builder = ProcessBuilder(listOf(exe.absolutePath, tool.command) + args)
+        if (tool == ImageTool.PAYLOAD && scratch != null) builder.environment()["TMPDIR"] = scratch.absolutePath
+        val process = builder.redirectErrorStream(true).start()
         var failure: String? = null
         val reader = thread(name = "image-tool-events") {
             try {

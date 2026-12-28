@@ -403,7 +403,7 @@ struct Temp {
     explicit Temp(const string& destination) {
         path=destination+".part-XXXXXX";
         fd=mkstemp(path.data());
-        check(fd>=0,"output write failed");
+        if (fd<0) throw errno==ENOSPC ? "insufficient free space" : "output write failed";
         fcntl(fd,F_SETFD,FD_CLOEXEC);
     }
     void seal() {
@@ -517,9 +517,18 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
             // Keep at most one compressed operation on disk. A bounded reader enforces
             // the manifest's exact decoded length, even for malformed compressed data.
             if (op.type==1 || op.type==8 || (!op.hash.empty() && job.part->hash.empty() && op.count)) {
-                packed=make_unique<Temp>(file);
-                check(unlink(packed->path.c_str())==0,"output write failed");
-                packed->path.clear();
+                // Only final images need same-volume staging. Android shared storage
+                // can reject I/O on open, unlinked files. Both app entry points set
+                // TMPDIR to private storage. A standalone caller without TMPDIR
+                // keeps the scratch file named until Temp closes it.
+                const char* tmp=getenv("TMPDIR");
+                if (tmp && tmp[0]=='/') {
+                    packed=make_unique<Temp>(string(tmp)+"/neko-ota");
+                    check(unlink(packed->path.c_str())==0,"output write failed");
+                    packed->path.clear();
+                } else {
+                    packed=make_unique<Temp>(parent+"/.neko-ota");
+                }
                 for (U n=op.count;n;) {
                     size_t k=min<U>(n,buf.size());
                     in.take(buf.data(),k);

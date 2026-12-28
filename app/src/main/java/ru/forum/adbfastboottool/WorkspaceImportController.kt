@@ -118,7 +118,7 @@ internal class WorkspaceImportController(private val application: Application, p
                     directory = task.directory, isolated = sparse && task.tool != ImageTool.DECODE,
                     transform = if (!sparse) null else { input, staged ->
                         val started = android.os.SystemClock.elapsedRealtime()
-                        task.run(application.applicationInfo.nativeLibraryDir, input, staged, cancellation, signal::cancel) { done, total ->
+                        task.run(application, input, staged, cancellation, signal::cancel) { done, total ->
                             val elapsed = android.os.SystemClock.elapsedRealtime() - started
                             val speed = if (elapsed < 250) 0L else (done * 1000.0 / elapsed).toLong()
                             current = current.copy(copied = done, expected = total.takeIf { it > 0L }, bytesPerSecond = speed)
