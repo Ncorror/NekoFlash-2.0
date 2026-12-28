@@ -34,8 +34,8 @@
     <EditText android:id="@+id/sparseOutput" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="6dp" android:padding="12dp" android:inputType="textNoSuggestions"
         android:singleLine="true" android:background="@drawable/bg_sideload_file" android:enabled="false"
-        android:minHeight="48dp" android:hint="@string/flash_rev7_no_image" android:textColor="@color/text_primary"
-        android:textColorHint="@color/text_muted" android:textSize="16sp" android:importantForAutofill="no"
+        android:minHeight="48dp" android:textColor="@color/text_primary"
+        android:textSize="16sp" android:importantForAutofill="no"
         android:saveEnabled="false" />
     <com.google.android.material.button.MaterialButton android:id="@+id/sparseDestination"
         android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"

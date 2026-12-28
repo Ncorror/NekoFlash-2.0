@@ -92,7 +92,7 @@ internal class SparsePanel(
         val target = folder
         spaceJob = activity.lifecycleScope.launch {
             available = withContext(Dispatchers.IO) {
-                runCatching { if (target.isDirectory && target.canWrite()) target.usableSpace else null }.getOrNull()
+                runCatching { if (target.isDirectory && target.canWrite()) android.os.StatFs(target.absolutePath).availableBytes else null }.getOrNull()
             }
             free.text = available?.let { activity.imageSize(it) } ?: activity.getString(R.string.sparse_folder_error)
             update()
