@@ -1,6 +1,7 @@
 // Streaming host/Android image tools. Only regular output files, never a device.
 // Layouts: AOSP fs_mgr/liblp/metadata_format.h and update_engine/update_metadata.proto.
 #define _FILE_OFFSET_BITS 64
+#include "super_part.h"
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -625,6 +626,7 @@ int main(int argc,char** argv) {
             return 2;
         }
         string src=argv[i++];
+        if (cmd=="lpunpack") check(!is_super_part(src.c_str()), "select a complete super.img, not a numbered part");
         Fd source(src=="-" ? dup(0) : open(src.c_str(),O_RDONLY|O_CLOEXEC));
         check(source.fd>=0,"input read error");
         if (cmd=="img2simg") {

@@ -154,6 +154,8 @@ Logs and diagnostics now keeps current log, all logs, more options and ZIP expor
 
 Reproduced the four failures by refusing early unlink of open scratch files on shared storage. The terminal now uses its private TMPDIR and the panel passes the application cache directory for packed operations. Final image staging stays beside the destination. [Engine 1019](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52370930928) at 18cdd3e passed the physical Android 14 ARM64 retest with 14/14 OTA checks, 18/18 terminal checks and 7/7 SHA-256 matches for files created in Tools. The kit label identifies the original 1018 fixtures.
 
+Numbered super.img.N and super.img.sparsechunk.N files are individual fastboot fragments. Tools and named CLI inputs reject them because reading just one can silently produce zero-filled partitions. Supply a complete image. Standard input has no filename and cannot detect these fragments.
+
 The next UI pass reveals output controls after input and partition selection. Bulk selection toggles between select and deselect. Open folder targets the final directory or the parent of a single file. Host checks covered three interrupted 512 MiB conversions with cleanup and a synthetic 3 GiB round trip. A full multi-gigabyte real firmware test and device-specific folder viewer behavior remain pending.
 
 **RU** В «Прошивка → Инструменты» нажми на строку «Sparse → RAW» и выбери режим. Для одного раздела укажи имя файла. Для нескольких укажи имя новой папки. При совпадении имён добавляется номер. Доступ к устройству по USB и root не нужны. Для теста сравни исходник с результатом обратного преобразования, проверь выбор разделов и отмену во время записи.

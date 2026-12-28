@@ -306,6 +306,15 @@ class InterfacePolishAndroidTest {
             val superFile = ImageFixtures.superImage(dir)
             val payload = ImageFixtures.payload(dir)
             try {
+                val fragment = fixture.copyTo(File(dir, "super.img.0"), overwrite = true)
+                scenario.onActivity {
+                    it.sparsePanel.changeMode(ImageTool.SUPER)
+                    it.sparsePanel.select(android.net.Uri.fromFile(fragment))
+                }
+                waitUi(scenario) {
+                    it.findViewById<TextView>(R.id.sparseInfo).text.toString() == it.getString(R.string.image_super_part)
+                }
+                scenario.onActivity { assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled) }
                 for ((mode, file) in listOf(ImageTool.ENCODE to superFile, ImageTool.SUPER to superFile,
                         ImageTool.PAYLOAD to payload)) {
                     scenario.onActivity {

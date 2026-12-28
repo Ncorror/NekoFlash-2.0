@@ -113,6 +113,13 @@ extern "C" int __wrap_unlink(const char* path) {
     run('img2simg','-','sparse.img',data=image)
     subprocess.run([work/'simg2img',work/'sparse.img',work/'raw.img'],check=True,capture_output=True)
     assert (work/'raw.img').read_bytes() == image
+    for name in ('super.img.0', 'SUPER.img.53', 'super.img.sparsechunk.1', 'super.img_sparsechunk.2'):
+        fragment = work/name
+        fragment.write_bytes((work/'sparse.img').read_bytes())
+        assert b'complete super.img' in run('lpunpack',fragment,'partial',ok=False)
+        failed = subprocess.run([work/'simg2img',fragment,work/'partial'],capture_output=True)
+        assert failed.returncode == 1 and b'complete super.img' in failed.stderr
+        assert not (work/'partial').exists()
     for n, data in enumerate((image,(work/'sparse.img').read_bytes())):
         assert b'PART 12288 system_a' in run('lpunpack','-l','-',data=data)
         run('lpunpack','-',str(n),data=data)

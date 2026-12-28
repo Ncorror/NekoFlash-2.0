@@ -1,6 +1,7 @@
 /* NekoFlash streaming sparse v1 decoder. Android NDK and Linux host tests. */
 #define _GNU_SOURCE
 #define _FILE_OFFSET_BITS 64
+#include "super_part.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -67,6 +68,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Usage: simg2img INPUT.img OUTPUT.img\n");
         return 2;
     }
+    if (is_super_part(argv[1])) fail("select a complete super.img, not a numbered part");
     const char *out = argv[2];
     int stream = !strcmp(argv[1], "-");
     source = stream ? stdin : fopen(argv[1], "rb");

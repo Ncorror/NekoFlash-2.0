@@ -262,6 +262,7 @@
     <string name="image_raw_block">Select a nonempty RAW image aligned to 4096 bytes.</string>
     <string name="image_sparse_input">This image is already sparse.</string>
     <string name="image_super_bad">Select a complete super.img in RAW or Sparse format.</string>
+    <string name="image_super_part">This is one part of super.img. Select the complete image.</string>
     <string name="image_split">This super image uses multiple physical devices.</string>
     <string name="image_bad_payload">Select a full OTA payload.bin (CrAU v2).</string>
     <string name="image_delta">This incremental OTA needs the original partitions. Select a full OTA.</string>

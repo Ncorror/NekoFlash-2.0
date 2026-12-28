@@ -332,6 +332,11 @@ internal class SparsePanel(
         }
         if (input.scheme == "file") bytes = input.path?.let { File(it).length() }
         cancel.check()
+        // The native tools receive stdin here and cannot check the original file name.
+        if ((selected == ImageTool.SUPER || selected == ImageTool.DECODE) &&
+            Regex("""super[.]img([.]|[._]sparsechunk[.])[0-9]+""", RegexOption.IGNORE_CASE).matches(name)) {
+            throw IOException("numbered super part")
+        }
         return resolver.openInputStream(input)?.use { stream ->
             when (selected) {
                 ImageTool.DECODE -> Preview(name, bytes, SparseHeader.expandedSize(stream))

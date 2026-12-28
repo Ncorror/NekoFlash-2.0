@@ -262,6 +262,7 @@
     <string name="image_raw_block">Нужен непустой RAW-образ с размером, кратным 4096 байтам.</string>
     <string name="image_sparse_input">Этот образ уже в формате Sparse.</string>
     <string name="image_super_bad">Выбери полный super.img в формате RAW или Sparse.</string>
+    <string name="image_super_part">Это только часть super.img. Выбери цельный образ.</string>
     <string name="image_split">Этот super.img содержит данные нескольких физических устройств.</string>
     <string name="image_bad_payload">Выбери payload.bin из полного OTA-обновления (CrAU v2).</string>
     <string name="image_delta">Для инкрементального OTA нужны исходные разделы. Выбери полное обновление.</string>
