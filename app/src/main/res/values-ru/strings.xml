@@ -287,7 +287,7 @@
     <string name="settings_section_service">Сервис</string>
     <string name="settings_section_links">Ссылки</string>
     <string name="settings_github">GitHub · Проект</string>
-    <string name="settings_telegram">Telegram · Группа тестирования</string>
+    <string name="settings_telegram">Telegram · Тестирование</string>
     <string name="settings_link_open_error">Не удалось открыть ссылку: %1$s</string>
     <string name="settings_import_workspace">Импорт в рабочую папку</string>
     <string name="settings_import_workspace_sub">Download/NekoFlash</string>

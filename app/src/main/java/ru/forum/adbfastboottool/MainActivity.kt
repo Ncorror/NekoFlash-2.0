@@ -3696,8 +3696,16 @@ class MainActivity : AppCompatActivity() {
                 this.text = text
                 setTextColor(getColor(R.color.text_primary))
                 textSize = 15f
-                setCompoundDrawablesRelativeWithIntrinsicBounds(leadingIcon, 0, R.drawable.ic_arrow_right, 0)
-                compoundDrawableTintList = ColorStateList.valueOf(getColor(R.color.text_muted))
+                val muted = getColor(R.color.text_muted)
+                val leading = requireNotNull(androidx.core.content.ContextCompat.getDrawable(this@MainActivity, leadingIcon)).mutate().apply {
+                    setBounds(0, 0, dp(22), dp(22))
+                    if (leadingIcon != R.drawable.ic_brand_telegram) setTint(muted)
+                }
+                val arrow = requireNotNull(androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_arrow_right)).mutate().apply {
+                    setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+                    setTint(muted)
+                }
+                setCompoundDrawablesRelative(leading, null, arrow, null)
                 compoundDrawablePadding = dp(8)
             })
             if (sub != null) addView(android.widget.TextView(this@MainActivity).apply {

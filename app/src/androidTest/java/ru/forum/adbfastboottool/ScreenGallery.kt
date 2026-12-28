@@ -144,7 +144,14 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
             SystemClock.sleep(1200)
             AndroidUiCapture.saveDisplay("system-recents.png")
         } finally {
-            task.moveToFront()
+            // On Oreo moving the task can leave it paused behind System UI.
+            // Dismiss Recents via Back and still require the same resumed task below.
+            if (android.os.Build.VERSION.SDK_INT == 26 &&
+                automation.rootInActiveWindow?.packageName?.toString() == "com.android.systemui") {
+                assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            } else {
+                task.moveToFront()
+            }
         }
         // On API 26 focus may return in STARTED while System UI still draws Recents.
         // Closing ActivityScenario there also leaves a restart racing the next test.
