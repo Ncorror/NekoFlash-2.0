@@ -34,6 +34,7 @@ internal class SparsePanel(
     private val destination = activity.findViewById<Button>(R.id.sparseDestination)
     private val size = activity.findViewById<TextView>(R.id.sparseSize)
     private val free = activity.findViewById<TextView>(R.id.sparseFree)
+    private val warning = activity.findViewById<TextView>(R.id.sparseWarning)
     private val convert = activity.findViewById<Button>(R.id.sparseConvert)
     private val root = Environment.getExternalStorageDirectory()
     private var folder = saved?.getString("sparse.folder")?.let { File(it) }
@@ -41,6 +42,7 @@ internal class SparsePanel(
     private var uri: Uri? = null
     private var expanded = 0L
     private var available: Long? = null
+    private var writable = false
     private var folderDialog: androidx.appcompat.app.AlertDialog? = null
     private var probe: Job? = null
     private var spaceJob: Job? = null
@@ -50,7 +52,7 @@ internal class SparsePanel(
 
     init {
         source.setOnClickListener {
-            if (ready()) try {
+            try {
                 picker.launch(arrayOf("*/*"))
             } catch (_: ActivityNotFoundException) {
                 notice(R.string.sparse_read_error)
@@ -60,7 +62,7 @@ internal class SparsePanel(
         output.doAfterTextChanged { update() }
         convert.setOnClickListener {
             val input = uri ?: return@setOnClickListener
-            if (ready() && !start(input, folder, output.text.toString())) notice(R.string.sparse_busy)
+            if (ready() && writable && !start(input, folder, output.text.toString())) notice(R.string.sparse_busy)
         }
         saved?.getString("sparse.uri")?.let { select(it.toUri(), saved.getString("sparse.name")) }
         update()
@@ -79,22 +81,37 @@ internal class SparsePanel(
         val valid = name.length > 4 && name.endsWith(".img", true) &&
             name == WorkspaceImportNaming.sanitizeImportedFileName(name)
         output.error = if (valid || name.isEmpty()) null else activity.getString(R.string.sparse_bad_name)
-        convert.isEnabled = expanded > 0 && valid && (available ?: -1L) >= expanded
+        val needsPermission = !PermissionGate.hasStorage(activity)
+        val insufficient = available?.let { it < expanded } == true
+        convert.isEnabled = expanded > 0 && valid && !insufficient && (writable || needsPermission)
+        convert.setText(if (needsPermission) R.string.onboarding_storage_grant else R.string.sparse_run)
         convert.alpha = if (convert.isEnabled) 1f else 0.55f
-        free.error = if (available != null && expanded > available!!) activity.getString(R.string.sparse_space) else null
+        val issue = when {
+            insufficient -> R.string.sparse_space
+            !needsPermission && !writable && available != null -> R.string.sparse_folder_error
+            else -> null
+        }
+        warning.visibility = if (issue == null) android.view.View.GONE else android.view.View.VISIBLE
+        if (issue != null) warning.setText(issue)
     }
 
     fun refreshSpace() {
         spaceJob?.cancel()
         destination.text = folder.relativeTo(root).path.ifEmpty { root.path }
         available = null
+        writable = false
         update()
         val target = folder
         spaceJob = activity.lifecycleScope.launch {
-            available = withContext(Dispatchers.IO) {
-                runCatching { if (target.isDirectory && target.canWrite()) android.os.StatFs(target.absolutePath).availableBytes else null }.getOrNull()
+            val (canWrite, space) = withContext(Dispatchers.IO) {
+                val accessible = target.isDirectory && target.canWrite()
+                // Until permission is granted, show space on the same primary volume.
+                val volume = if (accessible) target else activity.getExternalFilesDir(null)
+                accessible to runCatching { volume?.let { android.os.StatFs(it.absolutePath).availableBytes } }.getOrNull()
             }
-            free.text = available?.let { activity.imageSize(it) } ?: activity.getString(R.string.sparse_folder_error)
+            writable = canWrite
+            available = space
+            free.text = space?.let { activity.imageSize(it) } ?: activity.getString(R.string.sparse_folder_error)
             update()
         }
     }
@@ -145,6 +162,7 @@ internal class SparsePanel(
                 }
             }
         }
+        if (input.scheme == "file") bytes = input.path?.let { File(it).length() }
         val raw = resolver.openInputStream(input)?.use(SparseHeader::expandedSize) ?: throw IOException()
         return Triple(name, bytes, raw)
     }

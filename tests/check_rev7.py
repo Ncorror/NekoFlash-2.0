@@ -370,7 +370,7 @@ original_flash = b''.join(normalized_lines)
 # Keep the full new file pinned while retaining normalized older snapshots.
 approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
 # PR 123 restyles the workflow controls without changing their IDs, initial states or order.
-converter_flash_blob = '35cf8fdb904e49b6bc20be526787e897a522129d'
+converter_flash_blob = '0112a948ccba29655f907072a52385fba9dfa5f5'
 workflow_panel_flash_blob = '0b415720f6dd63304b6a736c7a39c61c75d2f9fd'
 assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
     git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob, converter_flash_blob)

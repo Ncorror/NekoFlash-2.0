@@ -558,7 +558,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         registerUsbReceiver()
-        sparsePanel = SparsePanel(this, savedInstanceState, ::ensureWorkspaceReady, { viewModel.log(it) }) { uri, folder, name ->
+        sparsePanel = SparsePanel(this, savedInstanceState, {
+            if (PermissionGate.hasStorage(this)) ensureWorkspaceReady() else {
+                showPermissionsDialog()
+                false
+            }
+        }, { viewModel.log(it) }) { uri, folder, name ->
             viewModel.importWorkspaceFile(uri, folder, sparse = true, outputName = name)
         }
         registerImportLauncher()
@@ -2853,6 +2858,7 @@ class MainActivity : AppCompatActivity() {
         enableOverlayProtection()
         viewModel.refreshQuickFlashSource()
         viewModel.refreshLocalTerminalHome()
+        if (selectedFastbootSection == 2) sparsePanel.refreshSpace()
         updateOtgStatus()
         if (PermissionGate.hasStorage(this)) {
             if (!::workspacePath.isInitialized) initWorkspace()
@@ -2873,6 +2879,7 @@ class MainActivity : AppCompatActivity() {
         }
         viewModel.log(getString(R.string.rev11_workspace_location, workspaceDisplayPath()))
         viewModel.configureLogDirectory(workspacePath)
+        if (selectedFastbootSection == 2) sparsePanel.refreshSpace()
         updateDeviceOverview()
     }
 

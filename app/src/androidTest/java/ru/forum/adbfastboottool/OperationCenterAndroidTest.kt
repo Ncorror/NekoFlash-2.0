@@ -312,18 +312,19 @@ class OperationCenterAndroidTest {
         }
     }
 
-    @Test fun oldToolsSelectionFallsBackToQuickAndMassStillWorks() {
+    @Test fun localToolsAndMassSelectionSurviveRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity {
                 it.findViewById<View>(R.id.tabFastboot).performClick()
-                // Simulate a Bundle written by a version whose section 2 was Tools.
-                MainActivity::class.java.getDeclaredField("selectedFastbootSection").apply { isAccessible = true }.setInt(it, 2)
+                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.fastbootQuickSection).visibility)
+                assertTrue(it.findViewById<View>(R.id.btnFastbootSectionTools).performClick())
             }
             scenario.recreate()
             scenario.onActivity {
-                assertEquals(View.GONE, it.findViewById<View>(R.id.btnFastbootSectionTools).visibility)
-                assertEquals(View.GONE, it.findViewById<View>(R.id.fastbootToolsSection).visibility)
-                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.fastbootQuickSection).visibility)
+                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.btnFastbootSectionTools).visibility)
+                assertEquals(View.VISIBLE, it.findViewById<View>(R.id.fastbootToolsSection).visibility)
+                assertEquals(View.GONE, it.findViewById<View>(R.id.fastbootQuickSection).visibility)
+                assertEquals(View.GONE, it.findViewById<View>(R.id.legacyFastbootTools).visibility)
                 it.findViewById<View>(R.id.btnFastbootSectionMass).performClick()
             }
             scenario.recreate()
