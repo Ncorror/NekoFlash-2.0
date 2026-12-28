@@ -23,6 +23,12 @@ def git_blob_sha(data):
 # extension is accepted below only with explicit admission, cancellation,
 # workspace isolation, and confirmation invariants asserted.
 vm_blob = git_blob_sha(raw_vm)
+# Only the optional conversion flag and its forwarding change in this VM.
+if vm_blob == '6db2b9a4cd8df3f887d35f7315c39e09a497127c':
+    baseline = raw_vm.replace(b'workspace: File, sparse: Boolean = false)', b'workspace: File)', 1)
+    baseline = baseline.replace(b'workspaceImport.start(uri, workspace, sparse)', b'workspaceImport.start(uri, workspace)', 1)
+    vm_blob = git_blob_sha(baseline)
+    assert vm_blob == 'af70049f464786e62709e8ad5ff318be6f2443bf'
 
 
 # REV31 allows ONE exact raw-shell evidence directory argument in the ADB

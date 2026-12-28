@@ -796,6 +796,18 @@ class TerminalAndImportAndroidTest {
                 }
             }
             checkHost("bash -c 'v=(ok tools); echo host-\${v[1]}'", "host-tools")
+            val sparse = File(workspace, "fixture.img")
+            val raw = File(workspace, "shell.img")
+            val data = ByteArray(4096) { it.toByte() }
+            AndroidSparseImage.Writer(sparse, 4096, 3).use { writer ->
+                writer.raw(data)
+                writer.fill(0x04030201, 1)
+                writer.skip(1)
+                writer.finish()
+            }
+            val expected = data + ByteArray(4096) { (it % 4 + 1).toByte() } + ByteArray(4096)
+            checkHost("simg2img '$sparse' '$raw' && echo raw-ready", "raw-ready")
+            assertArrayEquals(expected, raw.readBytes())
             checkHost("busybox --list", "zcip")
             val applets = vm().terminalSnapshot().takeLastWhile { it.startsWith("> [Local] ") }
             assertEquals(407, applets.size)
@@ -1551,6 +1563,21 @@ class TerminalAndImportAndroidTest {
     }
 
     @Test fun providerImportPreservesExistingFileAndCopiesExactBytes() {
+        val sparse = File(workspace, "sample.img")
+        AndroidSparseImage.Writer(sparse, 4096, 2).use { writer ->
+            writer.fill(0x04030201, 1)
+            writer.skip(1)
+            writer.finish()
+        }
+        val original = File(workspace, "sample_raw.img").apply { writeText("keep") }
+        instrumentation.runOnMainSync {
+            assertTrue(vm().importWorkspaceFile(Uri.fromFile(sparse), workspace, sparse = true))
+        }
+        waitUntil { !vm().workspaceImport.isBusy }
+        assertEquals("keep", original.readText())
+        assertArrayEquals(ByteArray(4096) { (it % 4 + 1).toByte() } + ByteArray(4096),
+            File(workspace, "sample_raw-1.img").readBytes())
+
         File(workspace, "provider_image.img").writeText("old image")
         instrumentation.runOnMainSync { assertTrue(vm().importWorkspaceFile(uri, workspace)) }
         waitUntil { !vm().workspaceImport.isBusy }

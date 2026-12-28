@@ -2521,7 +2521,14 @@ class MainActivity : AppCompatActivity() {
         showFileSelector { viewModel.selectQuickFlashSource(FirmwareSource.WorkspaceFile(it)) }
     })
 
+    private lateinit var sparsePicker: androidx.activity.result.ActivityResultLauncher<Array<String>>
+
     private fun registerImportLauncher() {
+        sparsePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null && ensureWorkspaceReady() && !viewModel.importWorkspaceFile(uri, workspacePath, sparse = true)) {
+                Toast.makeText(this, R.string.rev26_import_busy, Toast.LENGTH_LONG).show()
+            }
+        }
         importFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != Activity.RESULT_OK) {
                 viewModel.log(getString(R.string.notice_import_cancelled))
@@ -2740,13 +2747,26 @@ class MainActivity : AppCompatActivity() {
             content.addView(importProgress, LinearLayout.LayoutParams(-1, dp(12)).apply { topMargin = dp(20) })
             importDialog = ConnectionUi(this).dialog().setView(ScrollView(this).apply { addView(content) }).setCancelable(false)
                 .setNegativeButton(R.string.cancel_upper, null).setPositiveButton(R.string.close_upper, null)
-                .createPanel(getString(R.string.layout_sideload_import), R.drawable.ic_nf_import, canClose = false).also { dialog ->
+                .createPanel(getString(if (state.sparse) R.string.sparse_title else R.string.layout_sideload_import),
+                    R.drawable.ic_nf_import, canClose = false).also { dialog ->
                     dialog.show()
                     dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener { viewModel.workspaceImport.cancel() }
                     dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener { viewModel.workspaceImport.dismissResult() }
                 }
         }
-        val detail = when (state.phase) {
+        val detail = if (state.sparse) when (state.phase) {
+            WorkspaceImportController.Phase.COPYING -> state.expected?.let {
+                getString(R.string.sparse_progress, formatFileSize(state.copied), formatFileSize(it))
+            } ?: getString(R.string.sparse_reading)
+            WorkspaceImportController.Phase.CANCELLING -> getString(R.string.rev26_import_cancelling)
+            WorkspaceImportController.Phase.CANCELLED -> getString(R.string.sparse_cancelled)
+            WorkspaceImportController.Phase.COMPLETED -> getString(R.string.sparse_saved, state.target.orEmpty(), formatFileSize(state.copied))
+            WorkspaceImportController.Phase.FAILED -> when (state.error) {
+                "simg2img: insufficient free space" -> getString(R.string.sparse_space)
+                "simg2img: expected Android sparse v1" -> getString(R.string.sparse_invalid)
+                else -> getString(R.string.sparse_failed, state.error.orEmpty())
+            }
+        } else when (state.phase) {
             WorkspaceImportController.Phase.COPYING -> if (state.expected != null) {
                 getString(R.string.rev26_import_progress_known, formatFileSize(state.copied), formatFileSize(state.expected))
             } else getString(R.string.rev26_import_progress_unknown, formatFileSize(state.copied))
@@ -3751,6 +3771,13 @@ class MainActivity : AppCompatActivity() {
         svcCard.addView(row(getString(R.string.layout_reports_menu), R.drawable.ic_panel_list) { showReportsMenu() })
         svcCard.addView(row(getString(R.string.settings_import_workspace), R.drawable.ic_device_folder,
             getString(R.string.settings_import_workspace_sub)) { startImportFilePicker() })
+        svcCard.addView(row(getString(R.string.sparse_title), R.drawable.ic_device_file) {
+            if (ensureWorkspaceReady()) try {
+                sparsePicker.launch(arrayOf("*/*"))
+            } catch (e: android.content.ActivityNotFoundException) {
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, e.message.orEmpty()))
+            }
+        })
         svcCard.addView(row(getString(R.string.settings_clear_workspace), R.drawable.ic_panel_trash) { confirmClearWorkspace() })
         svcCard.addView(row(getString(R.string.settings_about), R.drawable.ic_panel_info,
             getString(R.string.settings_about_sub, appVersionName())) { showAboutDialog() })

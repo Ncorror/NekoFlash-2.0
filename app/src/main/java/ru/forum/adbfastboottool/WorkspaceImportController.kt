@@ -28,7 +28,7 @@ internal fun Resources.firmwareSourceSize(bytes: Long): String {
 /** Process-session owner, without an Activity reference or replay on rotation. */
 internal class WorkspaceImportController(private val application: Application, private val log: (String) -> Unit) {
     enum class Phase { COPYING, CANCELLING, COMPLETED, CANCELLED, FAILED }
-    data class State(val name: String = "", val copied: Long = 0, val expected: Long? = null,
+    data class State(val sparse: Boolean = false, val name: String = "", val copied: Long = 0, val expected: Long? = null,
                      val phase: Phase = Phase.COPYING, val target: String? = null,
                      val error: String? = null, val required: Long? = null, val available: Long? = null) {
         val finished: Boolean get() = phase in setOf(Phase.COMPLETED, Phase.CANCELLED, Phase.FAILED)
@@ -41,7 +41,7 @@ internal class WorkspaceImportController(private val application: Application, p
     private var control: ImportCancellation? = null
     val isBusy: Boolean get() = synchronized(lock) { control != null }
 
-    fun start(uri: Uri, workspace: File): Boolean = synchronized(lock) {
+    fun start(uri: Uri, workspace: File, sparse: Boolean = false): Boolean = synchronized(lock) {
         if (control != null) return false
         val cancellation = ImportCancellation { close ->
             // Provider close can block; never close on the UI thread or as a
@@ -49,9 +49,9 @@ internal class WorkspaceImportController(private val application: Application, p
             Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { close() })
         }
         control = cancellation
-        publish(State())
+        publish(State(sparse = sparse))
         scope.launch {
-            var current = State()
+            var current = State(sparse = sparse)
             try {
                 val resolver = application.contentResolver
                 val signal = CancellationSignal()
@@ -79,6 +79,8 @@ internal class WorkspaceImportController(private val application: Application, p
                 cancellation.check()
                 current = current.copy(name = WorkspaceImportNaming.sanitizeImportedFileName(
                     current.name.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "imported-${System.currentTimeMillis()}" }))
+                if (sparse) current = current.copy(
+                    name = current.name.substringBeforeLast('.').ifBlank { "image" } + "_raw.img", expected = null)
                 publish(current)
                 log(application.getString(R.string.rev11_import_started, current.name, workspace.absolutePath))
                 current.expected?.let { log(application.resources.firmwareSourceSize(it)) }
@@ -105,7 +107,14 @@ internal class WorkspaceImportController(private val application: Application, p
                         if (now - lastProgressAt >= 100L) { publish(current); lastProgressAt = now }
                     },
                     availableSpace = { StatFs(it.absolutePath).availableBytes },
-                    privateLockFile = File(application.filesDir, "workspace-import.lock"))
+                    privateLockFile = File(application.filesDir, "workspace-import.lock"),
+                    transform = if (!sparse) null else { input, staged ->
+                        val tool = File(application.applicationInfo.nativeLibraryDir, "libneko_simg2img.so")
+                        SparseConversion.run(tool, input, staged, cancellation, signal::cancel) { done, total ->
+                            current = current.copy(copied = done, expected = total)
+                            publish(current)
+                        }
+                    })
                 current = current.copy(phase = Phase.COMPLETED, target = target.absolutePath)
                 log("✅ " + application.getString(R.string.rev11_import_finished, target.absolutePath, "${target.length()} B"))
             } catch (error: Exception) {

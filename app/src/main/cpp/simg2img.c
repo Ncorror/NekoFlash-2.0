@@ -1,0 +1,157 @@
+/* NekoFlash streaming sparse v1 decoder. Android NDK and Linux host tests. */
+#define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 64
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <zlib.h>
+
+static FILE *source;
+static char temp[PATH_MAX];
+static volatile sig_atomic_t staged;
+static unsigned char buffer[256 * 1024];
+
+static void cleanup(void) {
+    if (staged) unlink(temp);
+}
+static void interrupt(int sig) {
+    cleanup();
+    _exit(128 + sig);
+}
+static void fail(const char *reason) {
+    fprintf(stderr, "simg2img: %s\n", reason);
+    exit(1);
+}
+static void take(void *dst, size_t n) {
+    if (fread(dst, 1, n, source) != n)
+        fail(ferror(source) ? "input read error" : "truncated sparse image");
+}
+static unsigned u16(void) {
+    unsigned char b[2];
+    take(b, 2);
+    return b[0] | (b[1] << 8);
+}
+static uint32_t u32(void) {
+    uint32_t low = u16();
+    return low | ((uint32_t)u16() << 16);
+}
+
+static void publish(const char *out) {
+#ifdef SYS_renameat2
+    if (syscall(SYS_renameat2, AT_FDCWD, temp, AT_FDCWD, out, 1 /* NOREPLACE */) == 0) return;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) fail(strerror(errno));
+#endif
+    // Older Android shared storage may lack both hard links and rename flags.
+    int fd = open(out, O_CREAT | O_EXCL | O_WRONLY, 0600);
+    if (fd < 0) fail(strerror(errno));
+    if (rename(temp, out) != 0) {
+        int error = errno;
+        unlink(out);
+        close(fd);
+        fail(strerror(error));
+    }
+    close(fd);
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3) {
+        fprintf(stderr, "Usage: simg2img INPUT.img OUTPUT.img\n");
+        return 2;
+    }
+    const char *out = argv[2];
+    int stream = !strcmp(argv[1], "-");
+    source = stream ? stdin : fopen(argv[1], "rb");
+    if (!source) fail(strerror(errno));
+    struct stat previous;
+    if (!lstat(out, &previous)) fail("destination already exists");
+    if (errno != ENOENT) fail(strerror(errno));
+    if (u32() != 0xed26ff3a || u16() != 1) fail("expected Android sparse v1");
+    u16(); // minor
+    unsigned header = u16(), chunkHeader = u16();
+    uint64_t block = u32(), blocks = u32(), chunks = u32();
+    uint32_t checksum = u32();
+    if (header < 28 || chunkHeader < 12 || !block || block % 4 || !blocks || !chunks ||
+        blocks > INT64_MAX / block) fail("invalid sparse header");
+    take(buffer, header - 28);
+    uint64_t length = block * blocks;
+    const char *slash = strrchr(out, '/');
+    size_t dir = slash ? (size_t)(slash - out + 1) : 0;
+    const char suffix[] = ".neko-raw-XXXXXX";
+    if (dir + sizeof suffix > sizeof temp) fail("output path too long");
+    memcpy(temp, out, dir);
+    memcpy(temp + dir, suffix, sizeof suffix);
+    atexit(cleanup);
+    signal(SIGINT, interrupt);
+    signal(SIGTERM, interrupt);
+    signal(SIGHUP, interrupt);
+    signal(SIGPIPE, interrupt);
+    int fd = mkstemp(temp);
+    if (fd < 0) fail(strerror(errno));
+    staged = 1;
+    struct statvfs space;
+    if (fstatvfs(fd, &space)) fail(strerror(errno));
+    if (!space.f_frsize || (length - 1) / space.f_frsize >= space.f_bavail)
+        fail("insufficient free space");
+    FILE *target = fdopen(fd, "wb");
+    if (!target) fail(strerror(errno));
+    uint64_t done = 0;
+    uint32_t crc = 0;
+    int last = -1;
+    if (stream) fprintf(stderr, "RAW 0 %" PRIu64 "\n", length);
+    for (uint64_t i = 0; i < chunks; ++i) {
+        unsigned type = u16();
+        u16(); // reserved
+        uint64_t count = u32(), size = u32();
+        if (count > (length - done) / block) fail("chunk exceeds declared length");
+        uint64_t remaining = count * block;
+        take(buffer, chunkHeader - 12);
+        switch (type) {
+        case 0xcac1:
+            if (size != chunkHeader + remaining) fail("bad RAW size");
+            break;
+        case 0xcac2:
+            if (size != chunkHeader + 4) fail("bad FILL size");
+            take(buffer, 4);
+            for (size_t n = 4; n < sizeof buffer && n < remaining; n *= 2) memcpy(buffer + n, buffer, n);
+            break;
+        case 0xcac3:
+            if (size != chunkHeader) fail("bad DONT_CARE size");
+            memset(buffer, 0, remaining < sizeof buffer ? (size_t)remaining : sizeof buffer);
+            break;
+        case 0xcac4:
+            if (count || size != chunkHeader + 4 || u32() != crc) fail("bad CRC32 chunk");
+            continue;
+        default: fail("unknown sparse chunk");
+        }
+        while (remaining) {
+            unsigned n = remaining < sizeof buffer ? (unsigned)remaining : sizeof buffer;
+            if (type == 0xcac1) take(buffer, n);
+            if (fwrite(buffer, 1, n, target) != n) fail("output write failed");
+            crc = crc32(crc, buffer, n);
+            done += n;
+            remaining -= n;
+            int percent = (int)(99.0 * (double)done / (double)length);
+            if (percent > last) {
+                if (stream) fprintf(stderr, "RAW %" PRIu64 " %" PRIu64 "\n", done, length);
+                else fprintf(stderr, "simg2img %d%%\n", percent);
+                last = percent;
+            }
+        }
+    }
+    if (done != length || fgetc(source) != EOF || ferror(source)) fail("sparse length mismatch");
+    if (checksum && checksum != crc) fail("header CRC32 mismatch");
+    if (fflush(target) || fsync(fd) || fclose(target)) fail("cannot finish output");
+    publish(out);
+    staged = 0;
+    fprintf(stderr, "simg2img 100%% (%" PRIu64 " bytes)\n", length);
+    return 0;
+}

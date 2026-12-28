@@ -233,7 +233,16 @@
     <string name="terminal_usb_lost">USB disconnected</string>
     <string name="terminal_session_title">Interactive mode</string>
     <string name="terminal_bare">Enter a command after %1$s. Use search to choose an example.</string>
+    <string name="sparse_reading">Reading header…</string>
+    <string name="sparse_progress">Written %1$s of %2$s</string>
+    <string name="sparse_saved">RAW saved to %1$s (%2$s)</string>
+    <string name="sparse_cancelled">Conversion cancelled</string>
+    <string name="sparse_failed">Cannot create RAW. %1$s</string>
+    <string name="sparse_space">Not enough space for the expanded RAW image</string>
+    <string name="sparse_invalid">Select an Android sparse image</string>
+    <string name="sparse_title">Sparse to RAW</string>
     <string-array name="local_terminal_help">
+        <item>simg2img input.img output.img</item>
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>
         <item>@string/terminal_tools_guide</item>

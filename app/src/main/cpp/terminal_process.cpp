@@ -126,6 +126,9 @@ extern "C" JNIEXPORT jint JNICALL NF_FN(finish)(JNIEnv* env,jobject,jint pid,jin
     if (pid<=1) return error(env,"Invalid terminal PID");
     if (cancel) {
         pid_t foreground=tcgetpgrp(fd);
+        // Non-interactive commands use a pipe. Give tools such as simg2img
+        // a chance to unlink staging files before the existing hard stop.
+        if (foreground < 0 && kill(-pid, SIGTERM) == 0) usleep(100000);
         if (foreground>1 && foreground!=getpgrp()) kill(-foreground,SIGKILL);
         kill(-pid,SIGKILL);
         kill(pid,SIGKILL);

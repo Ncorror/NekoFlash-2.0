@@ -14,7 +14,8 @@ internal object WorkspaceFileImporter {
     fun importFile(workspace: File, owner: String, name: String, expectedSize: Long?,
                    cancellation: ImportCancellation, openInput: () -> InputStream,
                    onProgress: (Long) -> Unit = {}, availableSpace: (File) -> Long,
-                   privateLockFile: File? = null): File {
+                   privateLockFile: File? = null,
+                   transform: ((InputStream, File) -> Long)? = null): File {
         require(owner.matches(Regex("[A-Za-z0-9._-]+")))
         cancellation.check()
         if (!workspace.isDirectory) throw IOException("Workspace is unavailable")
@@ -35,7 +36,8 @@ internal object WorkspaceFileImporter {
                 try {
                     cancellation.check()
                     expectedSize?.let { LocalFileCopy.requireSpace(workspace, it, availableSpace) }
-                    val copied = openInput().use { input ->
+                    val copied = openInput().use copyInput@{ input ->
+                        if (transform != null) return@copyInput transform(input, staged)
                         staged.outputStream().use { output ->
                             LocalFileCopy.copy(input, output, workspace, expectedSize, cancellation::check,
                                 onProgress, availableSpace).also { cancellation.check(); output.fd.sync() }

@@ -233,7 +233,16 @@
     <string name="terminal_usb_lost">USB отключён</string>
     <string name="terminal_session_title">Интерактивный режим</string>
     <string name="terminal_bare">После %1$s нужна команда. Нажми лупу, чтобы выбрать пример.</string>
+    <string name="sparse_reading">Чтение заголовка…</string>
+    <string name="sparse_progress">Записано %1$s из %2$s</string>
+    <string name="sparse_saved">RAW сохранён в %1$s (%2$s)</string>
+    <string name="sparse_cancelled">Конвертация отменена</string>
+    <string name="sparse_failed">Не удалось создать RAW. %1$s</string>
+    <string name="sparse_space">Недостаточно места для полного RAW</string>
+    <string name="sparse_invalid">Выбери образ Android Sparse</string>
+    <string name="sparse_title">Sparse в RAW</string>
     <string-array name="local_terminal_help">
+        <item>simg2img input.img output.img</item>
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>
         <item>@string/terminal_tools_guide</item>

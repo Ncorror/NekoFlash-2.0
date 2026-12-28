@@ -17,6 +17,7 @@ internal class TerminalTools(
     private val installed by lazy {
         synchronized(lock) {
             val bash = link(bin, "bash", File(nativeDir, "libneko_bash.so"))
+            link(bin, "simg2img", File(nativeDir, "libneko_simg2img.so"))
             val box = File(nativeDir, "libneko_busybox.so")
             if (link(bin, "busybox", box) != null) {
                 for (name in commands) link(applets, name, box)

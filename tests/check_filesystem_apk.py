@@ -20,7 +20,7 @@ with zipfile.ZipFile(args.apk) as apk, tempfile.TemporaryDirectory() as temp:
     for name in ('e2fsprogs-NOTICE.txt', 'libuuid-COPYING.txt', 'f2fs-tools-COPYING.txt', 'README.txt'):
         assert len(apk.read('assets/filesystem-tools/' + name)) > 100
     for abi, (elf_class, machine) in machines.items():
-        for name in ('libnekoflash_mke2fs.so', 'libnekoflash_mkfs_f2fs.so'):
+        for name in ('libnekoflash_mke2fs.so', 'libnekoflash_mkfs_f2fs.so', 'libneko_simg2img.so'):
             data = apk.read(f'lib/{abi}/{name}')
             assert data[:6] == b'\x7fELF' + bytes([elf_class, 1])
             assert struct.unpack_from('<HH', data, 16) == (3, machine), (abi, name)  # ET_DYN PIE
@@ -32,7 +32,10 @@ with zipfile.ZipFile(args.apk) as apk, tempfile.TemporaryDirectory() as temp:
             assert 'Requesting program interpreter: /system/bin/linker' in info
             assert '(RPATH)' not in info and '(RUNPATH)' not in info and '(TEXTREL)' not in info
             needed = re.findall(r'\(NEEDED\).*\[(.*?)\]', info)
-            assert set(needed) <= {'libc.so', 'libm.so', 'libdl.so', 'liblog.so'}, needed
+            allowed = {'libc.so', 'libm.so', 'libdl.so', 'liblog.so'}
+            if name == 'libneko_simg2img.so':
+                allowed.add('libz.so')
+            assert set(needed) <= allowed, needed
             loads = [line for line in info.splitlines() if line.strip().startswith('LOAD ')]
             assert loads and all(int(line.split()[-1], 16) >= 16384 for line in loads)
             print(f'PASS {abi}/{name}: PIE, 16K alignment, NEEDED={needed}, {len(data)} bytes')

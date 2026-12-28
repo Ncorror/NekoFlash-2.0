@@ -150,7 +150,11 @@ Logs and diagnostics now keeps current log, all logs, more options and ZIP expor
 
 ### After the terminal · community request for simg2img
 
-**Planned, outside PR #124 implementation.** Convert Android sparse images to raw images locally without root or a PC. Use one streaming converter for the terminal (`simg2img input.img output.img`) and file picker. Support images over 4 GiB, validate chunk sizes and expanded length, check free space, show progress and allow cancellation. Preserve the source and any existing destination on failure. Verify RAW, FILL, DONT_CARE and CRC32 chunks, malformed/truncated input, insufficient space, cancellation and output parity against reference fixtures. Document both workflows in Russian and English. Start after terminal validation.
+Engine preview in PR #125. One standalone NDK decoder handles Android sparse v1 RAW, FILL, DONT_CARE (zero bytes), extended headers and CRC32. Uses 64-bit lengths, bounded buffers and a free-space check. Physical testing is deferred until the combined terminal and image pass. No automatic flash.
+
+**RU** В локальном терминале или Bash выполни `simg2img input.img output.img`. Для отмены нажми Ctrl+C. Выбери новое имя для результата. Через «Настройки → Сервис → Sparse в RAW» выбери один sparse-образ. Результат появится в `Download/NekoFlash/<имя>_raw.img`. При совпадении имён приложение добавит номер. Кнопка отмены доступна в окне прогресса. Понадобится место под полный RAW.
+
+**EN** In the local terminal or Bash run `simg2img input.img output.img` with a new destination. Press Ctrl+C to cancel. Alternatively use Settings → Tools → Sparse to RAW and select one sparse image. Find the result in `Download/NekoFlash/<name>_raw.img` with a numeric suffix on conflict. Cancel in the progress dialog. Allow space for the fully expanded RAW file.
 
 ### Terminal follow-up · 17 December 2026
 
