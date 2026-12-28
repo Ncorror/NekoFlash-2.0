@@ -241,10 +241,13 @@
     <string name="image_extract">Extract</string>
     <string name="image_parts">Partitions · %1$d of %2$d</string>
     <string name="image_pick">Select partitions</string>
+    <string name="image_clear">Deselect all</string>
+    <string name="image_open_folder">Open folder</string>
+    <string name="image_folder_copy">Could not open the folder. Path copied.</string>
     <string name="image_all">Select all</string>
     <string name="image_done">Apply</string>
     <string name="image_size">Output size</string>
-    <string name="image_source_size">Input size</string>
+    <string name="image_source_size">Source RAW image</string>
     <string name="image_directory">New folder name</string>
     <string name="image_bad_folder">Enter a valid folder name</string>
     <string name="image_raw">RAW · %1$s</string>
@@ -267,9 +270,9 @@
     <string name="image_output_error">Cannot write the result. Check folder access and free space.</string>
     <string name="image_cancelled">Extraction cancelled</string>
     <string name="image_extract_title">Partition extraction</string>
-    <string name="image_encoder_info">The input size must be a multiple of 4096 bytes. Sparse size depends on the data.</string>
-    <string name="image_payload_info">Full OTA payload.bin only. Select the partitions to extract.</string>
-    <string name="image_super_info">RAW or Android Sparse super.img, metadata slot 0.</string>
+    <string name="image_encoder_info">RAW size must be a multiple of 4096 bytes.</string>
+    <string name="image_payload_info">Choose payload.bin from a full OTA.</string>
+    <string name="image_super_info">Choose a RAW or Sparse super.img.</string>
     <string name="sparse_reading">Reading header…</string>
     <string name="sparse_progress">Written %1$s of %2$s</string>
     <string name="sparse_saved">RAW saved to %1$s (%2$s)</string>
@@ -287,7 +290,7 @@
     <string name="sparse_size">RAW size</string>
     <string name="sparse_free">Free space</string>
     <string name="sparse_run">Convert</string>
-    <string name="sparse_local">No connected device needed</string>
+    <string name="sparse_local">No second device required</string>
     <string name="sparse_started">Image conversion · %1$s → RAW</string>
     <string name="sparse_logged">Image conversion · %1$s</string>
     <string name="sparse_busy">Wait for the current operation to finish</string>

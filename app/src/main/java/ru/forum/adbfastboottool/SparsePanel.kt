@@ -5,6 +5,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -33,6 +36,9 @@ internal class SparsePanel(
     private val mode = activity.findViewById<Button>(R.id.imageMode)
     private val parts = activity.findViewById<Button>(R.id.imagePartitions)
     private val hint = activity.findViewById<TextView>(R.id.imageHint)
+    private val resultFields = activity.findViewById<View>(R.id.imageResultFields)
+    private val sizeRow = activity.findViewById<View>(R.id.imageSizeRow)
+    private val localNote = activity.findViewById<View>(R.id.imageLocalNote)
     private val label = activity.findViewById<TextView>(R.id.imageNameLabel)
     private var tool = ImageTool.entries.firstOrNull { it.command == saved?.getString("image.mode") } ?: ImageTool.DECODE
     private var inputBytes: Long? = null
@@ -68,7 +74,10 @@ internal class SparsePanel(
         mode.setOnClickListener {
             val modes = ImageTool.entries
             options = ConnectionUi(activity).dialog()
-                .setItems(modes.map { activity.getString(it.label) }.toTypedArray()) { _, index ->
+                .setItems(modes.map {
+                    val command = if (it == ImageTool.DECODE) activity.getString(R.string.sparse_tool) else it.command
+                    "${activity.getString(it.label)} · $command"
+                }.toTypedArray()) { _, index ->
                     changeMode(modes[index])
                 }.showPanel(activity.getString(R.string.image_mode), R.drawable.ic_panel_layers)
         }
@@ -102,6 +111,11 @@ internal class SparsePanel(
     private fun notice(id: Int) = Toast.makeText(activity, id, Toast.LENGTH_LONG).show()
 
     private fun update() {
+        val hasResult = expanded > 0
+        resultFields.visibility = if (hasResult) View.VISIBLE else View.GONE
+        localNote.visibility = if (uri == null && info.text.isNullOrEmpty()) View.VISIBLE else View.GONE
+        hint.visibility = if (tool != ImageTool.DECODE && uri == null && info.text.isNullOrEmpty()) View.VISIBLE else View.GONE
+        info.visibility = if (info.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         val name = output.text.toString()
         val directory = tool.extract && chosen.size > 1
         val valid = (if (directory) name.isNotEmpty() && !name.startsWith('.') else name.length > 4 && name.endsWith(".img", true)) &&
@@ -150,15 +164,15 @@ internal class SparsePanel(
         mode.setText(tool.label)
         activity.findViewById<TextView>(R.id.imageHeading)
             .setText(if (tool.extract) R.string.image_extract_title else R.string.sparse_title)
-        activity.findViewById<TextView>(R.id.imageCommand).text = tool.command
+        sizeRow.visibility = if (tool == ImageTool.ENCODE) View.GONE else View.VISIBLE
         activity.findViewById<TextView>(R.id.imageSourceLabel)
-            .setText(if (tool.extract) R.string.image_input else R.string.sparse_source)
-        activity.findViewById<TextView>(R.id.imageSizeLabel).setText(when (tool) {
-            ImageTool.ENCODE -> R.string.image_source_size
-            ImageTool.DECODE -> R.string.sparse_size
-            else -> R.string.image_size
-        })
-        hint.visibility = if (tool == ImageTool.DECODE) View.GONE else View.VISIBLE
+            .setText(when {
+                tool.extract -> R.string.image_input
+                tool == ImageTool.ENCODE -> R.string.image_source_size
+                else -> R.string.sparse_source
+            })
+        activity.findViewById<TextView>(R.id.imageSizeLabel)
+            .setText(if (tool.extract) R.string.image_size else R.string.sparse_size)
         when (tool) {
             ImageTool.SUPER -> hint.setText(R.string.image_super_info)
             ImageTool.PAYLOAD -> hint.setText(R.string.image_payload_info)
@@ -196,28 +210,50 @@ internal class SparsePanel(
     private fun chooseParts() {
         val entries = partitions.keys.toList()
         val checks = BooleanArray(entries.size) { entries[it] in chosen }
-        val labels = entries.map { "$it · " + activity.imageSize(partitions.getValue(it)) }.toTypedArray()
+        val labels = entries.map { name ->
+            SpannableString("$name · ${activity.imageSize(partitions.getValue(name))}").apply {
+                setSpan(ForegroundColorSpan(activity.getColor(R.color.text_primary)), 0, length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }.toTypedArray()
+        fun updateButtons(panel: androidx.appcompat.app.AlertDialog) {
+            panel.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).apply {
+                setAllCaps(false)
+                letterSpacing = 0f
+                setText(if (checks.all { it }) R.string.image_clear else R.string.image_all)
+            }
+            panel.getButton(android.content.DialogInterface.BUTTON_POSITIVE).isEnabled = checks.any { it }
+        }
         val dialog = ConnectionUi(activity).dialog()
-            .setMultiChoiceItems(labels, checks) { _, i, on -> checks[i] = on }
+            .setMultiChoiceItems(labels, checks) { panel, i, on ->
+                checks[i] = on
+                updateButtons(panel as androidx.appcompat.app.AlertDialog)
+            }
             .setNegativeButton(R.string.cancel_upper, null)
             .setNeutralButton(R.string.image_all, null)
             .setPositiveButton(R.string.image_done) { _, _ ->
-                chosen = entries.filterIndexed { i, _ -> checks[i] }.toSet()
-                renderParts(null)
+                val selection = entries.filterIndexed { i, _ -> checks[i] }.toSet()
+                if (selection != chosen) {
+                    chosen = selection
+                    renderParts(null)
+                }
             }.showPanel(activity.getString(R.string.image_pick), R.drawable.ic_panel_layers)
         options = dialog
+        updateButtons(dialog)
         dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
             val select = !checks.all { checked -> checked }
             for (i in checks.indices) {
                 checks[i] = select
                 dialog.listView?.setItemChecked(i, select)
             }
+            updateButtons(dialog)
         }
     }
 
     private fun renderParts(restoredName: String?) {
         parts.visibility = View.VISIBLE
-        parts.text = activity.getString(R.string.image_parts, chosen.size, partitions.size)
+        parts.text = if (chosen.isEmpty()) activity.getString(R.string.image_pick)
+            else activity.getString(R.string.image_parts, chosen.size, partitions.size)
         expanded = chosen.sumOf { partitions.getValue(it) }
         size.text = activity.imageSize(expanded)
         label.setText(if (chosen.size > 1) R.string.image_directory else R.string.sparse_save_as)

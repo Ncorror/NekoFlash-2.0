@@ -115,7 +115,7 @@ internal class WorkspaceImportController(private val application: Application, p
                     },
                     availableSpace = { StatFs(it.absolutePath).availableBytes },
                     privateLockFile = File(application.filesDir, "workspace-import.lock"),
-                    directory = task.directory, isolated = sparse && task.tool != ImageTool.DECODE,
+                    directory = task.directory, isolated = sparse,
                     transform = if (!sparse) null else { input, staged ->
                         val started = android.os.SystemClock.elapsedRealtime()
                         task.run(application, input, staged, cancellation, signal::cancel) { done, total ->

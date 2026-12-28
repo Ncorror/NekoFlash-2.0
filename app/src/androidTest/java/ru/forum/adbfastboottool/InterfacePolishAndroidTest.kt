@@ -319,8 +319,28 @@ class InterfacePolishAndroidTest {
                     AndroidUiCapture.save(scenario, "tools-" + mode.command + ".png")
                     if (mode.extract) scenario.onActivity { activity ->
                         assertFalse(activity.findViewById<View>(R.id.sparseConvert).isEnabled)
-                        assertEquals(activity.getString(R.string.image_parts, 0, 2),
-                            activity.findViewById<TextView>(R.id.imagePartitions).text.toString())
+                        assertFalse(activity.findViewById<View>(R.id.imageResultFields).isShown)
+                        val parts = activity.findViewById<TextView>(R.id.imagePartitions)
+                        assertEquals(activity.getString(R.string.image_pick), parts.text.toString())
+                        assertTrue(parts.performClick())
+                        val picker = SparsePanel::class.java.getDeclaredField("options").apply {
+                            isAccessible = true
+                        }.get(activity.sparsePanel) as androidx.appcompat.app.AlertDialog
+                        val toggle = picker.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+                        val applySelection = picker.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                        assertFalse(applySelection.isEnabled)
+                        toggle.performClick()
+                        assertTrue(applySelection.isEnabled)
+                        assertEquals(activity.getString(R.string.image_clear), toggle.text.toString())
+                        toggle.performClick()
+                        assertFalse(applySelection.isEnabled)
+                        toggle.performClick()
+                        applySelection.performClick()
+                    }
+                    if (mode.extract) waitUi(scenario) {
+                        it.findViewById<View>(R.id.imageResultFields).isShown &&
+                            it.findViewById<TextView>(R.id.imagePartitions).text.toString() ==
+                                it.getString(R.string.image_parts, 2, 2)
                     }
                 }
             } finally {

@@ -57,7 +57,7 @@ internal fun Context.sparseFailure(message: String?): String {
 }
 
 internal fun Context.sparseResult(state: WorkspaceImportController.State): String = when (state.phase) {
-    WorkspaceImportController.Phase.COMPLETED -> getString(if (state.tool == ImageTool.DECODE) R.string.sparse_saved else R.string.image_saved, state.target.orEmpty(), imageSize(state.copied))
+    WorkspaceImportController.Phase.COMPLETED -> getString(if (state.tool == ImageTool.DECODE) R.string.sparse_saved else R.string.image_saved, state.target.orEmpty().removePrefix(android.os.Environment.getExternalStorageDirectory().path + "/"), imageSize(state.copied))
     WorkspaceImportController.Phase.CANCELLED -> getString(if (state.tool.extract) R.string.image_cancelled else R.string.sparse_cancelled)
     WorkspaceImportController.Phase.FAILED -> if (state.tool == ImageTool.DECODE) {
         getString(R.string.sparse_failed, sparseFailure(state.error))

@@ -2739,6 +2739,28 @@ class MainActivity : AppCompatActivity() {
     private var importMessage: TextView? = null
     private var importProgress: ProgressBar? = null
 
+    private fun openImageResult(target: String) {
+        val result = File(target)
+        val folder = if (result.isDirectory) result else result.parentFile ?: return
+        val root = Environment.getExternalStorageDirectory()
+        val relative = folder.relativeToOrNull(root)?.invariantSeparatorsPath
+        if (relative != null && !relative.startsWith("..")) {
+            val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$relative")
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+            try {
+                startActivity(view)
+                return
+            } catch (_: android.content.ActivityNotFoundException) {
+                // Some file managers do not expose a directory viewer.
+            } catch (_: SecurityException) {
+                // The user can still paste the path into a file manager.
+            }
+        }
+        val message = if (putSensitiveClip(getString(R.string.sparse_folder), folder.path))
+            R.string.image_folder_copy else R.string.notice_clipboard_failed
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
     private fun renderWorkspaceImport(state: WorkspaceImportController.State?) {
         if (state == null) { importDialog?.dismiss(); importDialog = null; return }
         if (importDialog == null) {
@@ -2755,7 +2777,6 @@ class MainActivity : AppCompatActivity() {
                 .createPanel(getString(if (!state.sparse) R.string.layout_sideload_import else if (state.tool.extract) state.tool.label else R.string.sparse_title),
                     R.drawable.ic_nf_import, canClose = false).also { dialog ->
                     dialog.show()
-                    dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener { viewModel.workspaceImport.cancel() }
                     dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener { viewModel.workspaceImport.dismissResult() }
                 }
         }
@@ -2779,8 +2800,16 @@ class MainActivity : AppCompatActivity() {
             if (!isIndeterminate) progress = (state.copied.toDouble() * 100 / state.expected!!).toInt().coerceIn(0, 100)
         }
         importDialog?.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.apply {
-            visibility = if (state.finished) View.GONE else View.VISIBLE
-            isEnabled = state.phase == WorkspaceImportController.Phase.COPYING
+            val target = state.target?.takeIf { state.sparse && state.phase == WorkspaceImportController.Phase.COMPLETED }
+            visibility = if (!state.finished || target != null) View.VISIBLE else View.GONE
+            isEnabled = target != null || state.phase == WorkspaceImportController.Phase.COPYING
+            if (target != null) {
+                setText(R.string.image_open_folder)
+                setOnClickListener { openImageResult(target) }
+            } else {
+                setText(R.string.cancel_upper)
+                setOnClickListener { viewModel.workspaceImport.cancel() }
+            }
         }
         importDialog?.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.visibility = if (state.finished) View.VISIBLE else View.GONE
     }

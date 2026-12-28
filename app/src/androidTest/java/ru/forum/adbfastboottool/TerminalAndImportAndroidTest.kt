@@ -1575,6 +1575,30 @@ class TerminalAndImportAndroidTest {
     }
 
     @Test fun providerImportPreservesExistingFileAndCopiesExactBytes() {
+        // Cancel a real 512 MiB expansion after the first write, before publication.
+        val large = File(workspace, "cancel-512.img")
+        AndroidSparseImage.Writer(large, 4096, 131072L).use { writer ->
+            writer.fill(0x04030201, 131072L)
+            writer.finish()
+        }
+        val cancel = ImportCancellation()
+        val cancelled = File(workspace, "cancel-512-raw.img")
+        val failure = runCatching {
+            WorkspaceFileImporter.importFile(workspace, context.packageName, cancelled.name, null, cancel,
+                openInput = { large.inputStream() }, availableSpace = { it.usableSpace }, isolated = true,
+                transform = { source, staged ->
+                    SparseConversion.run(File(context.applicationInfo.nativeLibraryDir, "libneko_simg2img.so"),
+                        source, staged, cancel, {}) { done, total ->
+                        if (done in 1L until total) cancel.cancel()
+                    }
+                })
+        }.exceptionOrNull()
+        assertTrue("Expected a cancelled conversion, got $failure",
+            failure is java.util.concurrent.CancellationException)
+        assertFalse(cancelled.exists())
+        assertFalse(File(workspace, ".nekoflash-import-${context.packageName}")
+            .listFiles().orEmpty().any { it.name.startsWith("batch-") })
+
         val sparse = File(workspace, "sample.img")
         AndroidSparseImage.Writer(sparse, 4096, 2).use { writer ->
             writer.fill(0x04030201, 1)
