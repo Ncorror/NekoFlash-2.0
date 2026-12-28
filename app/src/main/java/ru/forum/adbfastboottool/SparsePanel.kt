@@ -25,6 +25,7 @@ internal class SparsePanel(
     private val activity: MainActivity,
     saved: Bundle?,
     private val ready: () -> Boolean,
+    private val log: (String) -> Unit,
     private val start: (Uri, File, String) -> Boolean
 ) {
     private val source = activity.findViewById<Button>(R.id.sparseSource)
@@ -40,6 +41,7 @@ internal class SparsePanel(
     private var uri: Uri? = null
     private var expanded = 0L
     private var available: Long? = null
+    private var folderDialog: androidx.appcompat.app.AlertDialog? = null
     private var probe: Job? = null
     private var spaceJob: Job? = null
     private val picker = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -78,6 +80,7 @@ internal class SparsePanel(
             name == WorkspaceImportNaming.sanitizeImportedFileName(name)
         output.error = if (valid || name.isEmpty()) null else activity.getString(R.string.sparse_bad_name)
         convert.isEnabled = expanded > 0 && valid && (available ?: -1L) >= expanded
+        convert.alpha = if (convert.isEnabled) 1f else 0.55f
         free.error = if (available != null && expanded > available!!) activity.getString(R.string.sparse_space) else null
     }
 
@@ -96,7 +99,7 @@ internal class SparsePanel(
         }
     }
 
-    private fun select(input: Uri, restoredName: String? = null) {
+    fun select(input: Uri, restoredName: String? = null) {
         probe?.cancel()
         uri = input
         expanded = 0
@@ -121,6 +124,7 @@ internal class SparsePanel(
                 val error = if (it.message in listOf("truncated sparse image", "expected Android sparse v1", "invalid sparse header"))
                     activity.sparseFailure(it.message) else activity.getString(R.string.sparse_read_error)
                 info.text = error
+                log(activity.getString(R.string.sparse_logged, error))
             }
             update()
         }
@@ -145,6 +149,11 @@ internal class SparsePanel(
         return Triple(name, bytes, raw)
     }
 
+    fun close() {
+        folderDialog?.dismiss()
+        folderDialog = null
+    }
+
     // Same-filesystem staging and no-replace publication require a local directory.
     private fun browse(directory: File) {
         activity.lifecycleScope.launch {
@@ -157,7 +166,7 @@ internal class SparsePanel(
             val parent = if (directory == root) null else directory.parentFile
             val labels = listOfNotNull(parent?.let { activity.getString(R.string.sparse_up) }) + children.map { it.name }
             val dirs = listOfNotNull(parent) + children
-            ConnectionUi(activity).dialog()
+            folderDialog = ConnectionUi(activity).dialog()
                 .setItems(labels.toTypedArray()) { _, index -> browse(dirs[index]) }
                 .setNegativeButton(R.string.cancel_upper, null)
                 .setPositiveButton(R.string.sparse_choose) { _, _ ->

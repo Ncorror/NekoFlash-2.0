@@ -81,7 +81,7 @@ internal class WorkspaceImportController(private val application: Application, p
                 current = current.copy(name = WorkspaceImportNaming.sanitizeImportedFileName(
                     current.name.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "imported-${System.currentTimeMillis()}" }))
                 if (sparse) {
-                    log(application.getString(R.string.sparse_started, current.name))
+                    log(application.withAppLanguage().getString(R.string.sparse_started, current.name))
                     current = current.copy(name = outputName ?: SparseHeader.outputName(current.name), expected = null)
                 } else {
                     log(application.getString(R.string.rev11_import_started, current.name, workspace.absolutePath))
@@ -140,7 +140,8 @@ internal class WorkspaceImportController(private val application: Application, p
                         Phase.FAILED -> "❌ "
                         else -> ""
                     }
-                    log(mark + application.getString(R.string.sparse_logged, application.sparseResult(current)))
+                    val localized = application.withAppLanguage()
+                    log(mark + localized.getString(R.string.sparse_logged, localized.sparseResult(current)))
                 }
             }
         }

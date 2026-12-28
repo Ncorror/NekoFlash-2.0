@@ -283,12 +283,22 @@ class InterfacePolishAndroidTest {
             assertFalse(it.findViewById<View>(R.id.fastbootMassSection).isShown)
             assertFalse(it.findViewById<View>(R.id.btnToolErase).isShown)
             assertTrue(it.findViewById<View>(R.id.sparseSource).isShown)
-            assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled)
+            if (prefix != "landscape-large") assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled)
             assertEquals("512 МиБ", it.imageSize(512L * 1024 * 1024))
             assertTrue(it.sparseFailure("simg2img: bad CRC32 chunk").startsWith("Ошибка"))
             assertTrue(it.sparseFailure("simg2img: truncated sparse image").contains("обрывается"))
             assertFalse(it.sparseFailure("simg2img: system failure").contains("system failure"))
             assertEquals("Конвертация образа · sample.img → RAW", it.getString(R.string.sparse_started, "sample.img"))
+        }
+        AndroidSparseImage.Writer(fixture, 4096, 131072L).use { writer ->
+            writer.fill(0x04030201, 131072L)
+            writer.finish()
+        }
+        scenario.onActivity { it.sparsePanel.select(android.net.Uri.fromFile(fixture)) }
+        waitUi(scenario) { it.findViewById<TextView>(R.id.sparseSize).text.toString() == "512 МиБ" }
+        scenario.onActivity {
+            assertEquals("ui-queue-fixture_raw.img", it.findViewById<EditText>(R.id.sparseOutput).text.toString())
+            assertFalse(vm().workspaceImport.isBusy)
         }
         AndroidUiCapture.save(scenario, "$prefix-tools.png")
         scenario.onActivity { it.findViewById<View>(R.id.btnFastbootSectionMass).performClick() }

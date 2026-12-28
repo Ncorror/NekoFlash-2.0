@@ -12,7 +12,7 @@ args.output.mkdir(parents=True, exist_ok=True)
 names = ['mass-1000-header', 'mass-999-restored'] + [
     f'{configuration}-{page}'
     for configuration in ('portrait', 'large', 'landscape-large')
-    for page in ('home', 'quick', 'sideload', 'unlock', 'settings', 'mass-empty')
+    for page in ('home', 'quick', 'sideload', 'unlock', 'settings', 'mass-empty', 'tools')
 ]
 names += ['terminal-live', 'terminal-sessions', 'terminal-paste', 'terminal-palette']
 names += ['terminal-log-details', 'terminal-settings']

@@ -558,7 +558,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         registerUsbReceiver()
-        sparsePanel = SparsePanel(this, savedInstanceState, { ensureWorkspaceReady() }) { uri, folder, name ->
+        sparsePanel = SparsePanel(this, savedInstanceState, ::ensureWorkspaceReady, { viewModel.log(it) }) { uri, folder, name ->
             viewModel.importWorkspaceFile(uri, folder, sparse = true, outputName = name)
         }
         registerImportLauncher()
@@ -2525,7 +2525,8 @@ class MainActivity : AppCompatActivity() {
         showFileSelector { viewModel.selectQuickFlashSource(FirmwareSource.WorkspaceFile(it)) }
     })
 
-    private lateinit var sparsePanel: SparsePanel
+    internal lateinit var sparsePanel: SparsePanel
+        private set
 
     private fun registerImportLauncher() {
         importFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -2799,8 +2800,7 @@ class MainActivity : AppCompatActivity() {
         }
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
 
-    private fun formatFileSize(bytes: Long): String =
-        android.text.format.Formatter.formatShortFileSize(this, bytes)
+    private fun formatFileSize(bytes: Long): String = imageSize(bytes)
 
     private fun checkPermissions() {
         // Welcome/first launch must not force the system settings screen.
@@ -5790,6 +5790,7 @@ class MainActivity : AppCompatActivity() {
         operationCenterDialog = null
         operationStepsDialog?.dismiss()
         operationStepsDialog = null
+        if (::sparsePanel.isInitialized) sparsePanel.close()
         importDialog?.dismiss()
         importDialog = null
         localOverwriteDialog?.dismiss()
