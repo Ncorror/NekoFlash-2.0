@@ -1607,6 +1607,40 @@ class TerminalAndImportAndroidTest {
         assertFalse(File(workspace, ".nekoflash-import-${context.packageName}")
             .listFiles().orEmpty().any { it.name.startsWith("batch-") })
 
+        // A native tool may already have handed a complete image to Java when a
+        // cancellation wins the outer publication gate. Hold a real FD on this
+        // inode; merely removing the pathname would leave its blocks allocated.
+        val prior = File(workspace, "preserved.img").apply { writeText("keep prior bytes") }
+        val lateCancel = ImportCancellation()
+        var held: java.io.RandomAccessFile? = null
+        try {
+            val lateError = runCatching {
+                WorkspaceFileImporter.importFile(workspace, context.packageName, prior.name, null, lateCancel,
+                    openInput = { ByteArray(1).inputStream() }, availableSpace = { it.usableSpace },
+                    directory = true, isolated = true, discardBatchEntry = ::discardImageStagingEntry,
+                    transform = { _, staged ->
+                        check(staged.mkdir())
+                        val image = File(staged, "raw.img").apply { writeBytes(ByteArray(1024 * 1024) { 1 }) }
+                        held = java.io.RandomAccessFile(image, "r")
+                        // Rollback must not truncate an old result through either kind of link.
+                        android.system.Os.link(prior.path, File(staged, "hard.img").path)
+                        android.system.Os.symlink(prior.path, File(staged, "sym.img").path)
+                        check(lateCancel.cancel())
+                        image.length()
+                    })
+            }.exceptionOrNull()
+            assertTrue(lateError is java.util.concurrent.CancellationException)
+            val stat = android.system.Os.fstat(requireNotNull(held).fd)
+            assertEquals(0L, stat.st_size)
+            // Some filesystems account for inode metadata even on an empty file.
+            val empty = File.createTempFile("empty-reference-", ".img", workspace)
+            try { assertTrue(stat.st_blocks <= android.system.Os.stat(empty.path).st_blocks) }
+            finally { empty.delete() }
+            assertEquals("keep prior bytes", prior.readText())
+            assertFalse(File(workspace, ".nekoflash-import-${context.packageName}")
+                .listFiles().orEmpty().any { it.name.startsWith("batch-") })
+        } finally { held?.close() }
+
         val sparse = File(workspace, "sample.img")
         AndroidSparseImage.Writer(sparse, 4096, 2).use { writer ->
             writer.fill(0x04030201, 1)

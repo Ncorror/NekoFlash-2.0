@@ -16,6 +16,7 @@ internal object WorkspaceFileImporter {
                    onProgress: (Long) -> Unit = {}, availableSpace: (File) -> Long,
                    privateLockFile: File? = null,
                    directory: Boolean = false, isolated: Boolean = false,
+                   discardBatchEntry: (java.nio.file.Path) -> Unit = { Files.deleteIfExists(it) },
                    transform: ((InputStream, File) -> Long)? = null): File {
         require(owner.matches(Regex("[A-Za-z0-9._-]+")))
         cancellation.check()
@@ -67,7 +68,13 @@ internal object WorkspaceFileImporter {
                     try {
                         if (batch == null) Files.deleteIfExists(staged.toPath())
                         else Files.walk(batch.toPath()).use { paths ->
-                            paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+                            var first: Exception? = null
+                            paths.sorted(Comparator.reverseOrder()).forEach {
+                                try { discardBatchEntry(it) } catch (error: Exception) {
+                                    if (first == null) first = error else first?.addSuppressed(error)
+                                }
+                            }
+                            first?.let { throw it }
                         }
                     }
                     catch (cleanup: Exception) { if (failure != null) failure.addSuppressed(cleanup) else throw cleanup }
