@@ -608,10 +608,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 } catch (error: Exception) {
                     // Preserve a previously usable journal if a workspace switch failed.
                     target.store = previous?.store
+                    val directory = File(workspacePath, "logs")
+                    val detail = if (runCatching { directory.isDirectory }.getOrDefault(false)) {
+                        text(R.string.rev11_log_store_failed, error.message ?: error.javaClass.simpleName)
+                    } else text(R.string.rev11_log_folder_failed, directory.absolutePath)
                     synchronized(logLock) {
                         if (journalTarget === target) {
                             journalTarget = previous?.takeIf { it.store != null }
-                            notifyLogStorageFailure(error)
+                            notifyLogStorageFailure(error, detail)
                         }
                     }
                 }
@@ -726,10 +730,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Show a real UI warning once; never claim diagnostic persistence succeeded. */
-    private fun notifyLogStorageFailure(error: Exception) {
+    private fun notifyLogStorageFailure(error: Exception, detail: String? = null) {
         if (logStorageFailureNotified) return
         logStorageFailureNotified = true
-        val message = text(R.string.notice_storage_write_failed, error.javaClass.simpleName)
+        val message = detail ?: text(R.string.notice_storage_write_failed, error.javaClass.simpleName)
         lines.add(message)
         while (lines.size > 600) lines.removeAt(0)
         appendTerminalLocked(message)
