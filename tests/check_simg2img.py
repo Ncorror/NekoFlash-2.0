@@ -1,5 +1,6 @@
 """Standalone host fixtures. No phone, root or Android SDK required."""
 from pathlib import Path
+import os
 import struct
 import subprocess
 import tempfile
@@ -53,4 +54,40 @@ with tempfile.TemporaryDirectory() as directory:
         child.terminate()
         assert child.wait(timeout=3) == 143
     assert not dst.exists() and not list(work.glob('.neko-raw-*'))
+    # Model delayed last-close on shared storage without depending on df or timing:
+    # hold a separate reader on the temporary inode while the native writer exits.
+    # After an early cancel or validation failure, even this still-open inode
+    # must no longer hold a multi-MiB partial allocation.
+    filled = 4 * 1024 * 1024
+    incomplete = image([chunk(0xcac2, filled // block, b'NEKO'), chunk(0xcac4, 0, bytes(4))], filled // block)
+    for cancel in (True, False):
+        with subprocess.Popen([tool, '-', dst], stdin=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+            child.stdin.write(incomplete[:-20])
+            child.stdin.flush()
+            marker = f'RAW {filled} {filled}\n'.encode()
+            # Do not let a silent/no-progress regression hang the test indefinitely.
+            import threading
+            written = threading.Event()
+            def drain():
+                for line in child.stderr:
+                    if line == marker:
+                        written.set()
+            drain_thread = threading.Thread(target=drain, daemon=True)
+            drain_thread.start()
+            try:
+                assert written.wait(5), "decoder did not finish writing the fixture"
+                with next(work.glob('.neko-raw-*')).open('rb') as held:
+                    assert os.fstat(held.fileno()).st_size > 0
+                    if cancel:
+                        child.terminate()
+                    else:
+                        child.stdin.close()  # missing CRC chunk
+                    assert child.wait(timeout=5) == (143 if cancel else 1)
+                    assert os.fstat(held.fileno()).st_size == 0
+                    assert os.fstat(held.fileno()).st_blocks == 0
+                    assert not dst.exists() and not list(work.glob('.neko-raw-*'))
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                drain_thread.join(timeout=5)
     print('PASS sparse expansion, extended headers, CRC, invalid input, collision, space and cancellation')

@@ -1628,6 +1628,36 @@ class TerminalAndImportAndroidTest {
         }
         waitUntil { !vm().workspaceImport.isBusy }
         assertArrayEquals(File(workspace, "sample_raw-1.img").readBytes(), File(workspace, "custom.img").readBytes())
+        // The controller transports the actual post-cleanup measurement, not an
+        // inferred delta; the UI may have rotated or stayed in the background.
+        fun verifyFinalSample(phase: WorkspaceImportController.Phase) {
+            waitUntil { !vm().workspaceImport.isBusy && vm().workspaceImport.state.value?.phase == phase }
+            val sample = requireNotNull(vm().workspaceImport.state.value?.finalSpace)
+            assertEquals(workspace, sample.folder)
+            assertTrue(sample.writable)
+            assertTrue(requireNotNull(sample.availableBytes) >= 0L)
+            assertFalse(File(workspace, ".nekoflash-import-${context.packageName}").listFiles().orEmpty()
+                .any { it.name.startsWith("batch-") || it.name == "pending.part" })
+            assertEquals("keep", original.readText())
+        }
+        verifyFinalSample(WorkspaceImportController.Phase.COMPLETED)
+        val broken = File(workspace, "bad-sparse.img").apply { writeBytes(ByteArray(28)) }
+        instrumentation.runOnMainSync {
+            assertTrue(vm().importWorkspaceFile(Uri.fromFile(broken), workspace, sparse = true, outputName = "custom.img"))
+        }
+        verifyFinalSample(WorkspaceImportController.Phase.FAILED)
+        // The pipe delivers one RAW block, then holds EOF until explicitly released.
+        // Wait for this open (not just admission) before asking to cancel.
+        val opens = resolver.call(uri, "stats", null, null)!!.getInt("opens")
+        instrumentation.runOnMainSync {
+            assertTrue(vm().importWorkspaceFile(uri.buildUpon().path("slow").build(), workspace, sparse = true,
+                outputName = "cancel-encode.img", image = ImageTask(ImageTool.ENCODE)))
+        }
+        waitUntil { resolver.call(uri, "stats", null, null)!!.getInt("opens") > opens }
+        instrumentation.runOnMainSync { vm().workspaceImport.cancel() }
+        verifyFinalSample(WorkspaceImportController.Phase.CANCELLED)
+        assertFalse(File(workspace, "cancel-encode.img").exists())
+        resolver.call(uri, "release", null, null)
         val payload = ImageFixtures.payload(workspace)
         val all = payload.inputStream().use {
             ImageTask(ImageTool.PAYLOAD).inspect(context.applicationInfo.nativeLibraryDir, it, ImportCancellation())

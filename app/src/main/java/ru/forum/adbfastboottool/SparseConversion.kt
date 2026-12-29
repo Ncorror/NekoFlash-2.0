@@ -60,8 +60,7 @@ internal object SparseConversion {
             return expanded
         } finally {
             cancellation.detachInput()
-            if (process.isAlive) process.destroy()
-            reader.join()
+            finishImageProcess(process, reader)
         }
     }
 }

@@ -120,8 +120,7 @@ internal data class ImageTask(
             if (!tool.extract) transfer.getOrThrow()
         } finally {
             cancellation.detachInput()
-            if (process.isAlive) process.destroy()
-            reader.join()
+            finishImageProcess(process, reader)
         }
     }
 }

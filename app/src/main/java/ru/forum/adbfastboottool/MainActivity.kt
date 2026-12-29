@@ -2760,9 +2760,9 @@ class MainActivity : AppCompatActivity() {
     private var importMessage: TextView? = null
     private var importProgress: ProgressBar? = null
 
-    private fun openImageResult(target: String) {
+    private fun openImageResult(target: String, directory: Boolean) {
         val result = File(target)
-        val folder = if (result.isDirectory) result else result.parentFile ?: return
+        val folder = if (directory) result else result.parentFile ?: return
         val root = Environment.getExternalStorageDirectory()
         val relative = folder.relativeToOrNull(root)?.invariantSeparatorsPath
         if (relative != null && !relative.startsWith("..")) {
@@ -2798,7 +2798,12 @@ class MainActivity : AppCompatActivity() {
                 .createPanel(getString(if (!state.sparse) R.string.layout_sideload_import else if (state.tool.extract) state.tool.label else R.string.sparse_title),
                     R.drawable.ic_nf_import, canClose = false).also { dialog ->
                     dialog.show()
-                    dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener { viewModel.workspaceImport.dismissResult() }
+                    dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                        viewModel.workspaceImport.dismissResult()
+                        // The result may have stayed open while Android updated the volume or
+                        // other files changed; show a fresh reading when returning to Tools.
+                        if (state.sparse) sparsePanel.refreshSpace()
+                    }
                 }
         }
         val detail = if (state.sparse) sparseResult(state) else when (state.phase) {
@@ -2812,7 +2817,7 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.rev26_import_space, formatFileSize(state.required), formatFileSize(state.available))
             } else getString(R.string.rev11_import_failed, state.error.orEmpty())
         }
-        if (state.sparse && state.finished) sparsePanel.refreshSpace()
+        if (state.sparse && state.finished) sparsePanel.refreshSpace(state.finalSpace)
         importMessage?.text = if (state.phase == WorkspaceImportController.Phase.COMPLETED) detail
             else listOf(state.name, detail).filter { it.isNotBlank() }.joinToString("\n\n")
         importProgress?.apply {
@@ -2826,7 +2831,7 @@ class MainActivity : AppCompatActivity() {
             isEnabled = target != null || state.phase == WorkspaceImportController.Phase.COPYING
             if (target != null) {
                 setText(R.string.image_open_folder)
-                setOnClickListener { openImageResult(target) }
+                setOnClickListener { openImageResult(target, state.targetDirectory) }
             } else {
                 setText(R.string.cancel_upper)
                 setOnClickListener { viewModel.workspaceImport.cancel() }

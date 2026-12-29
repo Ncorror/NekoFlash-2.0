@@ -157,25 +157,32 @@ internal class SparsePanel(
         if (issue != null) warning.setText(issue)
     }
 
-    fun refreshSpace() {
+    fun refreshSpace(afterCleanup: ImageOutputSpace? = null) {
         spaceJob?.cancel()
         destination.text = folder.relativeTo(root).path.ifEmpty { root.path }
-        available = null
-        writable = false
-        update()
         val target = folder
-        spaceJob = activity.lifecycleScope.launch {
-            val (canWrite, space) = withContext(Dispatchers.IO) {
-                val accessible = target.isDirectory && target.canWrite()
-                // Until permission is granted, show space on the same primary volume.
-                val volume = if (accessible) target else activity.getExternalFilesDir(null)
-                accessible to runCatching { volume?.let { android.os.StatFs(it.absolutePath).availableBytes } }.getOrNull()
-            }
-            writable = canWrite
-            available = space
-            free.text = space?.let { activity.imageSize(it) } ?: activity.getString(R.string.sparse_folder_error)
+        if (afterCleanup?.folder == target) showSpace(afterCleanup) else {
+            // Do not keep an older folder's numeric value visible while it is being queried.
+            available = null
+            writable = false
+            free.text = activity.getString(R.string.image_unknown)
             update()
         }
+        // A terminal state may be replayed after rotation/time in background; re-read the
+        // current folder. A cancelled IO result cannot replace the later folder's sample.
+        spaceJob = activity.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ImageOutputSpace.read(target) { activity.getExternalFilesDir(null) }
+            }
+            if (folder == target) showSpace(result)
+        }
+    }
+
+    private fun showSpace(snapshot: ImageOutputSpace) {
+        writable = snapshot.writable
+        available = snapshot.availableBytes
+        free.text = available?.let { activity.imageSize(it) } ?: activity.getString(R.string.sparse_folder_error)
+        update()
     }
 
     private fun renderMode() {

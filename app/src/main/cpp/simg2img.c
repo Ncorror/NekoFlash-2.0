@@ -19,10 +19,22 @@
 static FILE *source;
 static char temp[PATH_MAX];
 static volatile sig_atomic_t staged;
+static volatile sig_atomic_t staging_fd = -1;
 static unsigned char buffer[256 * 1024];
 
 static void cleanup(void) {
-    if (staged) unlink(temp);
+    if (staged) {
+        // A FUSE daemon or another reader may still hold the inode after unlink.
+        // Release the partial allocation via our own FD, not a reopened pathname.
+        // Never truncate a committed output: the FD is disarmed before publication.
+        int fd = staging_fd;
+        if (fd >= 0) {
+            (void)ftruncate(fd, 0);
+            (void)close(fd);
+            staging_fd = -1;
+        }
+        unlink(temp);
+    }
 }
 static void interrupt(int sig) {
     cleanup();
@@ -92,13 +104,21 @@ int main(int argc, char **argv) {
     memcpy(temp, out, dir);
     memcpy(temp + dir, suffix, sizeof suffix);
     atexit(cleanup);
-    signal(SIGINT, interrupt);
-    signal(SIGTERM, interrupt);
-    signal(SIGHUP, interrupt);
-    signal(SIGPIPE, interrupt);
+    struct sigaction action = {0};
+    action.sa_handler = interrupt;
+    const int signals[] = {SIGINT, SIGTERM, SIGHUP, SIGPIPE};
+    sigemptyset(&action.sa_mask);
+    for (size_t i = 0; i < sizeof signals / sizeof signals[0]; i++) sigaddset(&action.sa_mask, signals[i]);
+    for (size_t i = 0; i < sizeof signals / sizeof signals[0]; i++)
+        if (sigaction(signals[i], &action, NULL)) fail(strerror(errno));
+    // Don't strand a new, unregistered temp if cancellation races mkstemp.
+    sigset_t oldmask;
+    if (sigprocmask(SIG_BLOCK, &action.sa_mask, &oldmask)) fail(strerror(errno));
     int fd = mkstemp(temp);
     if (fd < 0) fail(strerror(errno));
+    staging_fd = fd;
     staged = 1;
+    if (sigprocmask(SIG_SETMASK, &oldmask, NULL)) fail(strerror(errno));
     struct statvfs space;
     if (fstatvfs(fd, &space)) fail(strerror(errno));
     if (!space.f_frsize || (length - 1) / space.f_frsize >= space.f_bavail)
@@ -151,7 +171,9 @@ int main(int argc, char **argv) {
     }
     if (done != length || fgetc(source) != EOF || ferror(source)) fail("sparse length mismatch");
     if (checksum && checksum != crc) fail("header CRC32 mismatch");
-    if (fflush(target) || fsync(fd) || fclose(target)) fail("cannot finish output");
+    if (fflush(target) || fsync(fd)) fail("cannot finish output");
+    staging_fd = -1;
+    if (fclose(target)) fail("cannot finish output");
     publish(out);
     staged = 0;
     fprintf(stderr, "simg2img 100%% (%" PRIu64 " bytes)\n", length);
