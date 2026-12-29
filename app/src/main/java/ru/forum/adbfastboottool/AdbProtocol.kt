@@ -555,14 +555,18 @@ class AdbProtocol private constructor(
         fun next(phase: SideloadPacketWait.Phase) = SideloadPacketWait.await(
             phase, { cancelled }, ::lost
         ) { slice ->
-            val packet = dispatcher.take(slice)
+            var packet = dispatcher.take(slice)
             // Discard late responses from a prior stream without extending our deadline.
-            if (packet == null || packet.arg1 != localId ||
-                (remoteId != 0 && packet.arg0 != remoteId && !(packet.command == A_CLSE && packet.arg0 == 0))) null
-            else packet
+            // Drain stale packets already queued ahead of the terminal receipt on EOF.
+            while (packet != null && (packet.arg1 != localId ||
+                    (remoteId != 0 && packet.arg0 != remoteId && !(packet.command == A_CLSE && packet.arg0 == 0)))) {
+                if (!lost()) return@await null
+                packet = dispatcher.take(0)
+            }
+            packet
         }
         var servedBytes = 0L
-        fun transportClosed(message: String): SideloadResult {
+        fun transportClosed(message: String, kind: SideloadFailureKind = SideloadFailureKind.TRANSPORT): SideloadResult {
             val percent = ((servedBytes * 100L) / fileSize).toInt().coerceIn(0, 100)
             return if (percent >= SIDELOAD_CLOSE_VERIFY_PENDING_PERCENT) {
                 val detail = "$message after ≈$percent% transfer. Check the final result on the Recovery screen."
@@ -571,7 +575,7 @@ class AdbProtocol private constructor(
                 SideloadResult.TransferClosedBeforeDoneDone(servedBytes, fileSize, percent, detail)
             } else {
                 onLog("❌ ADB Sideload: $message")
-                SideloadResult.Failed(SideloadFailureKind.TRANSPORT, message)
+                SideloadResult.Failed(kind, message)
             }
         }
 
@@ -612,7 +616,7 @@ class AdbProtocol private constructor(
                         sendMessageInternal(A_OKAY, localId, remoteId, EMPTY_PAYLOAD)
                         ack = next(SideloadPacketWait.Phase.ACK)
                     }
-                    if (ack.command == A_CLSE) return transportClosed("Recovery closed the sideload stream before DONEDONE")
+                    if (ack.command == A_CLSE) return transportClosed("Recovery closed the sideload stream before DONEDONE", SideloadFailureKind.PROTOCOL)
                     if (ack.command != A_OKAY) return fail(SideloadFailureKind.PROTOCOL, "Expected ADB OKAY for sideload fragment")
                     offset = end
                 } while (offset < bytes.size)
@@ -625,16 +629,22 @@ class AdbProtocol private constructor(
                     val req = queued ?: next(SideloadPacketWait.Phase.RECOVERY_REQUEST)
                     when (req.command) {
                         A_CLSE -> {
-                            result = transportClosed("Recovery closed the sideload stream before DONEDONE")
+                            result = transportClosed("Recovery closed the sideload stream before DONEDONE", SideloadFailureKind.PROTOCOL)
                         }
                         A_WRTE -> {
                             val reqData = req.payload
-                            if (queued == null) sendMessageInternal(A_OKAY, localId, remoteId, EMPTY_PAYLOAD)
+                            if (reqData.size > 64) {
+                                result = fail(SideloadFailureKind.PROTOCOL, "Oversized Recovery request")
+                                continue@sideloadLoop
+                            }
                             val ascii = runCatching {
                                 String(reqData, Charsets.US_ASCII).trimEnd('\u0000', ' ', '\r', '\n')
                             }.getOrNull().orEmpty()
 
                             if (ascii == "DONEDONE") {
+                                // A queued terminal receipt remains valid if recovery exits
+                                // immediately, before the host's transport ACK reaches it.
+                                if (queued == null) runCatching { sendMessageInternal(A_OKAY, localId, remoteId, EMPTY_PAYLOAD) }
                                 onProgress(100, "ADB Sideload · transfer completed")
                                 onLog("✅ Recovery sent DONEDONE — sideload stream completed.")
                                 onLog("ℹ️ DONEDONE does not confirm a successful ZIP install. Waiting for the return to Recovery and checking its final log.")
@@ -642,6 +652,7 @@ class AdbProtocol private constructor(
                                 break@sideloadLoop
                             }
 
+                            if (queued == null) sendMessageInternal(A_OKAY, localId, remoteId, EMPTY_PAYLOAD)
                             val blockToken = ascii.take(8).trim('\u0000', ' ')
                             val blockNum = blockToken.toIntOrNull()
                             if (blockNum == null) {
