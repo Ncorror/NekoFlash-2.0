@@ -3008,7 +3008,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun activeDiagnosticLogsDirectory(): File =
-        viewModel.currentLogFile()?.parentFile
+        viewModel.currentDiagnosticDirectory()
             ?: File(getExternalFilesDir(null) ?: filesDir, "NekoFlash/logs")
 
     private fun diagnosticEvidenceDirectories(): List<File> = (

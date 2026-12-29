@@ -455,13 +455,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val logTimestamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
     private val operationStepLock = Any()
     private var operationStepSnapshot: List<OperationStep> = emptyList()
-    @Volatile private var logFile: File? = null
-    @Volatile private var traceLogFile: File? = null
-    @Volatile private var logStore: DiagnosticLogStore? = null
+    /** Writer owns store; UI reads only immutable in-memory snapshots. */
+    private class JournalTarget(val key: String) {
+        var store: DiagnosticLogStore? = null
+        @Volatile var compact: List<File> = emptyList()
+        @Volatile var trace: List<File> = emptyList()
+        @Volatile var summary: File? = null
+    }
+    @Volatile private var journalTarget: JournalTarget? = null
+    private var journalEverOpened = false
     private var logStorageFailureNotified = false
-    @Volatile private var sessionSummaryFile: File? = null
-    private var logFileConfigured = false
-    private var configuredWorkspacePath: String? = null
     private var lastSummaryPersistAtMs: Long = 0L
     private var workspaceRoot: File? = null
     private var lastUsbSessionSnapshot: UsbSessionSnapshot? = null
@@ -569,49 +572,52 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun configureLogDirectory(workspacePath: File) {
         workspaceRoot = workspacePath
 
-        val workspaceKey = runCatching { workspacePath.canonicalPath }.getOrElse { workspacePath.absolutePath }
-        if (logFileConfigured && configuredWorkspacePath == workspaceKey && logFile != null) {
-            // Activity recreation must not start a second log file or replay the old terminal history.
-            return
-        }
-
-        val logsDir = File(workspacePath, "logs")
-        if (!logsDir.exists() && !logsDir.mkdirs()) {
-            log("⚠️ " + text(R.string.rev11_log_folder_failed, logsDir.absolutePath))
-            return
-        }
-        val stamp = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US).format(Date())
-        val store = try {
-            DiagnosticLogStore(logsDir, stamp)
-        } catch (e: Exception) {
-            log("⚠️ " + text(R.string.rev11_log_store_failed, e.message ?: e.javaClass.simpleName))
-            return
-        }
-        val createdLog = synchronized(logLock) {
-            // A write failure adds an in-memory warning. Never iterate the live list
-            // while writing the initial journal or seed it twice after rotation.
-            val initial = if (logFileConfigured) emptyList() else lines.toList()
-            logFile = store.currentCompactFile()
-            traceLogFile = null
-            sessionSummaryFile = store.summaryPath
+        // A lexical absolute path is sufficient for the Activity's configured workspace;
+        // canonicalPath may touch slow external storage. Same-path rotations share the
+        // pending owner even before its first open has completed.
+        val key = workspacePath.absoluteFile.toPath().normalize().toString()
+        synchronized(logLock) {
+            if (journalTarget?.key == key) return
+            val previous = journalTarget
+            val target = JournalTarget(key)
+            val initial = if (journalEverOpened || journalTarget != null) emptyList() else lines.toList()
+            journalTarget = target
             logStorageFailureNotified = false
-            logStore = store
-            configuredWorkspacePath = workspaceKey
-            logFileConfigured = true
-            appendRawToLogFile(
-                "# NekoFlash compact log\n# Created: $stamp\n" +
-                    "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# Raw protocol traffic is stored in trace-*.txt\n\n"
-            )
-            appendRawToTraceFile(
-                "# NekoFlash protocol trace\n# Created: $stamp\n" +
-                    "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# This file may contain high-volume USB/Fastboot timing details.\n\n"
-            )
-            initial.forEach { appendRawToLogFile(formatLogLine(it)) }
+            val stamp = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US).format(Date())
+            diagnosticWriter.submit {
+                try {
+                    // Enqueued before all events captured by this target. No main/VM
+                    // lock is held during mkdir, atomic basename reservation, or fsync.
+                    val store = DiagnosticLogStore(File(workspacePath, "logs"), stamp)
+                    target.store = store
+                    store.appendCompact("# NekoFlash compact log\n# Created: $stamp\n" +
+                        "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# Raw protocol traffic is stored in trace-*.txt\n\n")
+                    store.appendTrace("# NekoFlash protocol trace\n# Created: $stamp\n" +
+                        "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# This file may contain high-volume USB/Fastboot timing details.\n\n")
+                    initial.forEach { store.appendCompact(formatLogLine(it)) }
+                    target.compact = store.compactFiles()
+                    target.trace = store.traceFiles()
+                    target.summary = store.summaryPath
+                    synchronized(logLock) {
+                        journalEverOpened = true
+                        if (journalTarget === target) {
+                            target.compact.firstOrNull()?.let { log(text(R.string.notice_log_file, it.absolutePath)) }
+                            log("ℹ️ " + text(R.string.rev11_log_trace_location_info))
+                        }
+                    }
+                } catch (error: Exception) {
+                    // Preserve a previously usable journal if a workspace switch failed.
+                    target.store = previous?.store
+                    synchronized(logLock) {
+                        if (journalTarget === target) {
+                            journalTarget = previous?.takeIf { it.store != null }
+                            notifyLogStorageFailure(error)
+                        }
+                    }
+                }
+            }
             persistSessionSummary()
-            logFile
         }
-        createdLog?.let { log(text(R.string.notice_log_file, it.absolutePath)) }
-        log("ℹ️ " + text(R.string.rev11_log_trace_location_info))
     }
 
     fun log(message: String) {
@@ -690,29 +696,31 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun appendRawToLogFile(text: String) {
-        val store = logStore ?: return
+        val target = journalTarget ?: return
         diagnosticWriter.submit {
+            val store = target.store ?: return@submit
             try {
                 store.appendCompact(text)
                 val latest = store.currentCompactFile()
-                synchronized(logLock) { if (logStore === store && latest != null) logFile = latest }
+                if (latest != target.compact.lastOrNull()) target.compact = store.compactFiles()
             } catch (error: Exception) {
                 android.util.Log.w("NekoFlash", "Unable to append compact diagnostic log", error)
-                synchronized(logLock) { if (logStore === store) notifyLogStorageFailure(error) }
+                synchronized(logLock) { if (journalTarget === target) notifyLogStorageFailure(error) }
             }
         }
     }
 
     private fun appendRawToTraceFile(text: String) {
-        val store = logStore ?: return
+        val target = journalTarget ?: return
         diagnosticWriter.submit {
+            val store = target.store ?: return@submit
             try {
                 store.appendTrace(text)
                 val latest = store.currentTraceFile()
-                synchronized(logLock) { if (logStore === store && latest != null) traceLogFile = latest }
+                if (latest != target.trace.lastOrNull()) target.trace = store.traceFiles()
             } catch (error: Exception) {
                 android.util.Log.w("NekoFlash", "Unable to append protocol trace", error)
-                synchronized(logLock) { if (logStore === store) notifyLogStorageFailure(error) }
+                synchronized(logLock) { if (journalTarget === target) notifyLogStorageFailure(error) }
             }
         }
     }
@@ -730,15 +738,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun persistSessionSummary() {
         synchronized(logLock) {
-            val store = logStore ?: return
+            val target = journalTarget ?: return
             val snapshot = diagnosticSessionTracker.snapshot()
             diagnosticWriter.submit {
+                val store = target.store ?: return@submit
                 try {
-                    val file = store.writeSessionSummary(DiagnosticSessionTracker.toJson(snapshot))
-                    synchronized(logLock) { if (logStore === store) sessionSummaryFile = file }
+                    target.summary = store.writeSessionSummary(DiagnosticSessionTracker.toJson(snapshot))
                 } catch (error: Exception) {
                     android.util.Log.w("NekoFlash", "Unable to persist diagnostic session summary", error)
-                    synchronized(logLock) { if (logStore === store) notifyLogStorageFailure(error) }
+                    synchronized(logLock) { if (journalTarget === target) notifyLogStorageFailure(error) }
                 }
             }
         }
@@ -1333,13 +1341,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         adbProtocol?.takeIf { it.isConnected }?.let { log(text(R.string.notice_peer_mode, it.peerMode.name)) }
-        log(text(R.string.log_auto_saved, logFile?.absolutePath ?: text(R.string.log_folder_not_ready)))
+        log(text(R.string.log_auto_saved, currentLogFile()?.absolutePath ?: text(R.string.log_folder_not_ready)))
     }
 
-    fun currentLogFile(): File? = logFile
-    fun currentLogFiles(): List<File> = logStore?.compactFiles().orEmpty()
-    fun currentTraceLogFiles(): List<File> = logStore?.traceFiles().orEmpty()
-    fun currentSessionSummaryFile(): File? = sessionSummaryFile
+    fun currentDiagnosticDirectory(): File? = journalTarget?.let { File(it.key, "logs") }
+    fun currentLogFile(): File? = journalTarget?.compact?.lastOrNull()
+    fun currentLogFiles(): List<File> = journalTarget?.compact.orEmpty()
+    fun currentTraceLogFiles(): List<File> = journalTarget?.trace.orEmpty()
+    fun currentSessionSummaryFile(): File? = journalTarget?.summary
     fun currentDiagnosticSessionSummary(): DiagnosticSessionTracker.Snapshot = synchronized(logLock) {
         diagnosticSessionTracker.snapshot()
     }
@@ -3728,16 +3737,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             diagnosticSessionTracker.recordOperationFinished(task.title, kind.name)
             persistSessionSummary()
-            _operationActive.postValue(false)
-            FlashOperationService.complete(task.id)
-            // The execution block may never run if service startup failed.
-            localScriptServiceOwned = false
-            activeServiceOperation = null
-            operationJob = null
         }
-        // Keep task.finished behind journal finalization, but never block the UI or admission lock.
+        // Keep the reservation, foreground service, and task.finished behind durable
+        // finalization. UI admission/teardown remains responsive during this fsync.
         runCatching { durable?.get() }.onFailure {
             log(text(R.string.rev20_state_save_failed, it.message ?: it.javaClass.simpleName))
+        }
+        synchronized(operationLaunchLock) {
+            FlashOperationService.complete(task.id)
+            if (generation == operationGeneration.get()) {
+                _operationActive.postValue(false)
+                localScriptServiceOwned = false
+                activeServiceOperation = null
+                operationJob = null
+            }
         }
     }
 

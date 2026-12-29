@@ -274,7 +274,7 @@ class ForegroundServiceLifecycleTest {
     @Test fun slowJournalDoesNotBlockMainOrLetConnectedDeviceCommandRunBeforePersistence() {
         val vm = DeviceSessionStore.get(app)
         installSyntheticFastboot(vm)
-        vm.configureLogDirectory(File(app.filesDir, "slow-journal"))
+        val folder = File(app.filesDir, "slow-journal")
         val slow = CountDownLatch(1)
         val entered = CountDownLatch(2)
         val journal = OperationRecoveryStore(File(app.filesDir, "execution-state"))
@@ -288,6 +288,12 @@ class ForegroundServiceLifecycleTest {
         val before = journal.readOperation()
         var operation: ServiceOwnedOperation? = null
         try {
+            vm.configureLogDirectory(folder)
+            vm.configureLogDirectory(folder) // rotation before storage opens must not duplicate a prologue
+            vm.log("fixture-before-open")
+            assertFalse(folder.exists())
+            assertTrue(vm.currentLogFiles().isEmpty())
+            assertTrue(vm.currentTraceLogFiles().isEmpty())
             vm.flushDiagnostics("ACTIVITY_BACKGROUND_FLUSH")
             vm.runFastbootCommand("getvar:product")
             val task = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
@@ -304,6 +310,12 @@ class ForegroundServiceLifecycleTest {
             ReflectionHelpers.setField(vm, "fastbootProtocol", null)
         }
         assertEquals(PersistedOperationPhase.CANCELLED, journal.readOperation()?.phase)
+        runBlocking { withTimeout(5_000) { vm.awaitDiagnosticWrites() } }
+        val compact = vm.currentLogFiles().single().readText()
+        assertTrue(compact.startsWith("# NekoFlash compact log"))
+        assertTrue(compact.contains("fixture-before-open"))
+        assertTrue(vm.currentTraceLogFiles().single().readText().contains("ACTIVITY_BACKGROUND_FLUSH"))
+        assertTrue(vm.currentSessionSummaryFile()?.isFile == true)
     }
 
     @Test fun destroyingLastMainActivityKeepsRomScriptRunningUntilStopFromReopenedTab() {
