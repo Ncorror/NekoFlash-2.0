@@ -347,6 +347,17 @@ jobs:
         timeout-minutes: 35
         run: python3 scripts/build_terminal_tools.py
 
+      - name: Independent P1 verification on host
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/check_p1_qa_lpunpack.py
+          python3 tests/check_p1_qa_release.py
+          QA_BIN="$(mktemp -d)"
+          trap 'rm -rf "$QA_BIN"' EXIT
+          ln -s "$PWD/build/terminal-tools/jniLibs/x86_64/libneko_busybox.so" "$QA_BIN/busybox"
+          python3 tests/check_p1_qa_wget.py --trust-env NEKO_TLS_CA_FILE -- "$QA_BIN/busybox" wget
+
       - name: Kotlin JVM regression tests
         timeout-minutes: 15
         shell: bash
