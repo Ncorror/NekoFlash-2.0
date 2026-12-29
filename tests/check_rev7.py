@@ -80,7 +80,7 @@ reviewed_script_stabilization_vm_blob = '3292fcf7217904e8cab7250b29edda389451486
 native_device_shell_vm_blob = '3365c6ef56bcc35e2e3b67c300f7376757904856'
 # Includes the wireless result callback and session-bound browser navigation.
 # Beta1 P1: reviewed queue preflight, exact source pinning, service lifetime and transfer commit.
-p1_stabilized_vm_blob = '9a0c386e23a90dff570d04c430ea36444ef4a824'
+p1_stabilized_vm_blob = 'ecf32138f5222abd01e0cb14a677bda73ecb4da4'
 terminal_shell_local_workspace_vm_blobs = (p1_stabilized_vm_blob, 'c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
     # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
     '28fdb36c55273d63bd1426e663e9d4f60dcd7098',
