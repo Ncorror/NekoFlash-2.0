@@ -417,6 +417,7 @@ class InterfacePolishAndroidTest {
         val calls = mutableListOf<Pair<String, Int>>()
         var pairCount = 0
         var refusePort: Int? = null
+        var dialTransient = false
         var closed = 0
         lateinit var emit: (List<Endpoint>, Boolean) -> Unit
         lateinit var wifi: androidx.appcompat.app.AlertDialog
@@ -438,10 +439,11 @@ class InterfacePolishAndroidTest {
             },
             connectDevice = { host, port, done ->
                 calls.add(host to port)
-                vm().wirelessDialTransient = port == refusePort
-                done(port != refusePort)
+                dialTransient = port == refusePort
+                done(!dialTransient)
                 null
-            }
+            },
+            wasTransientDial = { dialTransient }
         ).show()
         try {
             history.edit().remove("last_service").commit()

@@ -44,7 +44,8 @@ internal class AdbWifiDialog(
     private val pairDevice: suspend (String, Int, String) -> Paired = viewModel::pairWirelessAdb,
     private val connectDevice: (String, Int, (Boolean) -> Unit) -> Int? = { host, port, result ->
         viewModel.connectWirelessAdb(host, port, result)
-    }
+    },
+    private val wasTransientDial: () -> Boolean = { viewModel.wirelessDialTransient }
 ) {
     data class Draft(
         val address: String = "",
@@ -374,7 +375,7 @@ internal class AdbWifiDialog(
                     // requested trusted connection, once, on a fresh matching record.
                     val trusted = previous?.equals(endpoint.name, true) == true ||
                         paired?.connection(listOf(endpoint)) != null
-                    if (allowRetry && trusted && viewModel.wirelessDialTransient && !advanced.isVisible &&
+                    if (allowRetry && trusted && wasTransientDial() && !advanced.isVisible &&
                         context.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                         val replacement = AdbWifiEndpointMatch.replacement(endpoint, candidates)
                         if (replacement != null) {
