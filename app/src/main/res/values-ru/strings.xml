@@ -644,7 +644,7 @@
     <string name="mass_flash_step_not_run">Шаг пропущен</string>
     <string name="mass_flash_step_error">Ошибка прошивки %1$s. %2$s</string>
     <string name="mass_flash_size_changed">Размер образа изменился: %1$s</string>
-    <string name="mass_flash_space_required">Недостаточно места: для sparse-пакета нужно %1$d байт</string>
+    <string name="mass_flash_space_required">Недостаточно временного места. Требуемый объём для sparse-пакета (байт): %1$d</string>
     <string name="mass_flash_parts_confirmed">Подтверждено пакетов: %1$d/%2$d</string>
     <string name="mass_flash_interrupted">Прервано, запись не подтверждена. Подтверждено пакетов: %1$d/%2$d</string>
     <string name="mass_flash_result">Очередь прошивки · записано %1$d · ошибок %2$d · пропущено %3$d · не подтверждено %4$d</string>
@@ -965,7 +965,6 @@
     <string name="rom_script_running">Выполняю %1$s через Fastboot в NekoFlash</string>
     <string name="rom_script_wipe">Скрипт запросил -w. Устройство вернётся к заводским настройкам. Все пользовательские данные будут удалены.</string>
     <string name="rom_script_erase">Скрипт запросил erase %1$s. Содержимое раздела будет удалено.</string>
-    <string name="rom_script_no_partition">&lt;раздел не указан&gt;</string>
     <string name="rom_script_bootloader">Скрипт запросил %1$s. Команда может изменить состояние блокировки загрузчика. После этого устройство с неподписанной или сторонней прошивкой может перестать загружаться.</string>
     <string name="rom_script_disconnected">Соединение Fastboot прервано</string>
     <string name="rom_script_session_changed">Во время выполнения скрипта изменилась сессия Fastboot.</string>

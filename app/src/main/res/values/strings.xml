@@ -640,7 +640,7 @@ This cannot be undone.</string>
     <string name="mass_flash_step_not_run">Step was skipped</string>
     <string name="mass_flash_step_error">Flashing %1$s failed. %2$s</string>
     <string name="mass_flash_size_changed">Image size changed: %1$s</string>
-    <string name="mass_flash_space_required">Insufficient temporary storage: need %1$d bytes for a sparse packet</string>
+    <string name="mass_flash_space_required">Insufficient temporary storage. Required space for a sparse packet (bytes): %1$d</string>
     <string name="mass_flash_parts_confirmed">Packets confirmed: %1$d/%2$d</string>
     <string name="mass_flash_interrupted">Interrupted, write not confirmed. Packets confirmed: %1$d/%2$d</string>
     <string name="mass_flash_result">Flash queue · written %1$d · failed %2$d · skipped %3$d · unconfirmed %4$d</string>
@@ -959,7 +959,6 @@ This cannot be undone.</string>
     <string name="rom_script_running">Running %1$s via Fastboot in NekoFlash</string>
     <string name="rom_script_wipe">The script requested -w. This resets the device to factory settings and deletes user data.</string>
     <string name="rom_script_erase">The script requested erase %1$s. This deletes the contents of the partition.</string>
-    <string name="rom_script_no_partition">&lt;missing partition&gt;</string>
     <string name="rom_script_bootloader">The script requested %1$s. This can change the bootloader lock state and permanently prevent an unsigned or custom ROM from booting.</string>
     <string name="rom_script_disconnected">Fastboot session disconnected</string>
     <string name="rom_script_session_changed">The Fastboot session changed while the script was running.</string>
