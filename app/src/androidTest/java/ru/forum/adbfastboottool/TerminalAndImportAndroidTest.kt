@@ -908,11 +908,18 @@ class TerminalAndImportAndroidTest {
                 assertTrue(rejected in vm().terminalSnapshot())
                 vm().log("Routine connection inventory fixture")
                 val notifyFailure = DeviceViewModel::class.java
-                    .getDeclaredMethod("notifyLogStorageFailure", Exception::class.java)
+                    .getDeclaredMethod("notifyLogStorageFailure", Exception::class.java, String::class.java)
                     .apply { isAccessible = true }
                 val failure = java.io.IOException("fixture full disk")
                 val warning = strings.getString(R.string.notice_storage_write_failed, failure.javaClass.simpleName)
-                repeat(2) { notifyFailure.invoke(vm(), failure) }
+                // The production writer calls this under logLock. Supply the
+                // optional localized detail explicitly when injecting the same
+                // generic I/O error through reflection (Kotlin defaults are synthetic).
+                val logLock = DeviceViewModel::class.java.getDeclaredField("logLock")
+                    .apply { isAccessible = true }.get(vm())
+                synchronized(requireNotNull(logLock)) {
+                    repeat(2) { notifyFailure.invoke(vm(), failure, null) }
+                }
                 assertEquals(1, vm().terminalSnapshot().count { line -> line == warning })
                 assertEquals(1, vm().logSnapshot().count { line -> line == warning })
             }
