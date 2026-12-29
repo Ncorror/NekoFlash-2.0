@@ -1,5 +1,6 @@
 package ru.forum.adbfastboottool
 
+import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -17,9 +18,13 @@ internal fun discardImageStagingEntry(entry: Path) {
         return
     }
     val path = entry.toString()
+    // O_CLOEXEC was exposed by the Java API in 27, but the Linux flag is
+    // identical (octal 02000000) on all four supported NDK API26 ABIs.
+    // Keep close-on-exec atomic even on Oreo rather than open then fcntl.
+    val closeOnExec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) OsConstants.O_CLOEXEC else 0x80000
     val fd = try {
         Os.open(path, OsConstants.O_WRONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK or
-            OsConstants.O_CLOEXEC, 0)
+            closeOnExec, 0)
     } catch (_: ErrnoException) {
         Files.deleteIfExists(entry) // no verified writable handle: no truncation
         return
