@@ -2500,7 +2500,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun registerMassBatchImageLauncher() {
         supportFragmentManager.setFragmentResultListener(MassFlashImageMappingDialog.RESULT_KEY, this) { _, result ->
-            viewModel.addFlashQueueSources(MassFlashImageMappingDialog.readResult(result))
+            val mapped = MassFlashImageMappingDialog.readResult(result)
+            mapped.forEach { (partition, _) -> documentLoads.cancel("mass:$partition") }
+            viewModel.addFlashQueueSources(mapped)
         }
         val multipleDocuments = object : ActivityResultContracts.OpenMultipleDocuments() {
             override fun createIntent(context: Context, input: Array<String>): Intent =

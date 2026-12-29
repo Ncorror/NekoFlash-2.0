@@ -592,7 +592,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val initial = if (logFileConfigured) emptyList() else lines.toList()
             logFile = store.currentCompactFile()
             traceLogFile = null
-            sessionSummaryFile = null
+            sessionSummaryFile = store.summaryPath
             logStorageFailureNotified = false
             logStore = store
             configuredWorkspacePath = workspaceKey
@@ -645,6 +645,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             appendCompactMessageLocked(message, declaredLevel)
         }
+        applyDiagnosticBackpressure()
+    }
+
+    private fun applyDiagnosticBackpressure() {
+        // Lossless verbose protocol logs must not fill memory at transport speed
+        // on a slow volume. Only slow the producer off main and outside VM locks.
+        if (diagnosticWriter.busy() && Looper.myLooper() != Looper.getMainLooper() &&
+            !Thread.holdsLock(logLock) && !Thread.holdsLock(operationLaunchLock) && !Thread.holdsLock(checkpointLock)) {
+            diagnosticWriter.barrier()
+        }
     }
 
     /**
@@ -656,6 +666,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             diagnosticSessionTracker.recordTrace()
             appendRawToTraceFile(formatLogLine(message))
         }
+        applyDiagnosticBackpressure()
     }
 
     private fun appendCompactMessageLocked(

@@ -271,6 +271,41 @@ class ForegroundServiceLifecycleTest {
         return fake
     }
 
+    @Test fun slowJournalDoesNotBlockMainOrLetConnectedDeviceCommandRunBeforePersistence() {
+        val vm = DeviceSessionStore.get(app)
+        installSyntheticFastboot(vm)
+        vm.configureLogDirectory(File(app.filesDir, "slow-journal"))
+        val slow = CountDownLatch(1)
+        val entered = CountDownLatch(2)
+        val journal = OperationRecoveryStore(File(app.filesDir, "execution-state"))
+        for (field in listOf("checkpointWriter", "diagnosticWriter")) {
+            ReflectionHelpers.getField<OrderedIo>(vm, field).submit {
+                entered.countDown()
+                check(slow.await(10, TimeUnit.SECONDS))
+            }
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val before = journal.readOperation()
+        var operation: ServiceOwnedOperation? = null
+        try {
+            vm.flushDiagnostics("ACTIVITY_BACKGROUND_FLUSH")
+            vm.runFastbootCommand("getvar:product")
+            val task = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+            operation = task
+            assertEquals(PersistedOperationPhase.PREPARING, vm.lastPersistedOperation(task.id)?.phase)
+            assertTrue(task.acknowledgeForeground())
+            assertFalse(task.job.isCompleted)
+            assertEquals(before, journal.readOperation())
+            // Cancel during PREPARING. No Fastboot request can pass the blocked journal.
+            task.cancel("cancel before first command")
+        } finally {
+            slow.countDown()
+            operation?.let { awaitFinished(it) }
+            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+        }
+        assertEquals(PersistedOperationPhase.CANCELLED, journal.readOperation()?.phase)
+    }
+
     @Test fun destroyingLastMainActivityKeepsRomScriptRunningUntilStopFromReopenedTab() {
         OnboardingGate.complete()
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()

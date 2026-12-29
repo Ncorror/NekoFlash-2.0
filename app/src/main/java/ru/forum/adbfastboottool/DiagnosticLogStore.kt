@@ -63,9 +63,11 @@ class DiagnosticLogStore(
     @Synchronized
     fun currentTraceFile(): File? = trace.files.lastOrNull()?.takeIf { it.exists() }
 
+    val summaryPath: File get() = File(logsDir, "session-summary-$sessionStamp.json")
+
     @Synchronized
     fun writeSessionSummary(json: String): File {
-        val file = File(logsDir, "session-summary-$sessionStamp.json")
+        val file = summaryPath
         val temp = FilePublication.temporarySibling(file)
         try {
             temp.outputStream().use { out ->

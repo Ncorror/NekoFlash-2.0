@@ -12,5 +12,6 @@ internal class OrderedIo(name: String) {
         task -> Thread(task, name).apply { isDaemon = true }
     }
     fun <T> submit(action: () -> T) = worker.submit(Callable { action() })
+    fun busy() = worker.queue.size >= 256
     fun barrier() { submit {}.get() }
 }
