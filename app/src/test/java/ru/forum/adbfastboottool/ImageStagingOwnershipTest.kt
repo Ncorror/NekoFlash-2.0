@@ -21,7 +21,7 @@ class ImageStagingOwnershipTest {
         assertEquals(2L, links(staging))
         assertFalse(mayReclaimImageStagingBlocks(links(staging)))
         Files.delete(staging)
-        assertEquals("keep the published file", Files.readString(prior))
+        assertEquals("keep the published file", prior.toFile().readText())
         assertEquals(1L, links(prior))
         assertFalse(mayReclaimImageStagingBlocks(0L))
         assertFalse(mayReclaimImageStagingBlocks(Long.MAX_VALUE))
