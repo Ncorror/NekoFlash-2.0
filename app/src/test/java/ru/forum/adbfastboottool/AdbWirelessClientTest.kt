@@ -287,6 +287,52 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
         })
     }
 
+    @Test fun shellV2PushPublishesKnownSizeOnlyAfterExitAndReceipt() {
+        val directory = "/sdcard"
+        val file = "test's file.bin"
+        val target = "$directory/$file"
+        val data = byteArrayOf(0, 0x7f, 0x80.toByte(), 0xff.toByte())
+        val old = byteArrayOf(3, 5)
+        val remote = mutableMapOf(target to old)
+        val keys = AdbKeyStore(temporary.newFolder()) {}
+        withWirelessServer(banner = "device::features=shell_v2,cmd", serve = { input, output ->
+            // No STAT and no direct SEND on modern devices.
+            val uploaded = assertSyncPush(input, output, 1, target, data, staged = true)
+            remote[uploaded.destination] = uploaded.data
+            assertArrayEquals(old, remote[target])
+            val open = input.readPacket()
+            assertEquals("OPEN", open.command)
+            val prefix = "shell,v2,raw:mv -fT -- '${uploaded.destination}' '/sdcard/test'\\''s file.bin' && echo "
+            assertTrue(open.payload, open.payload.startsWith(prefix))
+            val receipt = open.payload.removePrefix(prefix).removeSuffix("\u0000")
+            assertTrue(receipt.matches(Regex("NEKO_MOVED_[0-9a-f-]{36}")))
+            assertEquals("$prefix$receipt\u0000", open.payload)
+            output.sendPacket("OKAY", 2, open.arg0)
+            val closeStdin = input.readPacket()
+            assertOwned(closeStdin, "WRTE", open.arg0, 2)
+            assertArrayEquals(byteArrayOf(4, 0, 0, 0, 0), closeStdin.rawPayload)
+            output.sendPacket("OKAY", 2, open.arg0)
+            remote[target] = requireNotNull(remote.remove(uploaded.destination))
+            fun frame(id: Int, bytes: ByteArray) = ByteBuffer.allocate(5 + bytes.size)
+                .order(ByteOrder.LITTLE_ENDIAN).put(id.toByte()).putInt(bytes.size).put(bytes).array()
+            output.sendPacket("WRTE", 2, open.arg0, frame(1, "$receipt\n".toByteArray()) + frame(3, byteArrayOf(0)))
+            assertOwned(input.readPacket(), "OKAY", open.arg0, 2)
+            output.sendPacket("CLSE", 2, open.arg0)
+            assertOwned(input.readPacket(), "CLSE", open.arg0, 2)
+            assertEquals(setOf(target), remote.keys)
+            assertArrayEquals(data, remote[target])
+        }) { host, port ->
+            val protocol = AdbProtocol(keys, host, port, {}, rawShellLogsDir = temporary.newFolder())
+            try {
+                assertTrue(protocol.connect())
+                assertTrue(protocol.supportsShellV2)
+                assertTrue(protocol.pushDocuments(listOf(
+                    AdbProtocol.PushSource(file, data.size.toLong(), 10) { ByteArrayInputStream(data) }
+                ), directory) {})
+            } finally { protocol.disconnect() }
+        }
+    }
+
     private fun syncMessage(command: String, value: Int, data: ByteArray = byteArrayOf()): ByteArray =
         ByteBuffer.allocate(8 + data.size).order(ByteOrder.LITTLE_ENDIAN)
             .put(command.toByteArray()).putInt(value).put(data).array()
