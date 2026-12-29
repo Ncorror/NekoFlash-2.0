@@ -5261,13 +5261,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderOperationSteps(steps: List<DeviceViewModel.OperationStep>) {
+    private fun renderOperationSteps(steps: List<OperationStep>) {
         if (!::tvOperationStepQueue.isInitialized) return
 
         val active = viewModel.operationActive.value == true
         if (active && steps.any {
-                it.status == DeviceViewModel.OperationStepStatus.RUNNING ||
-                    it.status == DeviceViewModel.OperationStepStatus.FAILED
+                it.status == OperationStepStatus.RUNNING ||
+                    it.status == OperationStepStatus.FAILED || it.status == OperationStepStatus.INTERRUPTED
             }
         ) {
             operationStepsVisibleForCurrentRun = true
@@ -5282,12 +5282,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val runningIndex = displaySteps.indexOfFirst { it.status == DeviceViewModel.OperationStepStatus.RUNNING }
-        val failedIndex = displaySteps.indexOfFirst { it.status == DeviceViewModel.OperationStepStatus.FAILED }
+        val runningIndex = displaySteps.indexOfFirst { it.status == OperationStepStatus.RUNNING }
+        val failedIndex = displaySteps.indexOfFirst { it.status == OperationStepStatus.FAILED || it.status == OperationStepStatus.INTERRUPTED }
         val anchorIndex = when {
             runningIndex >= 0 -> runningIndex
             failedIndex >= 0 -> failedIndex
-            else -> displaySteps.indexOfLast { it.status != DeviceViewModel.OperationStepStatus.PENDING }
+            else -> displaySteps.indexOfLast { it.status != OperationStepStatus.PENDING }
                 .takeIf { it >= 0 } ?: 0
         }
         val from = (anchorIndex - 2).coerceAtLeast(0)
@@ -5308,12 +5308,9 @@ class MainActivity : AppCompatActivity() {
         tvOperationStepQueue.text = body
         tvOperationStepQueue.visibility = View.VISIBLE
         btnOperationFullSteps.visibility = if (hiddenCount > 0) View.VISIBLE else View.GONE
-        val hasFailed = displaySteps.any { it.status == DeviceViewModel.OperationStepStatus.FAILED }
-        val hasRunning = displaySteps.any { it.status == DeviceViewModel.OperationStepStatus.RUNNING }
-        val allOk = displaySteps.isNotEmpty() && displaySteps.all {
-            it.status == DeviceViewModel.OperationStepStatus.OK ||
-                it.status == DeviceViewModel.OperationStepStatus.SKIPPED
-        }
+        val hasFailed = displaySteps.any { it.status == OperationStepStatus.FAILED || it.status == OperationStepStatus.INTERRUPTED }
+        val hasRunning = displaySteps.any { it.status == OperationStepStatus.RUNNING }
+        val allOk = displaySteps.isNotEmpty() && displaySteps.all { it.status == OperationStepStatus.OK }
         val colorRes = when {
             hasFailed -> R.color.log_error
             hasRunning -> R.color.log_warning
@@ -5324,14 +5321,15 @@ class MainActivity : AppCompatActivity() {
         updateOperationCenter(viewModel.logSnapshot())
     }
 
-    private fun formatOperationStep(step: DeviceViewModel.OperationStep): String {
+    private fun formatOperationStep(step: OperationStep): String {
         val icon = when (step.status) {
-            DeviceViewModel.OperationStepStatus.PENDING -> "·"
-            DeviceViewModel.OperationStepStatus.RUNNING -> "▶"
-            DeviceViewModel.OperationStepStatus.OK -> "✓"
-            DeviceViewModel.OperationStepStatus.FAILED -> "✕"
-            DeviceViewModel.OperationStepStatus.SKIPPED -> "↷"
-            DeviceViewModel.OperationStepStatus.INFO -> "i"
+            OperationStepStatus.PENDING -> "·"
+            OperationStepStatus.RUNNING -> "▶"
+            OperationStepStatus.OK -> "✓"
+            OperationStepStatus.FAILED -> "✕"
+            OperationStepStatus.INTERRUPTED -> "?"
+            OperationStepStatus.SKIPPED -> "↷"
+            OperationStepStatus.INFO -> "i"
         }
         val detail = step.subtitle?.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()
         return "$icon ${step.index}/${step.total} ${step.title}$detail"
@@ -5375,9 +5373,9 @@ class MainActivity : AppCompatActivity() {
             tvOperationStepQueue.visibility = View.GONE
             btnOperationFullSteps.visibility = View.GONE
         }
-        val focusStep = steps.firstOrNull { it.status == DeviceViewModel.OperationStepStatus.RUNNING }
-            ?: steps.firstOrNull { it.status == DeviceViewModel.OperationStepStatus.FAILED }
-            ?: steps.lastOrNull { it.status != DeviceViewModel.OperationStepStatus.PENDING }
+        val focusStep = steps.firstOrNull { it.status == OperationStepStatus.RUNNING }
+            ?: steps.firstOrNull { it.status == OperationStepStatus.FAILED || it.status == OperationStepStatus.INTERRUPTED }
+            ?: steps.lastOrNull { it.status != OperationStepStatus.PENDING }
 
         val recent = lines.asReversed().firstOrNull { line ->
             val trimmed = line.trim()
@@ -5517,7 +5515,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderOperationStrip(
         running: Boolean,
         progress: DeviceViewModel.OperationProgress?,
-        focusStep: DeviceViewModel.OperationStep?,
+        focusStep: OperationStep?,
         statusText: String,
         colorRes: Int,
         stepSummary: String?,

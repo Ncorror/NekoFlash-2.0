@@ -54,7 +54,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     enum class ConnectionState { NONE, CONNECTING, FASTBOOT, ADB, ERROR }
 
-    enum class OperationStepStatus { PENDING, RUNNING, OK, FAILED, SKIPPED, INFO }
 
     enum class OperationOutcomeKind { SUCCESS, FAILED, CANCELLED, VERIFY_PENDING, INTERRUPTED }
 
@@ -87,13 +86,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             throw OperationAbort(OperationOutcome.VerifyPending(message))
     }
 
-    data class OperationStep(
-        val index: Int,
-        val total: Int,
-        val title: String,
-        val subtitle: String? = null,
-        val status: OperationStepStatus = OperationStepStatus.PENDING
-    )
 
     private val recoveryStore = OperationRecoveryStore(File(application.filesDir, "execution-state"))
     private val checkpointLock = Any()
@@ -1236,10 +1228,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         _operationSteps.postValue(completeSteps)
     }
 
-    private fun markOperationStep(index: Int, status: OperationStepStatus, subtitle: String? = null) {
+    private fun markOperationStep(index: Int, status: OperationStepStatus, subtitle: String? = null,
+                                  confirmed: Int? = null, parts: Long? = null) {
         val updated = synchronized(operationStepLock) {
             operationStepSnapshot.map { step ->
-                if (step.index == index) step.copy(status = status, subtitle = subtitle ?: step.subtitle) else step
+                if (step.index == index) step.copy(status = status, subtitle = subtitle ?: step.subtitle,
+                    confirmedParts = confirmed ?: step.confirmedParts, totalParts = parts ?: step.totalParts) else step
             }.also { operationStepSnapshot = it }
         }
         _operationSteps.postValue(updated)
@@ -2870,7 +2864,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val slotLabel = draft.slot?.let { " --slot=$it" }.orEmpty()
         startOperation(text(R.string.notif_flash_img), "Flash queue: ${ordered.size} item(s)$slotLabel. Do not disconnect the cable.", requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             fun failStep(index: Int, reason: String): Nothing {
-                markOperationStep(index + 1, OperationStepStatus.FAILED, reason)
+                val previous = synchronized(operationStepLock) { operationStepSnapshot.getOrNull(index) }
+                // A local cleanup error cannot retract a bootloader ACK. Preserve a completely
+                // confirmed row, or show the exact confirmed prefix beside a later failure.
+                if (previous?.status != OperationStepStatus.OK) {
+                    val detail = if (previous != null && previous.confirmedParts > 0) {
+                        "$reason · ${text(R.string.mass_flash_parts_confirmed, previous.confirmedParts, previous.totalParts)}"
+                    } else reason
+                    markOperationStep(index + 1, OperationStepStatus.FAILED, detail)
+                }
                 val summary = completeFlashQueueSteps(R.string.mass_flash_step_not_run)
                 failOperation("$reason\n$summary")
             }
@@ -2880,17 +2882,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val proto = fastbootProtocol
                 if (proto?.isConnected != true) failStep(0, text(R.string.error_no_fastboot))
                 val context = kotlinx.coroutines.currentCoroutineContext()
-                // Probe every source before the first download; persisted URI metadata is not a grant.
-                ordered.forEachIndexed { index, item ->
-                    try {
-                        FirmwareSelection.from(item).verify(getApplication<Application>().contentResolver) { context.ensureActive() }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        val reason = text(R.string.rev24_source_unavailable, item.displayName, error.message ?: error.javaClass.simpleName)
-                        failStep(index, reason)
-                    }
-                }
                 val resolved = MassFlashPlan.resolve(draft) { partition, slot ->
                     context.ensureActive()
                     proto.resolveSlotPartitionTargets(partition, slot)
@@ -2904,32 +2895,70 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val repeated = MassFlashPlan.repeatedTargets(resolved)
                 if (repeated.isNotEmpty()) log(text(R.string.mass_flash_repeated_targets, repeated.joinToString()))
 
-                resolved.forEachIndexed { index, item ->
-                    context.ensureActive()
-                    val target = requireNotNull(item.target)
-                    val stepNumber = index + 1
-                    markOperationStep(stepNumber, OperationStepStatus.RUNNING, "fastboot flash $target")
-                    log("=== FLASH QUEUE $stepNumber/${resolved.size}: $target ← ${item.source.displayName} ===")
-                    val result = try {
-                        flashImage(proto, target, FirmwareSelection.from(item.source).source(), expectedSizeBytes = item.source.expectedSizeBytes) { context.ensureActive() }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        failStep(index, text(R.string.mass_flash_step_error, target, error.message ?: error.javaClass.simpleName))
-                    }
-                    val diagnostics = proto.currentDiagnostics()
-                    if (diagnostics != null) _fastbootDiagnostics.postValue(diagnostics)
-                    if (!result.success) {
+                val app = getApplication<Application>()
+                PreparedFlashBatch<String, PreparedFlashSource>().use { batch ->
+                    batch.execute(resolved, key = { it.source.sourceUri }, prepare = { index, item ->
                         context.ensureActive()
-                        failStep(index, formatFlashFailure(target, result))
-                    }
-                    markOperationStep(stepNumber, OperationStepStatus.OK, diagnosticsBrief(diagnostics))
+                        try {
+                            prepareFlashSource(proto, FirmwareSelection.from(item.source).source(),
+                                expectedSizeBytes = item.source.expectedSizeBytes, checkCancelled = { context.ensureActive() })
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            failStep(index, text(R.string.rev24_source_unavailable, item.source.displayName,
+                                error.message ?: error.javaClass.simpleName))
+                        }
+                    }, preflight = { index, item, prepared ->
+                        context.ensureActive()
+                        // The same URI may occur with conflicting saved sizes. Verify every row.
+                        if (prepared.opened.sizeBytes != item.source.expectedSizeBytes) {
+                            failStep(index, text(R.string.mass_flash_size_changed, item.source.displayName))
+                        }
+                        if (prepared.image.needsResparse && !hasImmediateSparseSpace(app.cacheDir, prepared.image.largestPartBytes)) {
+                            failStep(index, text(R.string.mass_flash_space_required, prepared.image.largestPartBytes))
+                        }
+                    }, write = { index, item, prepared ->
+                        context.ensureActive()
+                        val target = requireNotNull(item.target)
+                        val stepNumber = index + 1
+                        val parts = prepared.image.partCount
+                        markOperationStep(stepNumber, OperationStepStatus.RUNNING, "fastboot flash $target", parts = parts)
+                        log("=== FLASH QUEUE $stepNumber/${resolved.size}: $target ← ${item.source.displayName} ===")
+                        val result = try {
+                            flashPreparedImage(proto, target, prepared, onPartConfirmed = { done, total ->
+                                val detail = text(R.string.mass_flash_parts_confirmed, done, total)
+                                markOperationStep(stepNumber, if (done == total) OperationStepStatus.OK else OperationStepStatus.RUNNING,
+                                    detail, confirmed = done, parts = total.toLong())
+                                logFileOnly("flash:$target · $detail")
+                            }, checkCancelled = { context.ensureActive() })
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            context.ensureActive()
+                            failStep(index, text(R.string.mass_flash_step_error, target, error.message ?: error.javaClass.simpleName))
+                        }
+                        if (!result.success) {
+                            context.ensureActive()
+                            // Without the flash response the device may have performed the write.
+                            if (result.failureKind == FastbootProtocol.FlashFailureKind.CANCELLED) {
+                                throw CancellationException(result.message)
+                            }
+                            if (result.stage in setOf(FastbootProtocol.FlashStage.SEND_FLASH, FastbootProtocol.FlashStage.WAIT_FLASH_FINAL)
+                                && result.failureKind in setOf(FastbootProtocol.FlashFailureKind.TRANSPORT, FastbootProtocol.FlashFailureKind.SESSION_BROKEN)) {
+                                failOperation("${formatFlashFailure(target, result)}\n${completeFlashQueueSteps(R.string.mass_flash_step_not_run)}")
+                            }
+                            failStep(index, formatFlashFailure(target, result))
+                        }
+                        val diagnostics = proto.currentDiagnostics()
+                        if (diagnostics != null) _fastbootDiagnostics.postValue(diagnostics)
+                        markOperationStep(stepNumber, OperationStepStatus.OK, diagnosticsBrief(diagnostics))
+                    })
                 }
                 val summary = completeFlashQueueSteps(R.string.mass_flash_step_not_run)
                 log("✅ $summary")
                 confirmSuccess(summary)
             } catch (cancelled: CancellationException) {
-                log(completeFlashQueueSteps(R.string.operation_cancelled))
+                log(completeFlashQueueSteps(R.string.mass_flash_step_not_run))
                 throw cancelled
             }
         }
@@ -2938,10 +2967,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private fun completeFlashQueueSteps(skippedDetail: Int): String {
         val finalSteps = synchronized(operationStepLock) {
             operationStepSnapshot.map { step ->
-                when (step.status) {
-                    OperationStepStatus.PENDING, OperationStepStatus.RUNNING ->
-                        step.copy(status = OperationStepStatus.SKIPPED, subtitle = text(skippedDetail))
-                    else -> step
+                step.finalizeQueueStep({ text(skippedDetail) }) { done, total ->
+                    text(R.string.mass_flash_interrupted, done, total)
                 }
             }
         }
@@ -2950,7 +2977,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             R.string.mass_flash_result,
             finalSteps.count { it.status == OperationStepStatus.OK },
             finalSteps.count { it.status == OperationStepStatus.FAILED },
-            finalSteps.count { it.status == OperationStepStatus.SKIPPED }
+            finalSteps.count { it.status == OperationStepStatus.SKIPPED },
+            finalSteps.count { it.status == OperationStepStatus.INTERRUPTED }
         )
     }
 

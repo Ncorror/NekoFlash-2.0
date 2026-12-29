@@ -639,7 +639,11 @@ This cannot be undone.</string>
     <string name="mass_flash_repeated_targets">Repeated targets in the queue · %1$s</string>
     <string name="mass_flash_step_not_run">Step was skipped</string>
     <string name="mass_flash_step_error">Flashing %1$s failed. %2$s</string>
-    <string name="mass_flash_result">Flash queue · written %1$d · failed %2$d · skipped %3$d</string>
+    <string name="mass_flash_size_changed">Image size changed: %1$s</string>
+    <string name="mass_flash_space_required">Insufficient temporary storage: need %1$d bytes for a sparse packet</string>
+    <string name="mass_flash_parts_confirmed">Packets confirmed: %1$d/%2$d</string>
+    <string name="mass_flash_interrupted">Interrupted, write not confirmed. Packets confirmed: %1$d/%2$d</string>
+    <string name="mass_flash_result">Flash queue · written %1$d · failed %2$d · skipped %3$d · unconfirmed %4$d</string>
     <string name="flash_rev7_queue_empty">Queue is empty</string>
     <string name="flash_rev7_flash_queue">Flash queue</string>
     <string name="flash_rev7_info">Information / getvar</string>

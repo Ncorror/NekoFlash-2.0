@@ -643,7 +643,11 @@
     <string name="mass_flash_repeated_targets">Повторяющиеся цели в очереди · %1$s</string>
     <string name="mass_flash_step_not_run">Шаг пропущен</string>
     <string name="mass_flash_step_error">Ошибка прошивки %1$s. %2$s</string>
-    <string name="mass_flash_result">Очередь прошивки · записано %1$d · ошибок %2$d · пропущено %3$d</string>
+    <string name="mass_flash_size_changed">Размер образа изменился: %1$s</string>
+    <string name="mass_flash_space_required">Недостаточно места: для sparse-пакета нужно %1$d байт</string>
+    <string name="mass_flash_parts_confirmed">Подтверждено пакетов: %1$d/%2$d</string>
+    <string name="mass_flash_interrupted">Прервано, запись не подтверждена. Подтверждено пакетов: %1$d/%2$d</string>
+    <string name="mass_flash_result">Очередь прошивки · записано %1$d · ошибок %2$d · пропущено %3$d · не подтверждено %4$d</string>
     <string name="flash_rev7_queue_empty">Список пуст</string>
     <string name="flash_rev7_flash_queue">Прошить очередь</string>
     <string name="flash_rev7_info">Сведения / getvar</string>
