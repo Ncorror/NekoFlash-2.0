@@ -37,9 +37,12 @@ class AdbKeyStore(
     @Volatile
     private var cachedKeyPair: KeyPair? = null
 
-    @Synchronized
-    fun getOrCreateKeyPair(): KeyPair {
-        cachedKeyPair?.let { return it }
+    fun getOrCreateKeyPair(): KeyPair = cachedKeyPair ?: synchronized(identityPublicationLock) {
+        // Different store objects can address the same directory during service/UI handover.
+        cachedKeyPair ?: loadOrCreateKeyPair().also { cachedKeyPair = it }
+    }
+
+    private fun loadOrCreateKeyPair(): KeyPair {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IllegalStateException("Could not create the ADB key folder: ${directory.absolutePath}")
         }
@@ -54,7 +57,6 @@ class AdbKeyStore(
         }
 
         writePublicKeyFileIfNeeded(keyPair)
-        cachedKeyPair = keyPair
         return keyPair
     }
 
@@ -195,6 +197,7 @@ class AdbKeyStore(
     }
 
     companion object {
+        private val identityPublicationLock = Any()
         private const val ADB_AUTH_TOKEN_SIZE = 20
         private const val ADB_RSA_BITS = 2048
         private const val ADB_RSA_WORDS = ADB_RSA_BITS / 32
