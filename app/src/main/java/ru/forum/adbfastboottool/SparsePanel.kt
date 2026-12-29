@@ -45,6 +45,7 @@ internal class SparsePanel(
     private var partitions = emptyMap<String, Long>()
     private var chosen = emptySet<String>()
     private var inputName = ""
+    private var fragments: SuperParts? = null
     private var control: ImportCancellation? = null
     private var options: androidx.appcompat.app.AlertDialog? = null
     private val source = activity.findViewById<Button>(R.id.sparseSource)
@@ -93,7 +94,7 @@ internal class SparsePanel(
         output.doAfterTextChanged { update() }
         convert.setOnClickListener {
             val input = uri ?: return@setOnClickListener
-            val task = ImageTask(tool, inputBytes, partitions.filterKeys { it in chosen })
+            val task = ImageTask(tool, inputBytes, partitions.filterKeys { it in chosen }, fragments)
             if (ready() && writable && !start(input, folder, output.text.toString(), task)) notice(R.string.sparse_busy)
         }
         saved?.getString("sparse.uri")?.let { select(it.toUri(), saved.getString("sparse.name"), saved.getStringArrayList("image.parts")?.toSet()) }
@@ -197,6 +198,7 @@ internal class SparsePanel(
         uri = null
         expanded = 0
         inputBytes = null
+        fragments = null
         chosen = emptySet()
         partitions = emptyMap()
         parts.visibility = View.GONE
@@ -280,9 +282,10 @@ internal class SparsePanel(
         probe = activity.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { inspect(input, selected, cancel) } }
             result.onSuccess { preview ->
+                fragments = preview.fragments
                 inputName = preview.name
                 inputBytes = preview.bytes
-                source.text = inputName
+                source.text = preview.fragments?.let { activity.getString(R.string.super_set, it.count()) } ?: inputName
                 val bytes = preview.bytes?.let { activity.imageSize(it) } ?: activity.getString(R.string.image_unknown)
                 if (selected.extract) {
                     info.text = bytes
@@ -313,7 +316,7 @@ internal class SparsePanel(
     }
 
     private data class Preview(val name: String, val bytes: Long?, val raw: Long = 0,
-                               val parts: Map<String, Long> = emptyMap())
+                               val parts: Map<String, Long> = emptyMap(), val fragments: SuperParts? = null)
 
     private fun inspect(input: Uri, selected: ImageTool, cancel: ImportCancellation): Preview {
         val resolver = activity.contentResolver
@@ -332,14 +335,31 @@ internal class SparsePanel(
         }
         if (input.scheme == "file") bytes = input.path?.let { File(it).length() }
         cancel.check()
-        // The native tools receive stdin here and cannot check the original file name.
-        if ((selected == ImageTool.SUPER || selected == ImageTool.DECODE) &&
-            Regex("""super[.]img([.]|[._]sparsechunk[.])[0-9]+""", RegexOption.IGNORE_CASE).matches(name)) {
-            throw IOException("numbered super part")
-        }
-        return resolver.openInputStream(input)?.use { stream ->
+        val set = if ((selected == ImageTool.SUPER || selected == ImageTool.DECODE) && SuperParts.matches(name)) {
+            // A document grant alone does not grant access to sibling files.
+            // Only use a real, readable local file corresponding to this open descriptor.
+            val file = runCatching {
+                resolver.openFileDescriptor(input, "r")?.use { fd ->
+                    val path = android.system.Os.readlink("/proc/self/fd/${fd.fd}")
+                    val local = File(path).canonicalFile
+                    val original = android.system.Os.fstat(fd.fileDescriptor)
+                    val actual = android.system.Os.stat(local.path)
+                    local.takeIf { it.name == name && it.isFile && it.canRead() &&
+                        original.st_dev == actual.st_dev && original.st_ino == actual.st_ino }
+                }
+            }.getOrNull() ?: throw IOException("numbered super part")
+            val indexed = try {
+                SuperParts.scan(file, cancel::check)
+            } catch (e: java.io.EOFException) {
+                throw IOException("invalid super set", e)
+            }
+            name = "super.img"
+            bytes = indexed.bytes()
+            indexed
+        } else null
+        return (set?.open(cancel::check) ?: resolver.openInputStream(input))?.use { stream ->
             when (selected) {
-                ImageTool.DECODE -> Preview(name, bytes, SparseHeader.expandedSize(stream))
+                ImageTool.DECODE -> Preview(name, bytes, SparseHeader.expandedSize(stream), fragments = set)
                 ImageTool.ENCODE -> {
                     if (bytes?.let { it == 0L || it % 4096L != 0L } == true) throw IOException("unaligned raw")
                     val magic = java.io.DataInputStream(stream).readInt()
@@ -349,7 +369,7 @@ internal class SparsePanel(
                 else -> {
                     val entries = ImageTask(selected).inspect(activity.applicationInfo.nativeLibraryDir, stream, cancel)
                     entries.values.fold(0L) { total, n -> Math.addExact(total, n) }
-                    Preview(name, bytes, parts = entries)
+                    Preview(name, bytes, parts = entries, fragments = set)
                 }
             }
         } ?: throw IOException("input read error")

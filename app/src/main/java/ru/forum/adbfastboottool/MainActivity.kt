@@ -3950,6 +3950,7 @@ class MainActivity : AppCompatActivity() {
             setDropDownViewResource(R.layout.item_fastboot_dropdown)
         }
         val targetLabel = findViewById<TextView>(R.id.tvQuickTarget)
+        var hasQuickImage = false
         fun updateTargetLabel() {
             val selected = findViewById<Spinner>(R.id.spinQuickPartition).selectedItemPosition
             val partition = if (selected == namedPartitions.size) {
@@ -3957,6 +3958,7 @@ class MainActivity : AppCompatActivity() {
             } else namedPartitions.getOrNull(selected).orEmpty()
             val valid = PARTITION_NAME_PATTERN.matches(partition)
             val explicit = valid && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
+            targetLabel.isVisible = hasQuickImage || explicit || !valid || slotSpinner.selectedItemPosition > 0
             slotSpinner.isVisible = !explicit
             findViewById<TextView>(R.id.tvQuickSlotLabel).isVisible = !explicit
             if (!valid) {
@@ -3983,6 +3985,9 @@ class MainActivity : AppCompatActivity() {
         }
         viewModel.quickFlashSource.observe(this) { state ->
             val selectedImage = findViewById<TextView>(R.id.tvQuickSelectedImage)
+            hasQuickImage = state.selection != null
+            selectedImage.isVisible = hasQuickImage || state.checking || state.error != null
+            updateTargetLabel()
             selectedImage.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             selectedImage.setTextColor(getColor(
                 if (!state.checking && state.error != null) R.color.log_error else R.color.text_secondary
@@ -3993,7 +3998,7 @@ class MainActivity : AppCompatActivity() {
                 state.selection != null -> getString(
                     R.string.flash_rev7_file_chosen,
                     state.selection.displayName + state.selection.expectedSizeBytes
-                        ?.let { " · " + formatFileSize(it) }.orEmpty()
+                        ?.let { " · " + imageSize(it) }.orEmpty()
                 )
                 else -> getString(R.string.flash_rev7_no_image)
             }

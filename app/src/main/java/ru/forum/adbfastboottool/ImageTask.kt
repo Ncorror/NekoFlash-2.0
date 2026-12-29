@@ -16,7 +16,8 @@ internal enum class ImageTool(val command: String, val label: Int, val extract: 
 internal data class ImageTask(
     val tool: ImageTool,
     val inputBytes: Long? = null,
-    val partitions: Map<String, Long> = emptyMap()
+    val partitions: Map<String, Long> = emptyMap(),
+    val fragments: SuperParts? = null
 ) {
     val directory get() = partitions.size > 1
 

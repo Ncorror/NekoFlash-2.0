@@ -28,6 +28,7 @@ internal fun Context.sparseFailure(message: String?): String {
         "unaligned raw" -> R.string.image_raw_block
         "already sparse" -> R.string.image_sparse_input
         "invalid super" -> R.string.image_super_bad
+        "invalid super set" -> R.string.super_set_bad
         "numbered super part" -> R.string.image_super_part
         "split super" -> R.string.image_split
         "invalid payload" -> R.string.image_bad_payload

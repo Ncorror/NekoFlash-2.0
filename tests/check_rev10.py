@@ -57,7 +57,11 @@ for key, direction in [('UP', '-1'), ('DOWN', '1')]:
     assert f'KEYCODE_DPAD_{key} -> navigate({direction})' in controls
 
 quick_title = by_id(quick,'tvQuickHeading')
-assert quick_title.attrib[a+'visibility'] == 'gone', 'Duplicate heading on small screens'
+assert quick_title.get(a+'text') == '@string/flash_rev7_quick_header'
+assert by_id(quick,'tvMassHeading').get(a+'textSize') == quick_title.get(a+'textSize') == '20sp'
+assert by_id(quick,'tvQuickTarget').get(a+'visibility') == 'gone'
+assert by_id(quick,'tvQuickSelectedImage').get(a+'visibility') == 'gone'
+assert not list(by_id(quick,'fastbootQuickSection'))[0].get(a+'background')
 tab_path = root/'app/src/main/java/ru/forum/adbfastboottool/TabController.kt'
 tab = tab_path.read_text()
 assert 'button.alpha = 1.0f' in tab

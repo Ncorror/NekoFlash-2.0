@@ -262,7 +262,9 @@
     <string name="image_raw_block">Select a nonempty RAW image aligned to 4096 bytes.</string>
     <string name="image_sparse_input">This image is already sparse.</string>
     <string name="image_super_bad">Select a complete super.img in RAW or Sparse format.</string>
-    <string name="image_super_part">This is one part of super.img. Select the complete image.</string>
+    <string name="super_set">super.img · %1$d parts</string>
+    <string name="super_set_bad">Parts are damaged, incompatible or unsupported. Check the firmware archive.</string>
+    <string name="image_super_part">Keep all numbered parts in one local folder and select the first part.</string>
     <string name="image_split">This super image uses multiple physical devices.</string>
     <string name="image_bad_payload">Select a full OTA payload.bin (CrAU v2).</string>
     <string name="image_delta">This incremental OTA needs the original partitions. Select a full OTA.</string>
@@ -273,7 +275,7 @@
     <string name="image_extract_title">Partition extraction</string>
     <string name="image_encoder_info">RAW size must be a multiple of 4096 bytes.</string>
     <string name="image_payload_info">Choose payload.bin from a full OTA.</string>
-    <string name="image_super_info">Choose a RAW or Sparse super.img.</string>
+    <string name="image_super_info">Select super.img or its first part, super.img.0.</string>
     <string name="sparse_reading">Reading header…</string>
     <string name="sparse_progress">Written %1$s of %2$s</string>
     <string name="sparse_saved">RAW saved to %1$s (%2$s)</string>
@@ -604,8 +606,8 @@ This cannot be undone.</string>
     <string name="flash_rev7_quick">Quick Flash</string>
     <string name="flash_rev7_mass">Mass Flash</string>
     <string name="flash_rev7_tools">Fastboot Tools</string>
-    <string name="flash_rev7_quick_header">Quick Flash</string>
-    <string name="flash_rev7_mass_header">Ordered partitions → images</string>
+    <string name="flash_rev7_quick_header">Flash image</string>
+    <string name="flash_rev7_mass_header">Flash queue</string>
     <string name="flash_rev7_tools_header">Fastboot Tools</string>
     <string name="flash_rev7_partition_label">Partition</string>
     <string name="flash_rev7_manual_hint">Exact partition name</string>
@@ -614,9 +616,8 @@ This cannot be undone.</string>
     <string name="flash_rev7_slot_label">Slot</string>
     <string name="flash_rev7_target_unselected">Target: select a partition and image</string>
     <string name="flash_rev7_flash">Flash</string>
-    <string name="flash_rev7_device_control">Device control</string>
-    <string name="flash_rev7_reboot">Reboot (manual)</string>
-    <string name="flash_rev7_add_image">Add / replace image</string>
+    <string name="flash_rev7_reboot">Reboot device</string>
+    <string name="flash_rev7_add_image">Add image</string>
     <string name="mass_flash_pick_multiple">Multiple images</string>
     <string name="mass_flash_assign_partitions">Partitions for selected images</string>
     <string name="mass_flash_loading_images">Loading file names…</string>
@@ -650,7 +651,7 @@ This cannot be undone.</string>
     <string name="flash_rev7_inspect_logical">Inspect logical partition</string>
     <string name="flash_rev7_dynamic_notice">Logical partition mutations and update-super remain in the existing host CLI until device-verified GUI handling is implemented.</string>
     <string name="flash_rev7_partition_manual">Manual…</string>
-    <string name="flash_rev7_slot_current">Current / exact</string>
+    <string name="flash_rev7_slot_current">Current</string>
     <string name="flash_rev7_slot_a">A</string>
     <string name="flash_rev7_slot_b">B</string>
     <string name="flash_rev7_slot_all">All slots</string>
@@ -745,7 +746,7 @@ This cannot be undone.</string>
     <string name="rev24_queue_checking">Checking queue sources: %1$s</string>
     <string name="rev24_queue_add_failed">Could not add %1$s to the queue: %2$s. Select a readable image or import it into the workspace.</string>
     <string name="rev24_picker_target_missing">The partition for this selection was lost. Select the partition and image again.</string>
-    <string name="rev25_queue_empty_hint">Choose a partition and add an image. The queue runs from top to bottom; use the arrows to change the order.</string>
+    <string name="rev25_queue_empty_hint">Add an image to start the queue.</string>
     <string name="rev25_queue_target">%1$d · %2$s</string>
     <plurals name="rev25_flash_queue">
         <item quantity="one">Flash %1$d partition</item>
@@ -832,7 +833,6 @@ This cannot be undone.</string>
     <string name="panel_transfer">Save the original logs to a folder you choose. This leaves the files on this phone unchanged.</string>
     <string name="panel_battery_button">Battery settings</string>
     <string name="panel_storage_settings">Manage file access</string>
-    <string name="panel_flash_image">Image file</string>
     <string name="panel_session_stats">Completed %1$d of %2$d · Errors %3$d\nCancelled %4$d · Awaiting review %5$d</string>
     <string name="panel_message_stats">Info %1$d · Success %2$d\nWarnings %3$d · Errors %4$d</string>
     <string name="terminal_wrap">Wrap long lines</string>

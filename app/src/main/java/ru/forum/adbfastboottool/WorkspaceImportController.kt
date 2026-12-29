@@ -94,7 +94,8 @@ internal class WorkspaceImportController(private val application: Application, p
                 var lastProgressAt = 0L
                 val target = WorkspaceFileImporter.importFile(workspace, application.packageName,
                     current.name, current.expected, cancellation,
-                    openInput = {
+                    openInput = imageInput@{
+                        task.fragments?.let { return@imageInput it.open(cancellation::check) }
                         val descriptor = resolver.openAssetFileDescriptor(uri, "r", signal)
                             ?: throw IOException("Could not open source document")
                         val stream = try { descriptor.createInputStream() }

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Parcelable
-import android.text.format.Formatter
 import android.util.SparseArray
 import android.view.LayoutInflater
 import android.view.View
@@ -114,6 +113,7 @@ internal class MassFlashQueueUi(
             }
         }
         val context = heading.context
+        heading.isVisible = !draft.isEmpty
         heading.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_queue_empty)
             else context.getString(R.string.flash_rev7_queue_count, draft.items.size)
         preview.isVisible = !draft.isEmpty
@@ -205,7 +205,7 @@ internal class FlashQueueRowsAdapter(
             val context = itemView.context
             target.text = context.getString(R.string.rev25_queue_target, row.ordinal, row.item.partition)
             image.text = row.item.displayName
-            size.text = Formatter.formatShortFileSize(context, row.item.expectedSizeBytes)
+            size.text = context.imageSize(row.item.expectedSizeBytes)
             up.isEnabled = row.ordinal > 1
             down.isEnabled = !row.last
             listOf(up to R.string.flash_rev7_row_up, down to R.string.flash_rev7_row_down,

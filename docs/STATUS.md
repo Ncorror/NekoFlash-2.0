@@ -154,9 +154,13 @@ Logs and diagnostics now keeps current log, all logs, more options and ZIP expor
 
 Reproduced the four failures by refusing early unlink of open scratch files on shared storage. The terminal now uses its private TMPDIR and the panel passes the application cache directory for packed operations. Final image staging stays beside the destination. [Engine 1019](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52370930928) at 18cdd3e passed the physical Android 14 ARM64 retest with 14/14 OTA checks, 18/18 terminal checks and 7/7 SHA-256 matches for files created in Tools. The kit label identifies the original 1018 fixtures.
 
-Numbered super.img.N and super.img.sparsechunk.N files are individual fastboot fragments. Tools and named CLI inputs reject them because reading just one can silently produce zero-filled partitions. Supply a complete image. Standard input has no filename and cannot detect these fragments.
+Engine 1021 at 7c2362e passed 603 JVM tests, clean lint and 38 installed tests per emulator (API 26 and 34). On Android 14 ARM64 the device run confirmed collision-safe conversion, both folder shortcuts, two-partition extraction and two cancellations. Host verification of a manually indexed 54-piece set matched 11 GiB RAW and nine partition hashes.
 
-The next UI pass reveals output controls after input and partition selection. Bulk selection toggles between select and deselect. Open folder targets the final directory or the parent of a single file. Host checks covered three interrupted 512 MiB conversions with cleanup and a synthetic 3 GiB round trip. A full multi-gigabyte real firmware test and device-specific folder viewer behavior remain pending.
+Quick and Mass now share the Tools surface, headings, selectors and binary sizes. Quick shows the target for a selected image, explicit or non-default slot, or invalid name. Queue slot and execution stay accessible while scrolling.
+
+**RU** Для разделённого super положи все части в одну локальную папку и выбери super.img.0 в «Инструментах» для конвертации Sparse → RAW или извлечения разделов. Приложению нужен доступ к соседним файлам. Открывать ZIP не нужно, если части уже распакованы.
+
+**EN** In Tools select the first local super.img.0 or sparsechunk.0 for Sparse → RAW or partition extraction. The app indexes sibling files by sparse block address and streams the result. Requires a readable local directory, consecutive zero-based numbers, matching geometry and full coverage of slot 0 linear extents. Overlaps, unsupported checksummed fragments and partial sets are rejected. A directory cannot prove firmware provenance. Use files from one archive. CLI still requires a complete image and rejects named fragments. Standard input has no filename.
 
 **RU** В «Прошивка → Инструменты» нажми на строку «Sparse → RAW» и выбери режим. Для одного раздела укажи имя файла. Для нескольких укажи имя новой папки. При совпадении имён добавляется номер. Доступ к устройству по USB и root не нужны. Для теста сравни исходник с результатом обратного преобразования, проверь выбор разделов и отмену во время записи.
 

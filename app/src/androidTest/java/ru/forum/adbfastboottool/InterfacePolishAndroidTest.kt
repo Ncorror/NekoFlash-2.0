@@ -315,6 +315,38 @@ class InterfacePolishAndroidTest {
                     it.findViewById<TextView>(R.id.sparseInfo).text.toString() == it.getString(R.string.image_super_part)
                 }
                 scenario.onActivity { assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled) }
+                val raw = superFile.readBytes()
+                val second = File(dir, "super.img.1")
+                fun splitPart(file: File, first: Int, end: Int) {
+                    AndroidSparseImage.Writer(file, 4096, 16L).use { writer ->
+                        writer.skip(first.toLong())
+                        writer.raw(raw.copyOfRange(first * 4096, end * 4096))
+                        writer.skip(16L - end)
+                        writer.finish()
+                    }
+                }
+                splitPart(fragment, 0, 8)
+                splitPart(second, 8, 12)
+                // A missing tail can still have consecutive file numbers.
+                assertTrue(runCatching { SuperParts.scan(fragment) {} }.isFailure)
+                splitPart(second, 7, 16)
+                assertTrue(runCatching { SuperParts.scan(fragment) {} }.isFailure)
+                splitPart(second, 8, 16)
+                val set = SuperParts.scan(fragment) {}
+                assertEquals(2, set.count())
+                val decoded = File(dir, "joined.img")
+                val cancellation = ImportCancellation()
+                set.open(cancellation::check).use { stream ->
+                    SparseConversion.run(File(context.applicationInfo.nativeLibraryDir, "libneko_simg2img.so"),
+                        stream, decoded, cancellation, {}) { _, _ -> }
+                }
+                assertArrayEquals(raw, decoded.readBytes())
+                scenario.onActivity { it.sparsePanel.select(android.net.Uri.fromFile(fragment)) }
+                waitUi(scenario) {
+                    it.findViewById<View>(R.id.imagePartitions).isShown &&
+                        it.findViewById<TextView>(R.id.sparseSource).text == it.getString(R.string.super_set, 2)
+                }
+                AndroidUiCapture.save(scenario, "tools-super-parts.png")
                 for ((mode, file) in listOf(ImageTool.ENCODE to superFile, ImageTool.SUPER to superFile,
                         ImageTool.PAYLOAD to payload)) {
                     scenario.onActivity {
@@ -354,6 +386,7 @@ class InterfacePolishAndroidTest {
                 }
             } finally {
                 scenario.onActivity { it.sparsePanel.changeMode(ImageTool.DECODE) }
+                for (file in listOf("super.img.0", "super.img.1", "joined.img")) File(dir, file).delete()
                 superFile.delete()
                 payload.delete()
             }
