@@ -42,6 +42,10 @@ internal object DeviceSessionStore : ViewModelStoreOwner {
     }
 
     @Synchronized fun attachUi(application: Application): DeviceViewModel = get(application).also { uiClients++ }
-    @Synchronized fun detachUi() { uiClients = (uiClients - 1).coerceAtLeast(0) }
+    /** True when the last screen detaches; the service is not a UI client. */
+    @Synchronized fun detachUi(): Boolean {
+        if (uiClients == 0) return false
+        return --uiClients == 0
+    }
     @Synchronized private fun hasUi(): Boolean = uiClients > 0
 }

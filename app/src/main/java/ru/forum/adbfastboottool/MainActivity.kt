@@ -5869,9 +5869,10 @@ class MainActivity : AppCompatActivity() {
         localDeleteDialog = null
         localScriptConfirmationDialog?.dismiss()
         localScriptConfirmationDialog = null
-        if (!isChangingConfigurations && viewModelReady) {
+        val lastUi = viewModelReady && DeviceSessionStore.detachUi()
+        if (lastUi && !isChangingConfigurations) {
             viewModel.workspaceImport.cancel()
-            viewModel.cancelAllLocalTerminals()
+            viewModel.cancelUiOwnedTerminalJobs()
         }
         if (!isChangingConfigurations && viewModelReady) {
             viewModel.flushDiagnostics("ACTIVITY_DESTROY", terminal = false)
@@ -5883,7 +5884,6 @@ class MainActivity : AppCompatActivity() {
             OnboardingGate.endSession()
         }
 
-        if (viewModelReady) DeviceSessionStore.detachUi()
         miAuthExchangeJob?.cancel()
         miAuthExchangeJob = null
         usbPermissionTimeouts.values.forEach(usbPermissionHandler::removeCallbacks)

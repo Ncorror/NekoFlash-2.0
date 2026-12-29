@@ -2174,11 +2174,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         if (operation.cancellation.cancel()) operation.job.cancel()
     }
 
-    internal fun cancelAllLocalTerminals() {
-        val jobs = synchronized(operationLaunchLock) {
-            if (localScriptServiceOwned) cancelActiveOperation()
-            tabs.mapNotNull { it.operation }
-        }
+    /** UI teardown releases only ordinary local commands/PTYs. A ROM script is
+     * owned by the foreground service until explicit Stop or transport shutdown. */
+    internal fun cancelUiOwnedTerminalJobs() {
+        val jobs = synchronized(operationLaunchLock) { tabs.mapNotNull { it.operation } }
         jobs.forEach { if (it.cancellation.cancel()) it.job.cancel() }
     }
 
@@ -3660,7 +3659,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         viewModelCleared.set(true)
-        cancelAllLocalTerminals()
+        cancelUiOwnedTerminalJobs()
         localTerminalScope.cancel()
         workspaceImport.close()
         mainHandler.removeCallbacksAndMessages(null)

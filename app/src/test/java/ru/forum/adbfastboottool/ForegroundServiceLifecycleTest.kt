@@ -4,13 +4,17 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbManager
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
 import android.os.Build
-import android.os.Bundle
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.lifecycle.MutableLiveData
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -22,9 +26,12 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.Config
 import java.util.UUID
 import java.io.File
+import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -34,18 +41,6 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 34])
 class ForegroundServiceLifecycleTest {
-    class SessionScreen : ComponentActivity() {
-        lateinit var session: DeviceViewModel
-        override fun onCreate(savedInstanceState: Bundle?) {
-            super.onCreate(savedInstanceState)
-            session = DeviceSessionStore.attachUi(application)
-        }
-        override fun onDestroy() {
-            DeviceSessionStore.detachUi()
-            super.onDestroy()
-        }
-    }
-
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private fun intent(task: ServiceOwnedOperation) = Intent(app, FlashOperationService::class.java)
         .putExtra("operation_id", task.id)
@@ -262,26 +257,66 @@ class ForegroundServiceLifecycleTest {
         } finally { controller.destroy() }
     }
 
-    @Test fun destroyingScreenKeepsServiceTaskAndSharedSessionAlive() {
-        val screen = Robolectric.buildActivity(SessionScreen::class.java).setup()
-        val shared = screen.get().session
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val task = operation { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
-        FlashOperationService.submit(app, task)
+    @Test fun destroyingLastMainActivityKeepsRomScriptRunningUntilStopFromReopenedTab() {
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val vm = DeviceSessionStore.get(app)
+        val home = vm.localTerminalHome
         val controller = Robolectric.buildService(FlashOperationService::class.java).create()
+        // Only fake an attached Fastboot endpoint for admission. The script runs entirely on
+        // the host, sends no USB command, and exits by itself even if an assertion fails.
+        val fake = FastbootProtocol(app.getSystemService(UsbManager::class.java), Shadow.newInstanceOf(UsbDevice::class.java), {})
+        ReflectionHelpers.setField(fake, "connection", Shadow.newInstanceOf(UsbDeviceConnection::class.java))
+        ReflectionHelpers.setField(fake, "endpointIn", Shadow.newInstanceOf(UsbEndpoint::class.java))
+        ReflectionHelpers.setField(fake, "endpointOut", Shadow.newInstanceOf(UsbEndpoint::class.java))
+        ReflectionHelpers.setField(fake, "fastbootInterface", Shadow.newInstanceOf(UsbInterface::class.java))
+        ReflectionHelpers.setField(vm, "fastbootProtocol", fake)
+        ReflectionHelpers.setField(vm.localShell, "shellExecutable", File("/bin/sh"))
+        val bin = File(home, "bin").apply { mkdirs() }
+        Files.createSymbolicLink(File(bin, "sh").toPath(), File("/bin/sh").toPath())
+        val release = File(home, "release-script")
+        File(home, "test-rom.sh").writeText("""
+            : > script-started
+            i=0
+            while [ ! -f release-script ] && [ "${'$'}i" -lt 600 ]; do
+                echo waiting
+                /bin/sleep 0.1
+                i=${'$'}((i+1))
+            done
+        """.trimIndent())
+
+        var destroyed = false
+        var operation: ServiceOwnedOperation? = null
         try {
+            screen.get().findViewById<PtyInputEditText>(R.id.etCommand).apply {
+                setText("sh test-rom.sh")
+                enter()
+            }
+            val task = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+            operation = task
             controller.get().onStartCommand(intent(task), 0, 1)
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            runBlocking { withTimeout(5_000) { while (!File(home, "script-started").exists()) delay(10) } }
+            val originalTab = requireNotNull(vm.terminalRun)
             screen.pause().stop().destroy()
+            destroyed = true
             assertTrue(task.job.isActive)
-            val replacement = Robolectric.buildActivity(SessionScreen::class.java).setup()
-            assertSame(shared, replacement.get().session)
-            replacement.pause().stop().destroy()
+            assertFalse(shadowOf(controller.get()).isStoppedBySelf)
+            OnboardingGate.complete() // returning through Welcome, same process
+            val replacement = Robolectric.buildActivity(MainActivity::class.java).setup()
+            try {
+                assertSame(vm, DeviceSessionStore.get(replacement.get().application))
+                assertSame(originalTab, vm.terminalRun)
+                vm.interruptTerminal(originalTab) // explicit Ctrl+C in the reopened tab
+                awaitFinished(task)
+                assertEquals(PersistedOperationPhase.CANCELLED, vm.lastPersistedOperation(task.id)?.phase)
+                assertNull(vm.terminalRun)
+            } finally { replacement.pause().stop().destroy() }
         } finally {
-            release.countDown()
-            awaitFinished(task)
+            release.createNewFile()
+            operation?.let { it.cancel("test cleanup"); awaitFinished(it) }
+            if (!destroyed) screen.pause().stop().destroy()
             controller.destroy()
+            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
         }
     }
 
