@@ -332,7 +332,15 @@ class InterfacePolishAndroidTest {
                 splitPart(second, 7, 16)
                 assertTrue(runCatching { SuperParts.scan(fragment) {} }.isFailure)
                 splitPart(second, 8, 16)
-                val set = SuperParts.scan(fragment) {}
+                val provider = "com.android.externalstorage.documents"
+                fun doc(id: String) = android.provider.DocumentsContract.buildDocumentUri(provider, id)
+                val selected = doc("primary:local-image-fixtures/super.img.0")
+                val resolved = primarySuperPart(context.cacheDir, selected, fragment.name, fragment.length())
+                assertEquals(fragment.canonicalFile, resolved)
+                assertTrue(primarySuperPart(context.cacheDir, selected, fragment.name, 1L) == null)
+                assertTrue(primarySuperPart(context.cacheDir, doc("primary:../super.img.0"), fragment.name, null) == null)
+                assertTrue(primarySuperPart(context.cacheDir, selected.buildUpon().authority("other").build(), fragment.name, null) == null)
+                val set = SuperParts.scan(requireNotNull(resolved)) {}
                 assertEquals(2, set.count())
                 val decoded = File(dir, "joined.img")
                 val cancellation = ImportCancellation()

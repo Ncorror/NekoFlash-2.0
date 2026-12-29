@@ -262,9 +262,14 @@
     <string name="image_raw_block">Select a nonempty RAW image aligned to 4096 bytes.</string>
     <string name="image_sparse_input">This image is already sparse.</string>
     <string name="image_super_bad">Select a complete super.img in RAW or Sparse format.</string>
+    <string name="sideload_source_title">ZIP source</string>
+    <string name="sideload_source_one">Select a ZIP without importing it</string>
+    <string name="sideload_no_workspace_zip">No readable ZIP files in Download/NekoFlash</string>
+    <string name="super_choose_dir">Choose folder with parts</string>
+    <string name="super_no_access">Cannot access adjacent parts. Select the folder containing all super.img parts.</string>
     <string name="super_set">super.img · Parts — %1$d</string>
     <string name="super_set_bad">Parts are damaged, incompatible or unsupported. Check the firmware archive.</string>
-    <string name="image_super_part">Keep all numbered parts in one local folder and select the first part.</string>
+    <string name="image_super_part">Incomplete set. Check the numbering and select part 0.</string>
     <string name="image_split">This super image uses multiple physical devices.</string>
     <string name="image_bad_payload">Select a full OTA payload.bin (CrAU v2).</string>
     <string name="image_delta">This incremental OTA needs the original partitions. Select a full OTA.</string>

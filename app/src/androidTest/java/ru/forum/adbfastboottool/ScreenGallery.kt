@@ -68,10 +68,9 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         scenario.onActivity { mapping.dismissNow() }
         click(R.id.btnFastbootSectionQuick)
         panel("quick-source") { click(R.id.btnQuickSelectImage) }
-        scenario.onActivity { it.findViewById<android.widget.Spinner>(R.id.spinQuickSlot).performClick() }
-        capture("quick-slots")
-        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        instrumentation.waitForIdleSync()
+        panel("quick-slots") { click(R.id.btnQuickSlot) }
+        click(R.id.tabAdb)
+        panel("sideload-source") { click(R.id.btnAdbSideload) }
         click(R.id.tabHome)
         click(R.id.cardHomeDeviceInfo)
         capture("home-expanded")

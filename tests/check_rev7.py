@@ -373,7 +373,7 @@ approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
 converter_flash_blob = '0112a948ccba29655f907072a52385fba9dfa5f5'
 workflow_panel_flash_blob = '0b415720f6dd63304b6a736c7a39c61c75d2f9fd'
 assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
-    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob, converter_flash_blob, '1f7cb99a1640268ee46a25fe04c3eb8b7f27e031')
+    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob, converter_flash_blob, '65c4db9fb1837ad42c191313cdcf5e324a28ea8b')
 ), 'Unexpected Fastboot layout change'
 flash = ET.parse(flash_path).getroot()
 flash_ids = [node.attrib.get(a+'id','') for node in flash.iter()]

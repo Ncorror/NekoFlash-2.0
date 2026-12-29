@@ -113,10 +113,13 @@ class FirmwareSourcesAndroidTest {
                     vm[0]!!.selectQuickFlashSource(FirmwareSource.WorkspaceFile(image))
                     activity.findViewById<View>(R.id.tabFastboot).performClick()
                     activity.findViewById<Spinner>(R.id.spinQuickPartition).setSelection(2)
-                    activity.findViewById<Spinner>(R.id.spinQuickSlot).setSelection(3)
+                    activity.findViewById<View>(R.id.btnQuickSlot).performClick()
                     MainActivity::class.java.getDeclaredField("pendingMassPartition").apply { isAccessible = true }
                         .set(activity, "vendor_boot_b")
                 }
+                instrumentation.waitForIdleSync()
+                repeat(5) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 instrumentation.waitForIdleSync(); waitForCheck()
                 scenario.recreate()
                 waitForCheck()
@@ -124,7 +127,7 @@ class FirmwareSourcesAndroidTest {
                     assertTrue(activity.findViewById<TextView>(R.id.tvQuickSelectedImage).text.contains(image.name))
                     assertTrue(activity.findViewById<View>(R.id.btnQuickExecute).isEnabled)
                     assertEquals(2, activity.findViewById<Spinner>(R.id.spinQuickPartition).selectedItemPosition)
-                    assertEquals(3, activity.findViewById<Spinner>(R.id.spinQuickSlot).selectedItemPosition)
+                    assertTrue(activity.findViewById<TextView>(R.id.btnQuickSlot).text.contains(activity.getString(R.string.flash_rev7_slot_all)))
                     assertEquals("vendor_boot_b", MainActivity::class.java.getDeclaredField("pendingMassPartition")
                         .apply { isAccessible = true }.get(activity))
                     assertFalse(vm[0]!!.operationActive.value!!)
@@ -142,19 +145,16 @@ class FirmwareSourcesAndroidTest {
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { activity ->
                     val manual = activity.findViewById<android.widget.EditText>(R.id.edQuickManualPartition)
-                    val slot = activity.findViewById<Spinner>(R.id.spinQuickSlot)
-                    val label = activity.findViewById<View>(R.id.tvQuickSlotLabel)
+                    val slot = activity.findViewById<TextView>(R.id.btnQuickSlot)
                     val target = activity.findViewById<TextView>(R.id.tvQuickTarget)
                     for (literal in listOf("boot_a", "vendor_boot_b", "xbl_ab")) {
                         manual.setText(literal)
                         assertEquals(View.GONE, slot.visibility)
-                        assertEquals(View.GONE, label.visibility)
                         assertEquals(activity.getString(R.string.quick_exact_target, literal), target.text.toString())
                     }
                     manual.setText("boot")
                     assertEquals(View.VISIBLE, slot.visibility)
-                    assertEquals(View.VISIBLE, label.visibility)
-                    assertEquals(3, slot.selectedItemPosition)
+                    assertTrue(slot.text.contains(activity.getString(R.string.flash_rev7_slot_all)))
                     assertFalse(vm[0]!!.operationActive.value!!)
                 }
                 assertTrue(image.delete())

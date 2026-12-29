@@ -25,6 +25,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.EmptyCoroutineContext
 
+// Only the platform ExternalStorageProvider defines primary: relative to this volume.
+// A FUSE descriptor can point at a different mount and have a different inode.
+internal fun primarySuperPart(root: File, uri: Uri, name: String, bytes: Long?): File? {
+    if (uri.scheme != "content" || uri.authority != "com.android.externalstorage.documents" ||
+        !SuperParts.matches(name)) return null
+    return runCatching {
+        val id = android.provider.DocumentsContract.getDocumentId(uri)
+        if (!id.startsWith("primary:")) return null
+        val relative = id.removePrefix("primary:")
+        if (relative.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+        val candidate = File(root.canonicalFile, relative)
+        candidate.takeIf { it.name == name && it == it.canonicalFile && it.isFile && it.canRead() &&
+            (bytes == null || bytes == it.length()) }
+    }.getOrNull()
+}
+
 /** Local image tools are independent of USB state and never enqueue a flash. */
 internal class SparsePanel(
     private val activity: MainActivity,
@@ -45,6 +61,7 @@ internal class SparsePanel(
     private var partitions = emptyMap<String, Long>()
     private var chosen = emptySet<String>()
     private var inputName = ""
+    private class FolderRequired(val part: String) : IOException()
     private var fragments: SuperParts? = null
     private var control: ImportCancellation? = null
     private var options: androidx.appcompat.app.AlertDialog? = null
@@ -305,6 +322,20 @@ internal class SparsePanel(
                 }
             }.onFailure {
                 uri = null
+                if (it is FolderRequired) {
+                    val part = it.part
+                    info.setText(R.string.super_no_access)
+                    log(activity.getString(R.string.super_no_access))
+                    options = ConnectionUi(activity).dialog()
+                        .setMessage(R.string.super_no_access)
+                        .setNegativeButton(R.string.cancel_upper, null)
+                        .setPositiveButton(R.string.super_choose_dir) { _, _ ->
+                            if (ready()) browse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)) { dir ->
+                                select(Uri.fromFile(File(dir, part)))
+                            }
+                        }.showPanel(part, R.drawable.ic_device_folder)
+                    return@onFailure
+                }
                 val reason = activity.sparseFailure(it.message)
                 val error = if (reason == activity.getString(R.string.sparse_unexpected))
                     activity.getString(R.string.sparse_read_error) else reason
@@ -336,9 +367,7 @@ internal class SparsePanel(
         if (input.scheme == "file") bytes = input.path?.let { File(it).length() }
         cancel.check()
         val set = if ((selected == ImageTool.SUPER || selected == ImageTool.DECODE) && SuperParts.matches(name)) {
-            // A document grant alone does not grant access to sibling files.
-            // Only use a real, readable local file corresponding to this open descriptor.
-            val file = runCatching {
+            val file = primarySuperPart(root, input, name, bytes) ?: runCatching {
                 resolver.openFileDescriptor(input, "r")?.use { fd ->
                     val path = android.system.Os.readlink("/proc/self/fd/${fd.fd}")
                     val local = File(path).canonicalFile
@@ -347,7 +376,9 @@ internal class SparsePanel(
                     local.takeIf { it.name == name && it.isFile && it.canRead() &&
                         original.st_dev == actual.st_dev && original.st_ino == actual.st_ino }
                 }
-            }.getOrNull() ?: throw IOException("numbered super part")
+            }.getOrNull() ?: if (input.scheme == "content") throw FolderRequired(name)
+                else throw IOException("numbered super part")
+            if (input.scheme == "content" && file.parentFile?.canRead() != true) throw FolderRequired(name)
             val indexed = try {
                 SuperParts.scan(file, cancel::check)
             } catch (e: java.io.EOFException) {
@@ -383,7 +414,7 @@ internal class SparsePanel(
     }
 
     // Same-filesystem staging and no-replace publication require a local directory.
-    private fun browse(directory: File) {
+    private fun browse(directory: File, picked: ((File) -> Unit)? = null) {
         activity.lifecycleScope.launch {
             val children = withContext(Dispatchers.IO) {
                 runCatching {
@@ -395,11 +426,13 @@ internal class SparsePanel(
             val labels = listOfNotNull(parent?.let { activity.getString(R.string.sparse_up) }) + children.map { it.name }
             val dirs = listOfNotNull(parent) + children
             folderDialog = ConnectionUi(activity).dialog()
-                .setItems(labels.toTypedArray()) { _, index -> browse(dirs[index]) }
+                .setItems(labels.toTypedArray()) { _, index -> browse(dirs[index], picked) }
                 .setNegativeButton(R.string.cancel_upper, null)
                 .setPositiveButton(R.string.sparse_choose) { _, _ ->
-                    folder = directory
-                    refreshSpace()
+                    if (picked != null) picked(directory) else {
+                        folder = directory
+                        refreshSpace()
+                    }
                 }.showPanel(directory.path, R.drawable.ic_device_folder)
         }
     }

@@ -152,7 +152,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var importFileLauncher: ActivityResultLauncher<Intent>
     private lateinit var sideloadZipLauncher: ActivityResultLauncher<Intent>
     // Selection is independent from execution: picking a ZIP never sends ADB writes.
-    private var selectedSideloadSource: FirmwareSource.SafDocument? = null
+    private var quickSlotIndex = 0
+    private var selectedSideloadSource: FirmwareSource? = null
     private var sideloadReselectRequired = false
     private lateinit var quickImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massImageLauncher: ActivityResultLauncher<Intent>
@@ -263,6 +264,7 @@ class MainActivity : AppCompatActivity() {
         AppTheme.applySaved(this)
         applySavedLanguage()
         super.onCreate(savedInstanceState)
+        quickSlotIndex = savedInstanceState?.getInt("quick_slot") ?: 0
         selectedFastbootSection = savedInstanceState?.getInt("fastboot_section", 0) ?: 0
         pendingMassPartition = savedInstanceState?.getString("mass_picker_partition")
         restoredMassQueueState = savedInstanceState?.getBundle("mass_queue_ui")
@@ -674,7 +676,11 @@ class MainActivity : AppCompatActivity() {
         }
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
         outState.putBoolean(STATE_SIDELOAD_RESELECT, sideloadReselectRequired)
-        selectedSideloadSource?.let { source ->
+        outState.putInt("quick_slot", quickSlotIndex)
+        (selectedSideloadSource as? FirmwareSource.WorkspaceFile)?.let {
+            outState.putString("sideload_workspace_name", it.file.name)
+        }
+        (selectedSideloadSource as? FirmwareSource.SafDocument)?.let { source ->
             outState.putString(STATE_SIDELOAD_URI, source.uri.toString())
             outState.putString(STATE_SIDELOAD_NAME, source.displayName)
             source.sizeHint?.let { outState.putLong(STATE_SIDELOAD_SIZE, it) }
@@ -771,8 +777,15 @@ class MainActivity : AppCompatActivity() {
 
         // Selection and execution are separate: the picker is NEVER a flash trigger.
         findViewById<Button>(R.id.btnAdbSideload).setOnClickListener {
-            // Direct SAF selection; no all-files workspace permission or copy.
-            startDirectSideloadFilePicker()
+            chooseImageSource(document = { startDirectSideloadFilePicker() }, workspace = {
+                showFileSelector(zipOnly = true) { file ->
+                    getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE).edit { clear() }
+                    selectedSideloadSource = FirmwareSource.WorkspaceFile(file)
+                    sideloadReselectRequired = false
+                    updateSideloadSelectionUi()
+                    viewModel.log(getString(R.string.rev12_sideload_source_selected, file.name))
+                }
+            }, sideload = true)
         }
         findViewById<Button>(R.id.btnStartAdbSideload).setOnClickListener {
             startSelectedSideloadWithConfirmation()
@@ -2300,7 +2313,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun restoreSideloadSelection(savedInstanceState: Bundle?): FirmwareSource.SafDocument? {
+    private fun restoreSideloadSelection(savedInstanceState: Bundle?): FirmwareSource? {
+        savedInstanceState?.getString("sideload_workspace_name")?.let { name ->
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), folderName)
+            val file = File(dir, name)
+            if (name == file.name && name.endsWith(".zip", true) && file.isFile && file.canRead() && file.length() > 0) {
+                sideloadReselectRequired = false
+                return FirmwareSource.WorkspaceFile(file)
+            }
+            sideloadReselectRequired = true
+            return null
+        }
         val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
         val activityUri = savedInstanceState?.getString(STATE_SIDELOAD_URI)
         val persistedUri = prefs.getString(SIDELOAD_SELECTED_URI, null)
@@ -2513,10 +2536,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun chooseImageSource(document: () -> Unit, workspace: () -> Unit, multipleDocuments: (() -> Unit)? = null) {
-        AppPanel(this, R.string.rev13_image_source_title, R.drawable.ic_device_folder).apply {
+    private fun chooseImageSource(document: () -> Unit, workspace: () -> Unit, multipleDocuments: (() -> Unit)? = null, sideload: Boolean = false) {
+        AppPanel(this, if (sideload) R.string.sideload_source_title else R.string.rev13_image_source_title, R.drawable.ic_device_folder).apply {
             row(getString(R.string.rev13_image_source_android), R.drawable.ic_device_file,
-                getString(R.string.panel_source_one), click = document)
+                getString(if (sideload) R.string.sideload_source_one else R.string.panel_source_one), click = document)
             row(getString(R.string.rev13_image_source_workspace), R.drawable.ic_device_folder,
                 getString(R.string.panel_source_workspace), click = workspace)
             if (multipleDocuments != null) {
@@ -2916,7 +2939,7 @@ class MainActivity : AppCompatActivity() {
     @Suppress("SdCardPath")
     private fun workspaceDisplayPath(): String = "/sdcard/Download/$folderName"
 
-    private fun showFileSelector(onFileSelected: (File) -> Unit) {
+    private fun showFileSelector(zipOnly: Boolean = false, onFileSelected: (File) -> Unit) {
         if (!::workspacePath.isInitialized || !workspacePath.exists()) {
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_workspace_select_unavailable))
             showPermissionsDialog()
@@ -2924,11 +2947,13 @@ class MainActivity : AppCompatActivity() {
         }
         val files = workspacePath
             .listFiles()
-            ?.filter { it.isFile && it.canRead() && it.length() > 0L && !it.name.startsWith(".nekoflash-") }
+            ?.filter { it.isFile && it.canRead() && it.length() > 0L && !it.name.startsWith(".nekoflash-") &&
+                (!zipOnly || it.name.endsWith(".zip", true)) }
             ?.sortedByDescending { it.lastModified() }
             ?.toTypedArray()
 
         if (files.isNullOrEmpty()) {
+            if (zipOnly) Toast.makeText(this, R.string.sideload_no_workspace_zip, Toast.LENGTH_LONG).show()
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_workspace_no_files, folderName))
             return
         }
@@ -3938,7 +3963,7 @@ class MainActivity : AppCompatActivity() {
         val getMassPartition = partitionSelector(R.id.spinMassPartition, R.id.edMassManualPartition, massQueueUi.header)
         massQueueUi.restoreFormState(restoredMassQueueState)
         restoredMassQueueState = null
-        val slotSpinner = findViewById<Spinner>(R.id.spinQuickSlot)
+        val slotButton = findViewById<MaterialButton>(R.id.btnQuickSlot)
         val slotChoices = listOf(
             null to R.string.flash_rev7_slot_current,
             "a" to R.string.flash_rev7_slot_a,
@@ -3946,9 +3971,7 @@ class MainActivity : AppCompatActivity() {
             "all" to R.string.flash_rev7_slot_all
         )
         val slotNames = slotChoices.map { (_, label) -> getString(label) }
-        slotSpinner.adapter = ArrayAdapter(this, R.layout.item_fastboot_selection, slotNames).apply {
-            setDropDownViewResource(R.layout.item_fastboot_dropdown)
-        }
+        if (quickSlotIndex !in slotChoices.indices) quickSlotIndex = 0
         val targetLabel = findViewById<TextView>(R.id.tvQuickTarget)
         var hasQuickImage = false
         fun updateTargetLabel() {
@@ -3958,9 +3981,9 @@ class MainActivity : AppCompatActivity() {
             } else namedPartitions.getOrNull(selected).orEmpty()
             val valid = PARTITION_NAME_PATTERN.matches(partition)
             val explicit = valid && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
-            targetLabel.isVisible = hasQuickImage || explicit || !valid || slotSpinner.selectedItemPosition > 0
-            slotSpinner.isVisible = !explicit
-            findViewById<TextView>(R.id.tvQuickSlotLabel).isVisible = !explicit
+            targetLabel.isVisible = hasQuickImage || explicit || !valid || quickSlotIndex > 0
+            slotButton.isVisible = !explicit
+            slotButton.text = getString(R.string.mass_flash_slot_value, slotNames[quickSlotIndex])
             if (!valid) {
                 targetLabel.setText(R.string.flash_rev7_target_unselected)
                 return
@@ -3968,17 +3991,19 @@ class MainActivity : AppCompatActivity() {
             if (explicit) {
                 targetLabel.text = getString(R.string.quick_exact_target, partition)
             } else {
-                val slot = slotNames[slotSpinner.selectedItemPosition.coerceIn(slotNames.indices)]
+                val slot = slotNames[quickSlotIndex.coerceIn(slotNames.indices)]
                 targetLabel.text = getString(R.string.flash_rev7_target_display, partition, slot)
             }
         }
         onQuickPartitionChanged = { updateTargetLabel() }
         updateTargetLabel()
-        slotSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                updateTargetLabel()
-            }
+        slotButton.setOnClickListener {
+            ConnectionUi(this).dialog()
+                .setSingleChoiceItems(slotNames.toTypedArray(), quickSlotIndex) { dialog, which ->
+                    quickSlotIndex = which
+                    updateTargetLabel()
+                    dialog.dismiss()
+                }.showPanel(getString(R.string.flash_rev7_slot_label), R.drawable.ic_panel_layers)
         }
         findViewById<View>(R.id.btnQuickSelectImage).setOnClickListener {
             chooseQuickImageSource()
@@ -4011,7 +4036,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val explicitTarget = FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
-            val (slot, slotLabel) = slotChoices.getOrElse(slotSpinner.selectedItemPosition) { slotChoices.first() }
+            val (slot, slotLabel) = slotChoices.getOrElse(quickSlotIndex) { slotChoices.first() }
             val chosenSlot = slot.takeUnless { explicitTarget }
             val startQuickFlash = {
                 // Re-check the source after the modal review; the executor

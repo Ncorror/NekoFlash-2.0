@@ -262,9 +262,14 @@
     <string name="image_raw_block">Нужен непустой RAW-образ с размером, кратным 4096 байтам.</string>
     <string name="image_sparse_input">Этот образ уже в формате Sparse.</string>
     <string name="image_super_bad">Выбери полный super.img в формате RAW или Sparse.</string>
+    <string name="sideload_source_title">Источник ZIP</string>
+    <string name="sideload_source_one">Выбери ZIP без импорта</string>
+    <string name="sideload_no_workspace_zip">В Download/NekoFlash нет доступных ZIP-файлов</string>
+    <string name="super_choose_dir">Выбрать папку с частями</string>
+    <string name="super_no_access">Нет доступа к соседним частям. Укажи папку, где лежат все файлы super.img.</string>
     <string name="super_set">super.img · частей — %1$d</string>
     <string name="super_set_bad">Части повреждены, несовместимы или имеют неподдерживаемый формат. Проверь архив прошивки.</string>
-    <string name="image_super_part">Собери все части в одной папке на телефоне и выбери первую.</string>
+    <string name="image_super_part">Не найден полный набор частей. Проверь нумерацию и выбери файл с номером 0.</string>
     <string name="image_split">Этот super.img содержит данные нескольких физических устройств.</string>
     <string name="image_bad_payload">Выбери payload.bin из полного OTA-обновления (CrAU v2).</string>
     <string name="image_delta">Для инкрементального OTA нужны исходные разделы. Выбери полное обновление.</string>
