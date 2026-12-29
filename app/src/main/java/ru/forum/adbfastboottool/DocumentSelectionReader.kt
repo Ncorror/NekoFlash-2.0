@@ -4,11 +4,16 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.CancellationSignal
+import android.os.OperationCanceledException
+import android.util.Log
 import android.provider.OpenableColumns
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -43,7 +48,14 @@ internal class DocumentSelectionReader(private val scope: CoroutineScope, privat
     fun cancel(key: String) {
         val old = pending.remove(key) ?: return
         old.job?.cancel()
-        Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { old.signal.cancel() })
+        Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable {
+            // A provider's cancellation listener/remote callback runs here, not in
+            // our coroutine. It must not turn a requested stop into a process crash.
+            try { old.signal.cancel() } catch (error: Exception) {
+                // Avoid provider details (URI, account or authorization data) in logs.
+                Log.w("NekoFlash", "Document cancellation callback failed: ${error.javaClass.simpleName}")
+            }
+        })
     }
     fun close() = pending.keys.toList().forEach(::cancel)
     fun read(key: String, uri: Uri, ready: (DocumentInfo, Boolean) -> Unit) {
@@ -53,11 +65,22 @@ internal class DocumentSelectionReader(private val scope: CoroutineScope, privat
         current.job = scope.launch {
             try {
                 val (info, grant) = withContext(Dispatchers.IO) {
-                    val metadata = queryDocumentInfo(resolver, uri, current.signal)
-                    current.signal.throwIfCanceled()
-                    metadata to runCatching {
-                        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }.isSuccess
+                    try {
+                        val metadata = queryDocumentInfo(resolver, uri, current.signal)
+                        current.signal.throwIfCanceled()
+                        ensureActive()
+                        metadata to runCatching {
+                            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }.isSuccess
+                    } catch (error: OperationCanceledException) {
+                        // Android's OperationCanceledException is not a coroutine
+                        // cancellation. A normal SAF stop can otherwise escape a
+                        // cancelled launch (and crash the Activity's process).
+                        if (current.signal.isCanceled || !isActive) {
+                            throw CancellationException("Document selection cancelled").apply { initCause(error) }
+                        }
+                        throw error
+                    }
                 }
                 if (pending[key] === current) {
                     pending.remove(key)
