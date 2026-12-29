@@ -175,8 +175,6 @@ class AdbProtocol private constructor(
         data class Failed(val kind: SideloadFailureKind, val message: String) : SideloadResult()
     }
 
-    private enum class SideloadTerminalState { RUNNING, TRANSFER_COMPLETE, FAILED, CANCELLED }
-
     data class DeviceDiagnostics(
         val remoteBanner: String,
         val peerMode: PeerMode,
@@ -544,120 +542,98 @@ class AdbProtocol private constructor(
         }
 
         cancelled = false
-        var terminalState = SideloadTerminalState.RUNNING
-        // Recovery can close the stream at near-100% while USB shutdown
-        // concurrently cancels its service job. Preserve that evidence.
-        var nearCompleteClosure: SideloadResult.TransferClosedBeforeDoneDone? = null
         onLog("Starting ADB Sideload: ${source.displayName} ($fileSize bytes)")
         onProgress(0, "ADB Sideload · waiting for recovery requests")
 
+        val generation = dispatcherGeneration.get()
+        val dispatcher = packetDispatcher
+            ?: return opened.use { SideloadResult.Failed(SideloadFailureKind.TRANSPORT, "ADB reader unavailable") }
+        val localId = nextLocalId++
+        var remoteId = 0
+        fun lost() = dispatcherGeneration.get() != generation || !isConnected || !dispatcher.snapshot().running
+        fun next(phase: SideloadPacketWait.Phase) = SideloadPacketWait.await(
+            phase, { cancelled }, ::lost
+        ) { slice ->
+            val packet = dispatcher.take(slice)
+            // Discard late responses from a prior stream without extending our deadline.
+            if (packet == null || packet.arg1 != localId ||
+                (remoteId != 0 && packet.arg0 != remoteId && !(packet.command == A_CLSE && packet.arg0 == 0))) null
+            else packet
+        }
+        var servedBytes = 0L
+        fun transportClosed(message: String): SideloadResult {
+            val percent = ((servedBytes * 100L) / fileSize).toInt().coerceIn(0, 100)
+            return if (percent >= SIDELOAD_CLOSE_VERIFY_PENDING_PERCENT) {
+                val detail = "$message after ≈$percent% transfer. Check the final result on the Recovery screen."
+                onProgress(100, "ADB Sideload · waiting for Recovery verification")
+                onLog("⚠️ ADB Sideload: $detail")
+                SideloadResult.TransferClosedBeforeDoneDone(servedBytes, fileSize, percent, detail)
+            } else {
+                onLog("❌ ADB Sideload: $message")
+                SideloadResult.Failed(SideloadFailureKind.TRANSPORT, message)
+            }
+        }
+
         return opened.use { reader ->
           try {
-            sendMessageInternal(
-                A_OPEN, 1, 0,
-                "sideload-host:${fileSize}:$SIDELOAD_BLOCK_SIZE\u0000".toByteArray()
-            )
-            val openResp = readHeader()
-            if (openResp == null || openResp.command != A_OKAY) {
-                if (openResp != null && openResp.dataLength > 0) readData(openResp.dataLength)
-                onLog("ERROR: Recovery did not confirm sideload-host OPEN.")
-                return SideloadResult.Failed(
-                    SideloadFailureKind.PROTOCOL,
-                    "Recovery did not confirm sideload-host OPEN"
-                )
+            sendMessageInternal(A_OPEN, localId, 0,
+                "sideload-host:${fileSize}:$SIDELOAD_BLOCK_SIZE\u0000".toByteArray())
+            val openResp = next(SideloadPacketWait.Phase.OPEN)
+            if (openResp.command != A_OKAY || openResp.arg0 <= 0) {
+                return SideloadResult.Failed(SideloadFailureKind.PROTOCOL, "Recovery did not confirm sideload-host OPEN")
             }
-
-            val remoteId = openResp.arg0
+            remoteId = openResp.arg0
             val coverage = SideloadCoverage(fileSize, SIDELOAD_BLOCK_SIZE)
-            var servedBytes = 0L
             var lastLoggedBucket = -1
             var result: SideloadResult? = null
 
             fun fail(kind: SideloadFailureKind, message: String): SideloadResult.Failed {
-                terminalState = SideloadTerminalState.FAILED
                 onLog("❌ ADB Sideload: $message")
                 return SideloadResult.Failed(kind, message)
             }
 
-            fun servedPercent(): Int =
-                ((servedBytes * 100L) / fileSize).toInt().coerceIn(0, 100)
-
-            fun closeBeforeDoneDone(kind: SideloadFailureKind, message: String): SideloadResult {
-                val percent = servedPercent()
-                return if (percent >= SIDELOAD_CLOSE_VERIFY_PENDING_PERCENT) {
-                    val detail = "$message after ≈$percent% transfer. Recovery may have already moved to the post-install/reboot flow; check the final result on the Recovery screen."
-                    onProgress(100, "ADB Sideload · waiting for Recovery verification")
-                    onLog("⚠️ ADB Sideload: $detail")
-                    SideloadResult.TransferClosedBeforeDoneDone(
-                        servedBytes = servedBytes,
-                        totalBytes = fileSize,
-                        percent = percent,
-                        message = detail
-                    ).also { nearCompleteClosure = it }
-                } else {
-                    fail(kind, message)
-                }
-            }
-
-            fun readStreamAck(): SideloadResult? {
-                val ack = readHeader()
-                    ?: return closeBeforeDoneDone(
-                        SideloadFailureKind.TRANSPORT,
-                        "ADB transport closed while confirming the block"
-                    )
-                if (ack.dataLength > 0 && readData(ack.dataLength) == null) {
-                    return fail(SideloadFailureKind.TRANSPORT, "Could not read ADB response data")
-                }
-                return when (ack.command) {
-                    A_OKAY -> null
-                    A_CLSE -> closeBeforeDoneDone(
-                        SideloadFailureKind.PROTOCOL,
-                        "Recovery closed the sideload stream before DONEDONE"
-                    )
-                    else -> fail(
-                        SideloadFailureKind.PROTOCOL,
-                        "Unexpected ADB response after block: cmd=0x${ack.command.toString(16)}"
-                    )
-                }
+            // Recovery's FUSE block remains 64 KiB. Only ADB framing is fragmented:
+            // a block is not acknowledged in coverage until every WRTE has its ACK.
+            val pendingRequests = ArrayDeque<AdbPacketDispatcher.Packet>()
+            fun sendBlock(bytes: ByteArray): SideloadResult? {
+                var offset = 0
+                do {
+                    if (cancelled && !lost()) throw CancellationException("Sideload cancelled")
+                    val end = minOf(bytes.size, offset + peerMaxPayloadSize)
+                    val chunk = if (offset == 0 && end == bytes.size) bytes else bytes.copyOfRange(offset, end)
+                    sendMessageInternal(A_WRTE, localId, remoteId, chunk)
+                    var ack = next(SideloadPacketWait.Phase.ACK)
+                    // Independent stream directions: a peer may pipeline the next
+                    // FUSE request before its transport OKAY for the final fragment.
+                    if (ack.command == A_WRTE && offset + chunk.size == bytes.size && pendingRequests.isEmpty()) {
+                        if (ack.payload.size > 64) return fail(SideloadFailureKind.PROTOCOL, "Invalid pipelined Recovery request")
+                        pendingRequests.add(ack)
+                        sendMessageInternal(A_OKAY, localId, remoteId, EMPTY_PAYLOAD)
+                        ack = next(SideloadPacketWait.Phase.ACK)
+                    }
+                    if (ack.command == A_CLSE) return transportClosed("Recovery closed the sideload stream before DONEDONE")
+                    if (ack.command != A_OKAY) return fail(SideloadFailureKind.PROTOCOL, "Expected ADB OKAY for sideload fragment")
+                    offset = end
+                } while (offset < bytes.size)
+                return null
             }
 
             run {
-                sideloadLoop@ while (!cancelled && result == null) {
-                    val reqHeader = readHeader()
-                    if (reqHeader == null) {
-                        result = closeBeforeDoneDone(
-                            SideloadFailureKind.TRANSPORT,
-                            "ADB transport closed before DONEDONE confirmation"
-                        )
-                        break@sideloadLoop
-                    }
-
-                    when (reqHeader.command) {
+                sideloadLoop@ while (result == null) {
+                    val queued = pendingRequests.pollFirst()
+                    val req = queued ?: next(SideloadPacketWait.Phase.RECOVERY_REQUEST)
+                    when (req.command) {
                         A_CLSE -> {
-                            if (reqHeader.dataLength > 0) readData(reqHeader.dataLength)
-                            runCatching { sendMessageInternal(A_CLSE, 1, remoteId, EMPTY_PAYLOAD) }
-                            result = closeBeforeDoneDone(
-                                SideloadFailureKind.PROTOCOL,
-                                "Recovery closed the sideload stream before DONEDONE"
-                            )
+                            result = transportClosed("Recovery closed the sideload stream before DONEDONE")
                         }
-
                         A_WRTE -> {
-                            val reqData = readData(reqHeader.dataLength)
-                            if (reqData == null) {
-                                result = fail(SideloadFailureKind.TRANSPORT, "Could not read sideload block request")
-                                continue@sideloadLoop
-                            }
-
-                            // ADB stream protocol requires an OKAY acknowledgement for every WRTE.
-                            sendMessageInternal(A_OKAY, 1, remoteId, EMPTY_PAYLOAD)
-
+                            val reqData = req.payload
+                            if (queued == null) sendMessageInternal(A_OKAY, localId, remoteId, EMPTY_PAYLOAD)
                             val ascii = runCatching {
                                 String(reqData, Charsets.US_ASCII).trimEnd('\u0000', ' ', '\r', '\n')
                             }.getOrNull().orEmpty()
 
                             if (ascii == "DONEDONE") {
-                                terminalState = SideloadTerminalState.TRANSFER_COMPLETE
                                 onProgress(100, "ADB Sideload · transfer completed")
                                 onLog("✅ Recovery sent DONEDONE — sideload stream completed.")
                                 onLog("ℹ️ DONEDONE does not confirm a successful ZIP install. Waiting for the return to Recovery and checking its final log.")
@@ -678,8 +654,7 @@ class AdbProtocol private constructor(
 
                             if (blockNum == -1) {
                                 onLog("ℹ️ Recovery reported that block requests are complete; waiting for DONEDONE...")
-                                sendMessageInternal(A_WRTE, 1, remoteId, EMPTY_PAYLOAD)
-                                result = readStreamAck()
+                                result = sendBlock(EMPTY_PAYLOAD)
                                 continue@sideloadLoop
                             }
 
@@ -701,8 +676,7 @@ class AdbProtocol private constructor(
                             val payload = ByteArray(payloadSize)
                             reader.readFullyAt(offset, payload)
 
-                            sendMessageInternal(A_WRTE, 1, remoteId, payload)
-                            result = readStreamAck()
+                            result = sendBlock(payload)
                             if (result != null) continue@sideloadLoop
 
                             coverage.acknowledge(blockNum)
@@ -721,42 +695,34 @@ class AdbProtocol private constructor(
                         }
 
                         else -> {
-                            if (reqHeader.dataLength > 0) readData(reqHeader.dataLength)
                             result = fail(
                                 SideloadFailureKind.PROTOCOL,
-                                "Unexpected ADB command in sideload stream: 0x${reqHeader.command.toString(16)}"
+                                "Unexpected ADB command in sideload stream: 0x${req.command.toString(16)}"
                             )
                         }
                     }
                 }
             }
 
-            when {
-                terminalState == SideloadTerminalState.TRANSFER_COMPLETE -> SideloadResult.TransferComplete
-                nearCompleteClosure != null -> requireNotNull(nearCompleteClosure)
-                cancelled -> {
-                    terminalState = SideloadTerminalState.CANCELLED
-                    onLog("⚠️ ADB Sideload cancelled")
-                    SideloadResult.Cancelled
-                }
-                else -> result ?: SideloadResult.Failed(
-                    SideloadFailureKind.TRANSPORT,
-                    "ADB Sideload finished without DONEDONE"
-                )
-            }
-        } catch (e: Exception) {
-            if (terminalState == SideloadTerminalState.TRANSFER_COMPLETE) {
-                SideloadResult.TransferComplete
-            } else if (nearCompleteClosure != null) {
-                requireNotNull(nearCompleteClosure)
-            } else if (cancelled) {
-                terminalState = SideloadTerminalState.CANCELLED
+            result ?: SideloadResult.Failed(SideloadFailureKind.PROTOCOL, "No final sideload result")
+          } catch (e: SideloadPacketWait.Disconnected) {
+            transportClosed(e.message.orEmpty())
+          } catch (e: CancellationException) {
+            onLog("⚠️ ADB Sideload cancelled")
+            SideloadResult.Cancelled
+          } catch (e: Exception) {
+            if (cancelled && !lost()) {
+                onLog("⚠️ ADB Sideload cancelled")
                 SideloadResult.Cancelled
             } else {
-                terminalState = SideloadTerminalState.FAILED
                 val message = e.message ?: e.javaClass.simpleName
                 onLog("ERROR Sideload: $message")
+                // Even at 100%, inactivity is not a Recovery close or an install verdict.
                 SideloadResult.Failed(SideloadFailureKind.TRANSPORT, message)
+            }
+          } finally {
+            if (remoteId > 0 && dispatcherGeneration.get() == generation && isConnected) {
+                acknowledgeRemoteClose(localId, remoteId)
             }
           }
         }

@@ -542,6 +542,7 @@ abstract class WirelessDaemonFixture {
     protected fun withWirelessServer(
         serve: (DataInputStream, OutputStream) -> Unit,
         banner: String = "device::",
+        maxdata: Int = 4096,
         exercise: (String, Int) -> Unit
     ) {
         val daemonKey = AdbKeyStore(temporary.newFolder()) {}.getOrCreateKeyPair()
@@ -560,7 +561,7 @@ abstract class WirelessDaemonFixture {
                         val tls = PairingTlsSocket.connectAsServer(socket, certificate, privateKey)
                         try {
                             val output = tls.outputStream()
-                            output.sendPacket("CNXN", 0x01000001, 4096, banner + "\u0000")
+                            output.sendPacket("CNXN", 0x01000001, maxdata, banner + "\u0000")
                             serve(DataInputStream(tls.inputStream()), output)
                         } finally {
                             tls.close()
