@@ -470,6 +470,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val transportSessionSequence = AtomicLong(0L)
     private val adbKeyDir: File = File(application.filesDir, "adbkeys")
     @Volatile internal var wirelessKeyRejected = false
+        private set
     @Volatile internal var wirelessDialTransient = false
         private set
     private val wirelessAdbKeys = AdbKeyStore(File(application.filesDir, "adb-wifi-keys")) { logFileOnly(it) }
