@@ -2505,7 +2505,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             if (expectedProtocol != null && proto !== expectedProtocol) failOperation(text(R.string.notice_adb_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
             if (!proto.pullFiles(remotePaths, localFile) { context.ensureActive() }) failOperation(text(R.string.notice_adb_pull))
-            if (expectedProtocol != null) confirmSuccess(text(R.string.adb_device_files_received, localFile.name))
+            confirmSuccess(text(R.string.adb_device_files_received, localFile.name))
         } != null
     }
 

@@ -69,7 +69,10 @@ class AdbProtocol private constructor(
     private var adbInterface: UsbInterface? = null
     @Volatile private var wirelessReady = false
 
-    @Volatile private var cancelled = false
+    private val transferGate = AdbTransferGate()
+    private var cancelled: Boolean
+        get() = transferGate.cancelled
+        set(value) { transferGate.cancelled = value }
     private var nextLocalId = 2
     private val deviceFeatures = linkedSetOf<String>()
     private var remoteBanner: String = ""
@@ -817,7 +820,7 @@ class AdbProtocol private constructor(
         if (!isConnected || sources.isEmpty()) return false
         cancelled = false
         return transferBatch(sources, "push", checkCancelled) { source ->
-            writePushSource(source, joinRemotePath(remoteDirectory, source.name), mode = 0x1A4)
+            writePushSource(source, joinRemotePath(remoteDirectory, source.name), mode = 0x1A4, checkCancelled = checkCancelled)
         }
     }
 
@@ -844,7 +847,7 @@ class AdbProtocol private constructor(
         )
     }
 
-    private fun writePushSource(source: PushSource, remotePath: String, mode: Int): Boolean {
+    private fun writePushSource(source: PushSource, remotePath: String, mode: Int, checkCancelled: () -> Unit = {}): Boolean {
         if (!isValidRemotePath(remotePath)) {
             onLog("❌ adb push: invalid remote path")
             return false
@@ -853,50 +856,63 @@ class AdbProtocol private constructor(
         onLog("-> adb push ${source.name} $remotePath")
         source.size?.let { onLog("Size: $it bytes") }
 
-        var stream: AdbStream? = null
+        fun checkTransfer() {
+            checkCancelled()
+            if (cancelled) throw CancellationException("ADB push cancelled")
+            if (!isConnected) throw IOException("ADB transport disconnected")
+        }
         try {
-            var sentBytes = 0L
-            val sync = source.openInput().use { input ->
-                if (cancelled || !isConnected) return false
-                val sync = openAdbStream("sync:") ?: return false
-                stream = sync
-                val spec = "$remotePath,$mode".toByteArray(Charsets.UTF_8)
-                if (!writeSyncRequest(sync, "SEND", spec)) return false
-
-                var lastProgress = -1
-                val buffer = ByteArray(SYNC_DATA_CHUNK)
-                while (!cancelled) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    if (read == 0) continue
-                    if (!writeSyncData(sync, "DATA", buffer, read)) return false
-                    sentBytes += read.toLong()
-                    source.size?.takeIf { it > 0 }?.let { total ->
-                        val progress = ((sentBytes * 100L) / total).toInt()
-                        if (progress >= 100 || progress / 10 != lastProgress / 10) {
-                            onLog("adb push: $progress% ($sentBytes/$total bytes)")
-                            lastProgress = progress
+            checkTransfer()
+            // Modern devices always get an adjacent staging file. SYNC-only recovery can
+            // still create a new destination; never use direct SEND for a known replacement.
+            val directNew = !supportsShellV2 && statRemotePath(remotePath, logMissing = false)?.exists == false
+            val bytes = AdbTransferIntegrity.publishPush(remotePath, directNew, transfer = { destination ->
+                source.openInput().use { input ->
+                    checkTransfer()
+                    val sync = openAdbStream("sync:") ?: return@use null
+                    try {
+                        val spec = "$destination,$mode".toByteArray(Charsets.UTF_8)
+                        if (!writeSyncRequest(sync, "SEND", spec)) return@use null
+                        var lastProgress = -1
+                        val sent = AdbTransferIntegrity.copyForSync(input, source.size, SYNC_DATA_CHUNK, ::checkTransfer,
+                            send = { data, n -> writeSyncData(sync, "DATA", data, n) }) { count ->
+                            source.size?.takeIf { it > 0 }?.let { total ->
+                                val progress = (count.toDouble() / total * 100).toInt()
+                                if (progress >= 100 || progress / 10 != lastProgress / 10) {
+                                    onLog("adb push: $progress% ($count/$total bytes)")
+                                    lastProgress = progress
+                                }
+                            }
                         }
+                        checkTransfer()
+                        if (!writeSyncIdAndInt(sync, "DONE", source.modifiedSeconds) || !readSyncStatus(sync, "adb push")) null else sent
+                    } finally {
+                        closeAdbStream(sync)
                     }
                 }
-                sync
-            }
-            if (cancelled) {
-                onLog("⚠️ adb push cancelled")
-                return false
-            }
-
-            if (!writeSyncIdAndInt(sync, "DONE", source.modifiedSeconds)) return false
-            val ok = readSyncStatus(sync, "adb push")
-            if (ok) onLog("✅ adb push completed: $remotePath ($sentBytes bytes)")
-            return ok
+            }, publish = { sibling, target ->
+                checkTransfer()
+                // -T prevents mv silently placing our file *inside* a directory. The explicit
+                // receipt is also required on legacy shell, which cannot report exit status.
+                val receipt = "NEKO_MOVED_" + java.util.UUID.randomUUID()
+                val cmd = "mv -fT -- ${shellQuote(sibling)} ${shellQuote(target)} && echo $receipt"
+                val result = runShellCommandForResult(cmd, logOutput = false, captureOutput = true)
+                (result.success && result.stdout.trim() == receipt).also { ok ->
+                    if (!ok) onLog("⚠️ adb push: atomic publication was not confirmed; inspect $target before retrying")
+                }
+            }, clean = { sibling ->
+                // Never clear cancellation or reconnect just to clean a staging file.
+                if (cancelled || !isConnected || !runCatching {
+                        runShellCommandForResult("rm -f -- ${shellQuote(sibling)}", logOutput = false).success
+                    }.getOrDefault(false)) onLog("ℹ️ adb push: staging file may remain at $sibling")
+            }) ?: return false
+            onLog("✅ adb push completed: $remotePath ($bytes bytes)")
+            return true
         } catch (error: CancellationException) {
             throw error
         } catch (e: Exception) {
             onLog("❌ adb push error: ${e.message ?: e.javaClass.simpleName}")
             return false
-        } finally {
-            stream?.let(::closeAdbStream)
         }
     }
 
@@ -977,7 +993,7 @@ class AdbProtocol private constructor(
         if (!isConnected || remotePaths.isEmpty()) return false
         cancelled = false
         checkCancelled()
-        if (remotePaths.size == 1) return pullFileInOperation(remotePaths.single(), localFile)
+        if (remotePaths.size == 1) return pullFileInOperation(remotePaths.single(), localFile, checkCancelled)
 
         if (!localFile.isDirectory) {
             onLog("❌ adb pull: destination must be a directory for multiple sources: ${localFile.absolutePath}")
@@ -987,7 +1003,7 @@ class AdbProtocol private constructor(
             val name = path.trimEnd('/').substringAfterLast('/')
             // A remote root, current directory or parent directory has no child name to append.
             val target = if (name.isEmpty() || name == "." || name == "..") localFile else File(localFile, name)
-            pullFileInOperation(path, target)
+            pullFileInOperation(path, target, checkCancelled)
         }
     }
 
@@ -1008,7 +1024,7 @@ class AdbProtocol private constructor(
         }
     }
 
-    private fun pullFileInOperation(remotePath: String, localFile: File): Boolean {
+    private fun pullFileInOperation(remotePath: String, localFile: File, checkCancelled: () -> Unit): Boolean {
         if (cancelled || !isConnected) return false
         val cleanRemote = remotePath
         if (!isValidRemotePath(cleanRemote)) {
@@ -1025,31 +1041,31 @@ class AdbProtocol private constructor(
 
         val isLink = (stat.mode and SYNC_MODE_IFMT) == SYNC_MODE_IFLNK
         if (isLink && statRemotePath("${cleanRemote.trimEnd('/')}/", logMissing = false)?.isDirectory == true) {
-            return pullDirectory(cleanRemote, localFile)
+            return pullDirectory(cleanRemote, localFile, checkCancelled)
         }
         return if (stat.isDirectory) {
-            pullDirectory(cleanRemote, localFile)
+            pullDirectory(cleanRemote, localFile, checkCancelled)
         } else {
             // Legacy STAT lstat reports the length of the link, whereas RECV reads the target.
-            pullFileSingle(cleanRemote, localFile, stat.size.takeUnless { isLink })
+            pullFileSingle(cleanRemote, localFile, stat.size.takeUnless { isLink }, checkCancelled)
         }
     }
 
-    private fun pullFileSingle(remotePath: String, localFile: File, expectedSize: Long?): Boolean {
-        val size = expectedSize ?: return pullFileSingleSync(remotePath, localFile, expectedSize)
+    private fun pullFileSingle(remotePath: String, localFile: File, expectedSize: Long?, checkCancelled: () -> Unit): Boolean {
+        val size = expectedSize ?: return pullFileSingleSync(remotePath, localFile, expectedSize, checkCancelled)
         if (!AdbCheckpointedPullPolicy.shouldUse(
                 isDeviceMode = peerMode == PeerMode.DEVICE,
                 supportsShellV2 = supportsShellV2,
                 fileSize = size
             )) {
-            return pullFileSingleSync(remotePath, localFile, expectedSize)
+            return pullFileSingleSync(remotePath, localFile, expectedSize, checkCancelled)
         }
 
         val stableStat = statRemotePath(remotePath, logMissing = false)
         if (stableStat == null) {
             if (!isConnected) return false
             onLog("ℹ️ adb pull: checkpoint preflight unavailable; using standard SYNC")
-            return pullFileSingleSync(remotePath, localFile, expectedSize)
+            return pullFileSingleSync(remotePath, localFile, expectedSize, checkCancelled)
         }
         if (!stableStat.isRegularFile || stableStat.size != size) {
             onLog("❌ adb pull: source changed during checkpoint preflight")
@@ -1059,20 +1075,20 @@ class AdbProtocol private constructor(
         if (!checkpointedPullRangeToolAvailable()) {
             if (!isConnected) return false
             onLog("ℹ️ adb pull: target Toybox lacks byte-range dd; using standard SYNC")
-            return pullFileSingleSync(remotePath, localFile, expectedSize)
+            return pullFileSingleSync(remotePath, localFile, expectedSize, checkCancelled)
         }
 
         val remoteSha256 = remoteSha256(remotePath)
         if (remoteSha256 == null) {
             if (!isConnected) return false
             onLog("ℹ️ adb pull: remote SHA-256 unavailable; using standard SYNC")
-            return pullFileSingleSync(remotePath, localFile, expectedSize)
+            return pullFileSingleSync(remotePath, localFile, expectedSize, checkCancelled)
         }
 
-        return pullFileCheckpointed(remotePath, localFile, stableStat, remoteSha256)
+        return pullFileCheckpointed(remotePath, localFile, stableStat, remoteSha256, checkCancelled)
     }
 
-    private fun pullFileSingleSync(remotePath: String, localFile: File, expectedSize: Long?): Boolean {
+    private fun pullFileSingleSync(remotePath: String, localFile: File, expectedSize: Long?, checkCancelled: () -> Unit): Boolean {
         val cleanRemote = remotePath
         val parent = localFile.parentFile
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
@@ -1128,7 +1144,7 @@ class AdbProtocol private constructor(
                                 return false
                             }
                             raf.fd.sync()
-                            FilePublication.replace(tempFile, localFile)
+                            transferGate.commit(checkCancelled) { FilePublication.replace(tempFile, localFile) }
                             onLog("✅ adb pull completed: ${localFile.absolutePath} ($receivedBytes bytes)")
                             return true
                         }
@@ -1181,24 +1197,12 @@ class AdbProtocol private constructor(
         return AdbCheckpointedPullPolicy.parseSha256Sum(result.stdout)
     }
 
-    private fun localSha256(file: File): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(256 * 1024)
-        file.inputStream().buffered().use { input ->
-            while (true) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     private fun pullFileCheckpointed(
         remotePath: String,
         localFile: File,
         stableStat: SyncStat,
-        remoteSha256: String
+        remoteSha256: String,
+        checkCancelled: () -> Unit
     ): Boolean {
         val parent = localFile.absoluteFile.parentFile
         if (parent == null || (!parent.exists() && !parent.mkdirs())) {
@@ -1226,7 +1230,7 @@ class AdbProtocol private constructor(
                 var committed = raf.length()
                 if (!AdbCheckpointedPullPolicy.isValidCheckpointLength(stableStat.size, committed)) {
                     onLog("⚠️ adb pull: invalid old checkpoint; restarting from byte 0")
-                    raf.setLength(0L)
+                    transferGate.commit(checkCancelled) { raf.setLength(0L) }
                     raf.fd.sync()
                     committed = 0L
                 }
@@ -1276,21 +1280,23 @@ class AdbProtocol private constructor(
                     return false
                 }
 
+                transferGate.check(checkCancelled)
                 val after = statRemotePath(remotePath, logMissing = false)
+                transferGate.check(checkCancelled)
                 if (after == null) {
                     onLog("⚠️ adb pull: final source STAT unavailable; completed checkpoint preserved")
                     return false
                 }
                 if (!after.isRegularFile || after.size != stableStat.size || after.mtime != stableStat.mtime) {
-                    raf.setLength(0L)
+                    transferGate.commit(checkCancelled) { raf.setLength(0L) }
                     raf.fd.sync()
                     onLog("❌ adb pull: remote source changed while reading; checkpoint discarded")
                     return false
                 }
 
-                val localSha256 = localSha256(checkpoint)
+                val localSha256 = AdbTransferIntegrity.sha256(checkpoint) { transferGate.check(checkCancelled) }
                 if (!localSha256.equals(remoteSha256, ignoreCase = true)) {
-                    raf.setLength(0L)
+                    transferGate.commit(checkCancelled) { raf.setLength(0L) }
                     raf.fd.sync()
                     onLog("❌ adb pull: SHA-256 mismatch; checkpoint discarded")
                     onLog("Remote SHA-256: " + remoteSha256)
@@ -1300,9 +1306,12 @@ class AdbProtocol private constructor(
                 onLog("✅ adb pull SHA-256 verified: " + localSha256)
             }
 
-            FilePublication.replace(checkpoint, localFile)
+            transferGate.commit(checkCancelled) { FilePublication.replace(checkpoint, localFile) }
             onLog("✅ adb pull completed: " + localFile.absolutePath + " (" + stableStat.size + " bytes)")
             true
+        } catch (cancel: CancellationException) {
+            onLog("⚠️ adb pull cancelled; completed checkpoint ranges were preserved")
+            throw cancel
         } catch (error: Exception) {
             onLog("❌ adb pull checkpoint error: " + (error.message ?: error.javaClass.simpleName))
             false
@@ -1400,7 +1409,7 @@ class AdbProtocol private constructor(
         }
     }
 
-    private fun pullDirectory(remoteDir: String, localDir: File): Boolean {
+    private fun pullDirectory(remoteDir: String, localDir: File, checkCancelled: () -> Unit): Boolean {
         if (cancelled || !isConnected) return false
 
         if (localDir.exists() && localDir.isFile) {
@@ -1463,7 +1472,7 @@ class AdbProtocol private constructor(
             }
             val stat = statRemotePath(remoteFile, logMissing = false)
             onLog("ℹ️ adb pull file ${pulled + 1}/${files.size}: $cleanRelative")
-            if (!pullFileSingle(remoteFile, localTarget, stat?.size?.takeIf { it >= 0L })) return false
+            if (!pullFileSingle(remoteFile, localTarget, stat?.size?.takeIf { it >= 0L }, checkCancelled)) return false
             pulled++
         }
 
