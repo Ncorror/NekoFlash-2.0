@@ -1265,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
 
         val shellLine = when {
             type == "adb" && lowerCmd == "shell" -> ""
-            type == "adb" && lowerCmd.startsWith("shell ") -> cleanCmd.substringAfterWord("shell").trimStart()
+            type == "adb" && lowerCmd.startsWith("shell ") -> AdbShellCommandText.remote(cleanCmd.substringAfterWord("shell").trimStart())
             type == "adb" -> cleanCmd
             else -> cleanRaw
         }
@@ -1855,7 +1855,7 @@ class MainActivity : AppCompatActivity() {
 
             "shell" -> {
                 val shellCommand = clean.substringAfterWord("shell").trim()
-                adbShellAction(shellCommand)
+                adbShellAction(shellCommand, explicitShell = true)
             }
 
             "exec" -> {
@@ -1959,18 +1959,20 @@ class MainActivity : AppCompatActivity() {
      * A shell command, with an unquoted `> file` / `>> file` saved on this phone. The file is
      * resolved exactly like an `adb pull` destination: relative to /sdcard/Download/NekoFlash.
      */
-    private fun adbShellAction(command: String): TerminalAction? {
+    private fun adbShellAction(command: String, explicitShell: Boolean = false): TerminalAction? {
+        fun deviceText(raw: String) = if (explicitShell) AdbShellCommandText.remote(raw) else raw
         return when (val parsed = AdbShellRedirectPolicy.parse(command)) {
-            AdbShellRedirectPolicy.Parsed.None -> TerminalAction.AdbShell(command)
+            AdbShellRedirectPolicy.Parsed.None -> TerminalAction.AdbShell(deviceText(command))
             is AdbShellRedirectPolicy.Parsed.Invalid -> {
                 viewModel.log("❌ ${parsed.reason}")
                 null
             }
             is AdbShellRedirectPolicy.Parsed.Redirect -> {
+                val remote = deviceText(parsed.command)
                 val file = resolveTerminalOutputFile(
-                    parsed.target, AdbShellRedirectPolicy.defaultFileName(parsed.command)
+                    parsed.target, AdbShellRedirectPolicy.defaultFileName(remote)
                 ) ?: return null
-                TerminalAction.AdbShell(parsed.command, AdbProtocol.ShellRedirect(file, parsed.append))
+                TerminalAction.AdbShell(remote, AdbProtocol.ShellRedirect(file, parsed.append))
             }
         }
     }
