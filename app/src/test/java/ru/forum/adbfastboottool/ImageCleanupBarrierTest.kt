@@ -63,4 +63,21 @@ class ImageCleanupBarrierTest {
         assertEquals(0L, finished.count)
         assertTrue(closedBeforeFinish.get())
     }
+    @Test fun rejectedCloseDispatcherCannotStrandOrDoubleRunTheClose() {
+        for (startThenThrow in listOf(false, true)) {
+            val caller = Thread.currentThread()
+            val n = java.util.concurrent.atomic.AtomicInteger()
+            val actual = java.util.concurrent.atomic.AtomicReference<Thread>()
+            val pending = ImportCancellation { action ->
+                if (startThenThrow) thread { action() }
+                throw java.util.concurrent.RejectedExecutionException("closed fixture dispatcher")
+            }
+            pending.attachInputAbort { actual.set(Thread.currentThread()); n.incrementAndGet() }
+            assertTrue(pending.cancel())
+            pending.finishInput()
+            assertEquals(1, n.get())
+            assertNotSame(caller, actual.get())
+        }
+    }
+
 }

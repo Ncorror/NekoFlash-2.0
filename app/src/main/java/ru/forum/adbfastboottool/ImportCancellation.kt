@@ -2,6 +2,7 @@ package ru.forum.adbfastboottool
 
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Phaser
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Cancellation and publication share one ordering point. A published file wins a late cancel. */
 internal class ImportCancellation(private val closeOffThread: (() -> Unit) -> Unit = { it() }) {
@@ -32,11 +33,21 @@ internal class ImportCancellation(private val closeOffThread: (() -> Unit) -> Un
         return true
     }
     private fun dispatchClose(action: () -> Unit) {
-        try {
-            closeOffThread { try { runCatching(action) } finally { closes.arriveAndDeregister() } }
-        } catch (e: RuntimeException) {
-            closes.arriveAndDeregister()
-            throw e
+        val claimed = AtomicBoolean()
+        val close = {
+            if (claimed.compareAndSet(false, true)) {
+                try { runCatching(action) } finally { closes.arriveAndDeregister() }
+            }
+            Unit
+        }
+        try { closeOffThread(close) } catch (rejected: RuntimeException) {
+            // If dispatch was rejected there may be a provider read to unblock.
+            // Never run its close inline on the cancel UI; never count a close twice.
+            if (!claimed.get()) try { Thread(close, "image-input-close").start() } catch (failure: Throwable) {
+                if (claimed.compareAndSet(false, true)) closes.arriveAndDeregister()
+                failure.addSuppressed(rejected)
+                throw failure
+            }
         }
     }
     /** IO worker only, after the last open/read/write; never wait inside cancel() or on UI. */
