@@ -121,34 +121,60 @@ class AdbPacketDispatcher(
     )
 
     private fun loop() {
-        while (running.get()) {
-            when (val result = source(readSliceMs)) {
-                is ReadResult.PacketReady -> {
-                    packetsRead.incrementAndGet()
-                    lastPacketAtNs = result.packet.receivedAtNs
-                    if (!queue.offer(result.packet)) {
-                        fail(FailureCode.QUEUE_OVERFLOW, "ADB dispatcher queue capacity=$queueCapacity exceeded")
-                        break
-                    }
-                    wakeConsumer()
-                }
-                ReadResult.Timeout -> {
-                    readTimeouts.incrementAndGet()
-                    try {
-                        Thread.sleep(20L)
-                    } catch (_: InterruptedException) {
-                        if (!running.get()) break
-                    }
-                }
-                is ReadResult.Failed -> {
-                    fail(result.code, result.message)
+        try {
+            while (running.get()) {
+                val result = try {
+                    source(readSliceMs)
+                } catch (_: InterruptedException) {
+                    handleReaderInterrupt()
                     break
                 }
-                ReadResult.Closed -> break
+                if (!running.get()) break
+                when (result) {
+                    is ReadResult.PacketReady -> {
+                        packetsRead.incrementAndGet()
+                        lastPacketAtNs = result.packet.receivedAtNs
+                        if (!queue.offer(result.packet)) {
+                            fail(FailureCode.QUEUE_OVERFLOW, "ADB dispatcher queue capacity=$queueCapacity exceeded")
+                            break
+                        }
+                        wakeConsumer()
+                    }
+                    ReadResult.Timeout -> {
+                        readTimeouts.incrementAndGet()
+                        try {
+                            Thread.sleep(20L)
+                        } catch (_: InterruptedException) {
+                            handleReaderInterrupt()
+                            break
+                        }
+                    }
+                    is ReadResult.Failed -> {
+                        fail(result.code, result.message)
+                        break
+                    }
+                    ReadResult.Closed -> break
+                }
             }
+        } finally {
+            // Even a programming error in the packet source or failure callback must
+            // release an operation consumer. Do not mask the unexpected exception.
+            running.set(false)
+            wakeConsumer()
         }
-        running.set(false)
-        wakeConsumer()
+    }
+
+    private fun handleReaderInterrupt() {
+        try {
+            // stop() records the normal shutdown before interrupting the reader, which
+            // may currently be blocked in either source() or the idle backoff. An
+            // unsolicited interruption, on the other hand, is a genuine transport fault.
+            if (running.compareAndSet(true, false)) {
+                fail(FailureCode.DISPATCHER_STOPPED, "ADB dispatcher reader interrupted unexpectedly")
+            }
+        } finally {
+            Thread.currentThread().interrupt()
+        }
     }
 
     private fun fail(code: FailureCode, message: String) {
