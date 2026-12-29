@@ -189,6 +189,37 @@ class P1IndependentFastbootWireTest {
             DeviceSessionStore.viewModelStore.clear()
         }
     }
+    @Test fun scriptShortAndLongSparseLimitsConstrainEveryActualDownload() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        val vm = DeviceSessionStore.get(RuntimeEnvironment.getApplication())
+        val exec = DeviceViewModel::class.java.declaredMethods.single { it.name == "executeScriptFastbootCommand" }
+            .apply { isAccessible = true }
+        val payload = tmp.newFile("test.img").apply { writeBytes(ByteArray(64 * 1024) { (it * 17).toByte() }) }
+        fun script(args: List<String>, proto: FastbootProtocol): FastbootShellBridge.Result {
+            val lifetime = Job()
+            return try {
+                exec.invoke(vm, args + listOf("flash", "boot_b", payload.name), tmp.root, proto, lifetime, { Unit })
+                    as FastbootShellBridge.Result
+            } finally { lifetime.cancel() }
+        }
+        try {
+            for (option in listOf(listOf("-S", "9K"), listOf("-S9K"), listOf("--sparse-limit", "9K"),
+                                  listOf("--sparse-limit=9K"))) {
+                val (p, peer) = fixture()
+                // Device accepts the whole raw file; only the script's -S can force splitting.
+                peer.maxDownload = 128 * 1024
+                val result = script(option, p)
+                assertEquals(result.lines.toString(), 0, result.exitCode)
+                assertTrue(peer.transfers.size > 1)
+                assertTrue(peer.transfers.all { it.size in 1..(9 * 1024) })
+                assertEquals(peer.transfers.size, peer.commands.count { it == "flash:boot_b" })
+            }
+            val (p, peer) = fixture()
+            assertNotEquals(0, script(listOf("--sparse-limit=bad"), p).exitCode)
+            assertTrue(peer.commands.isEmpty())
+        } finally { DeviceSessionStore.viewModelStore.clear(); shadowOf(Looper.getMainLooper()).idle() }
+    }
+
     private fun withQueuePeer(test: (DeviceViewModel, Peer) -> Unit) {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         val vm = DeviceSessionStore.get(RuntimeEnvironment.getApplication())

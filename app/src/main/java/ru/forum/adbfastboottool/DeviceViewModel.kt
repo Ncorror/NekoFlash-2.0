@@ -1555,16 +1555,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     index += 2
                 }
                 values[index] == "-w" -> { wipe = true; index++ }
-                values[index] == "-S" || values[index].startsWith("-S") -> {
-                    val raw = if (values[index] == "-S") {
-                        values.getOrNull(index + 1) ?: return usageError(text(R.string.notice_option_value, "-S"))
-                    } else values[index].substring(2)
+                values[index].startsWith("-S") || values[index] == "--sparse-limit" ||
+                    values[index].startsWith("--sparse-limit=") -> {
+                    val token = values[index]
+                    val separate = token == "-S" || token == "--sparse-limit"
+                    val raw = when {
+                        separate -> values.getOrNull(index + 1) ?: return usageError(text(R.string.notice_option_value, token))
+                        token.startsWith("--sparse-limit=") -> token.substringAfter('=')
+                        else -> token.substring(2)
+                    }
                     sparseLimit = try {
                         FastbootFlashImage.parseLimit(raw)
                     } catch (_: IllegalArgumentException) {
                         return usageError(text(R.string.notice_sparse_limit, raw))
                     }
-                    index += if (values[index] == "-S") 2 else 1
+                    index += if (separate) 2 else 1
                 }
                 values[index] == "--fs-options" || values[index].startsWith("--fs-options=") -> {
                     val raw = if (values[index] == "--fs-options") {
