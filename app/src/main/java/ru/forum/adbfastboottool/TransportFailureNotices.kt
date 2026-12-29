@@ -6,7 +6,7 @@ package ru.forum.adbfastboottool
  * the protocol may register a failure while still holding its transaction lock. */
 internal class TransportFailureNotices {
     enum class Action { TRANSFER, SHELL, FASTBOOT, OTHER }
-    enum class Link { WIFI_LOST, WIFI_ADB_STOPPED, USB_ADB_STOPPED, USB_DETACHED, FASTBOOT_STOPPED }
+    enum class Link { WIFI_LOST, WIFI_ADB_STOPPED, USB_ADB_STOPPED, USB_OUT_UNCONFIRMED, USB_DETACHED, FASTBOOT_STOPPED }
     data class Cause(val link: Link, val commandUnconfirmed: Boolean = false)
     data class Evidence(val cause: Cause, val completed: Int? = null, val total: Int? = null,
                         val publicationUnconfirmed: Boolean = false, val stepSummary: String? = null)
@@ -27,8 +27,11 @@ internal class TransportFailureNotices {
 
     /** Return a standalone notice only if no matching operation can own this event. */
     @Synchronized fun observe(generation: Long, cause: Cause, detachCancelsOwner: Boolean = false): Cause? {
-        if (announcedGeneration?.let { it >= generation } == true || active?.let { it.generation > generation } == true) return null
         val owner = active
+        if (owner?.let { it.generation > generation } == true || announcedGeneration?.let { it > generation } == true) return null
+        // A confirmed OS detach cancelling this owner is fresh evidence even if an earlier
+        // operation already reported a protocol problem on the same connection.
+        if (announcedGeneration == generation && !(detachCancelsOwner && owner?.generation == generation)) return null
         if (owner?.generation == generation) {
             owner.signal = combine(owner.signal, cause)
             if (detachCancelsOwner) owner.detachCancelledOwner = true
@@ -49,8 +52,12 @@ internal class TransportFailureNotices {
         active = null
         val evidence = owner.operationFailure
         val signal = combine(owner.signal, evidence?.cause) ?: return null
-        if (announcedGeneration == owner.generation) return null
-        announcedGeneration = owner.generation
+        // Each operation has its own receipt. A write error need not stop the reader and
+        // must never discard another operation's failure/partial result on this generation.
+        val attributed = (failed && evidence != null) || (cancelled && owner.detachCancelledOwner)
+        if (!attributed && announcedGeneration == owner.generation) return null
+        // OUT alone does not establish a lost connection. A later real unplug is independent.
+        if (signal.link != Link.USB_OUT_UNCONFIRMED) announcedGeneration = owner.generation
         return when {
             failed && evidence != null -> Resolution(owner.action, related = evidence.copy(cause = signal))
             cancelled && owner.detachCancelledOwner -> Resolution(owner.action, related = evidence?.copy(cause = signal) ?: Evidence(signal))
@@ -61,7 +68,7 @@ internal class TransportFailureNotices {
     private fun combine(previous: Cause?, next: Cause?): Cause? {
         if (previous == null || next == null) return previous ?: next
         // USB broadcast establishes physical loss. A protocol timeout alone does not.
-        val link = if (previous.link == Link.USB_DETACHED) previous.link else next.link
+        val link = if (previous.link == Link.USB_DETACHED || next.link == Link.USB_OUT_UNCONFIRMED) previous.link else next.link
         return Cause(link, previous.commandUnconfirmed || next.commandUnconfirmed)
     }
 }

@@ -80,4 +80,29 @@ class TransportFailureNoticesTest {
         notices.observe(2, usb, detachCancelsOwner = false)
         assertEquals(usb, notices.finish("local-stop", false, true)?.independent)
     }
+
+    @Test fun failedSecondOperationOnSameTransportKeepsItsOwnPartialReceipt() {
+        val lostUsb = Cause(Link.USB_ADB_STOPPED)
+        notices.start(15, "first", Action.TRANSFER)
+        notices.failed("first", Evidence(lostUsb))
+        assertEquals(lostUsb, notices.finish("first", true, false)?.related?.cause)
+        notices.start(15, "second", Action.TRANSFER)
+        assertNull(notices.observe(15, lostUsb)) // Late first callback.
+        val other = Evidence(Cause(Link.USB_OUT_UNCONFIRMED), 2, 4)
+        notices.failed("second", other)
+        assertEquals(other, notices.finish("second", true, false)?.related)
+    }
+
+    @Test fun independentUsbOutFailuresDoNotConsumeLaterPhysicalUnplug() {
+        val out = Cause(Link.USB_OUT_UNCONFIRMED)
+        for (i in 0..1) {
+            val id = "write$i"
+            notices.start(16, id, Action.TRANSFER)
+            notices.failed(id, Evidence(out, i, 3))
+            assertEquals(i, notices.finish(id, true, false)?.related?.completed)
+        }
+        val unplug = Cause(Link.USB_DETACHED)
+        assertEquals(unplug, notices.observe(16, unplug))
+        assertNull(notices.observe(16, unplug))
+    }
 }

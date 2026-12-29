@@ -1086,6 +1086,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun adbCause(proto: AdbProtocol, code: AdbPacketDispatcher.FailureCode) = TransportFailureNotices.Cause(
         when {
+            !proto.isWireless && code == AdbPacketDispatcher.FailureCode.USB_OUT_FAILED ->
+                TransportFailureNotices.Link.USB_OUT_UNCONFIRMED
             !proto.isWireless -> TransportFailureNotices.Link.USB_ADB_STOPPED
             code == AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED -> TransportFailureNotices.Link.WIFI_LOST
             else -> TransportFailureNotices.Link.WIFI_ADB_STOPPED
@@ -1096,6 +1098,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             TransportFailureNotices.Link.WIFI_LOST -> R.string.adb_wifi_lost
             TransportFailureNotices.Link.WIFI_ADB_STOPPED -> R.string.link_wifi_adb_stopped
             TransportFailureNotices.Link.USB_ADB_STOPPED -> R.string.link_usb_adb_stopped
+            TransportFailureNotices.Link.USB_OUT_UNCONFIRMED -> R.string.link_usb_write_unconfirmed
             TransportFailureNotices.Link.USB_DETACHED -> R.string.link_usb_detached
             TransportFailureNotices.Link.FASTBOOT_STOPPED -> R.string.link_fastboot_stopped
         })
