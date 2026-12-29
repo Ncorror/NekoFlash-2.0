@@ -11,6 +11,9 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 
+/** Never truncate an inode with another published name (e.g. an earlier result hard-linked into staging). */
+internal fun mayReclaimImageStagingBlocks(linkCount: Long): Boolean = linkCount == 1L
+
 /** Called only in the newly allocated, unpublished batch for this run, never on a user result. */
 internal fun discardImageStagingEntry(entry: Path) {
     if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
@@ -41,7 +44,7 @@ internal fun discardImageStagingEntry(entry: Path) {
             // No other name may refer to this inode (e.g. a hard link to an earlier
             // result). No path is opened with O_TRUNC. Reclaim *before* removing
             // the name: Android shared storage can reject I/O on open unlinked FDs.
-            if (owned.st_nlink == 1L) Os.ftruncate(fd, 0)
+            if (mayReclaimImageStagingBlocks(owned.st_nlink)) Os.ftruncate(fd, 0)
         }
     } catch (e: Exception) {
         failure = e

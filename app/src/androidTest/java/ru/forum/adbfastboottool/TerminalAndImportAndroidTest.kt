@@ -1622,14 +1622,29 @@ class TerminalAndImportAndroidTest {
                         check(staged.mkdir())
                         val image = File(staged, "raw.img").apply { writeBytes(ByteArray(1024 * 1024) { 1 }) }
                         held = java.io.RandomAccessFile(image, "r")
-                        // Rollback must not truncate an old result through either kind of link.
-                        android.system.Os.link(prior.path, File(staged, "hard.img").path)
+                        // Rollback must preserve an earlier result through links.
+                        // The installed runner is deliberately unprivileged: SELinux may
+                        // forbid app_data_file hard links (observed on API 26 and 34).
+                        // Exercise the real hard link whenever permitted; the host JVM
+                        // and native regressions always cover multi-link ownership.
+                        val hard = File(staged, "hard.img")
+                        try {
+                            android.system.Os.link(prior.path, hard.path)
+                            assertTrue(android.system.Os.stat(prior.path).st_nlink > 1L)
+                        } catch (error: android.system.ErrnoException) {
+                            if (error.errno != android.system.OsConstants.EACCES &&
+                                error.errno != android.system.OsConstants.EPERM) throw error
+                            android.util.Log.i("NekoFlashTest", "Hard-link fixture denied by platform: errno=" + error.errno +
+                                "; host ownership regressions remain mandatory")
+                            assertFalse(hard.exists())
+                        }
                         android.system.Os.symlink(prior.path, File(staged, "sym.img").path)
                         check(lateCancel.cancel())
                         image.length()
                     })
             }.exceptionOrNull()
-            assertTrue(lateError is java.util.concurrent.CancellationException)
+            assertTrue("Expected cancel after successful fixture setup; got " + lateError?.stackTraceToString(),
+                lateError is java.util.concurrent.CancellationException && lateError.suppressed.isEmpty())
             val stat = android.system.Os.fstat(requireNotNull(held).fd)
             assertEquals(0L, stat.st_size)
             // Some filesystems account for inode metadata even on an empty file.

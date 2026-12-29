@@ -63,6 +63,29 @@ def check_extract(exe, work):
             assert st.st_size == 0 and st.st_blocks == 0, (st.st_size, st.st_blocks)
 
 
+def check_hard_link(exe, work):
+    # A name may be hard-linked by another local reader. The original inode
+    # must not be truncated through the staged name when publication fails.
+    destination = work / "qa.img"
+    destination.write_bytes(b"untouched")
+    retained = work / "retained.img"
+    with subprocess.Popen([exe, "img2simg", "-", destination], stdin=subprocess.PIPE,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as p:
+        p.stdin.write(DATA)
+        p.stdin.flush()
+        partial, = work.glob("qa.img.part-*")
+        os.link(partial, retained)
+        before = retained.read_bytes()
+        assert before and os.stat(retained).st_nlink == 2
+        # The writer is blocked reading another input block. Request cancel.
+        p.terminate()
+        p.stdin.close()
+        assert p.wait(8) == 130, p.stderr.read()
+        assert destination.read_bytes() == b"untouched" and not partial.exists()
+        assert retained.read_bytes() == before and os.stat(retained).st_nlink == 1
+        retained.unlink()
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         work = Path(d)
@@ -72,6 +95,7 @@ def main():
         for interrupt in (False, True):
             check_encoder(exe, work, interrupt)
         check_extract(exe, work)
+        check_hard_link(exe, work)
         print("PASS encoder and extractor rollback: no held blocks, previous destination preserved")
 
 
