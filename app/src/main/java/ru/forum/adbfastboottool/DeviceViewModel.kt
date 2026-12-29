@@ -76,7 +76,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private class OperationAbort(val outcome: OperationOutcome, val evidence: TransportFailureNotices.Evidence? = null) :
         RuntimeException(null, null, false, false)
 
-    private class OperationContext(val admittedAdb: AdbProtocol?, private val recordConfirmedSuccess: (String) -> Unit) {
+    private class OperationContext(val admittedAdb: AdbProtocol?, val action: TransportFailureNotices.Action,
+                                   private val recordConfirmedSuccess: (String) -> Unit) {
         fun confirmSuccess(message: String) = recordConfirmedSuccess(message)
 
         fun failOperation(message: String): Nothing =
@@ -1116,18 +1117,36 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             TransportFailureNotices.Action.SHELL -> R.string.link_shell_interrupted
             TransportFailureNotices.Action.FASTBOOT, TransportFailureNotices.Action.OTHER -> R.string.link_operation_interrupted
         }, reason)
-        val batch = if (evidence.completed != null && evidence.total != null)
-            text(R.string.link_completed_sources, message, evidence.completed, evidence.total) else message
-        val published = if (evidence.publicationUnconfirmed) text(R.string.link_publish_unconfirmed, batch) else batch
-        return evidence.stepSummary?.let { text(R.string.link_detail, published, it) } ?: published
+        val transfer = withTransferReceipt(message, evidence.completed, evidence.total, evidence.publicationUnconfirmed)
+        return evidence.stepSummary?.let { text(R.string.link_detail, transfer, it) } ?: transfer
+    }
+
+    private fun withTransferReceipt(message: String, completed: Int?, total: Int?, publicationUnconfirmed: Boolean): String {
+        val batch = if (completed != null && total != null)
+            text(R.string.link_completed_sources, message, completed, total) else message
+        return if (publicationUnconfirmed) text(R.string.link_publish_unconfirmed, batch) else batch
     }
 
     private fun OperationContext.verifyAdbResult(proto: AdbProtocol, result: AdbProtocol.OperationOutcome,
                                                   fallback: String) {
         if (result.success) return
-        val code = result.transportFailure ?: failOperation(fallback)
-        failTransport(fallback, TransportFailureNotices.Evidence(adbCause(proto, code),
-            result.completedSources, result.totalSources, result.publicationUnconfirmed))
+        val code = result.transportFailure
+        if (code != null) {
+            failTransport(fallback, TransportFailureNotices.Evidence(adbCause(proto, code),
+                result.completedSources, result.totalSources, result.publicationUnconfirmed))
+        }
+        // A stream can time out/close on an otherwise live connection. No disconnect
+        // banner or automatic retry; retain operation and publication uncertainty.
+        val detail = result.streamIssue?.let { issue ->
+            val reason = text(when (issue) {
+                AdbProtocol.StreamIssue.NO_ACK -> R.string.link_peer_no_ack
+                AdbProtocol.StreamIssue.PEER_CLOSED -> R.string.link_peer_closed
+                AdbProtocol.StreamIssue.READ_TIMEOUT -> R.string.link_read_timeout
+            })
+            text(if (action == TransportFailureNotices.Action.SHELL) R.string.link_shell_interrupted
+                else R.string.link_transfer_interrupted, reason)
+        } ?: fallback
+        failOperation(withTransferReceipt(detail, result.completedSources, result.totalSources, result.publicationUnconfirmed))
     }
 
     private fun OperationContext.failFastbootResult(proto: FastbootProtocol, fallback: String): Nothing {
@@ -3704,7 +3723,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 finishDispatcher = Dispatchers.IO
             ) {
-                val context = OperationContext(admittedAdb) { message -> confirmOperationSuccess(task, message) }
+                val context = OperationContext(admittedAdb, failureAction) { message -> confirmOperationSuccess(task, message) }
                 try {
                     // This body can start only after the service acknowledges startForeground.
                     preparation.get()

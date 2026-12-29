@@ -832,6 +832,9 @@ This cannot be undone.</string>
     <string name="link_detail">%1$s %2$s</string>
     <string name="link_no_steps">none</string>
     <string name="link_plan_receipt">Completed: %1$s. Unconfirmed: %2$s. Not attempted: %3$s.</string>
+    <string name="link_peer_no_ack">The device did not acknowledge the request. Check the device before retrying.</string>
+    <string name="link_peer_closed">The device closed the ADB stream. Check the device before retrying.</string>
+    <string name="link_read_timeout">The device did not respond in time. Check the device before retrying.</string>
     <string name="link_completed_sources">%1$s Completed: %2$d of %3$d selected items.</string>
     <string name="adb_wifi_lost_short">Wi-Fi disconnected</string>
     <string name="adb_device_files_clear">Clear selection</string>
