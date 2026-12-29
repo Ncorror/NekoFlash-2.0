@@ -336,7 +336,11 @@
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>
         <item>@string/terminal_tools_guide</item>
-        <item>Commands run on the Android host through /system/bin/sh and the device PATH.</item>
+        <item>Local Bash: for i in {1..3}; do echo $i; done</item>
+        <item>Remote sh: adb shell for i in 1 2 3; do echo $i; done</item>
+        <item>Or quote the whole remote command: adb shell \"for i in 1 2 3; do echo $i; done\"</item>
+        <item>Place > inside those quotes to write on the device; outside them to save stdout on this phone.</item>
+        <item>Local commands use bundled Bash with the Android PATH. Use sh for the system shell.</item>
         <item>Use the Android binaries available to the app; working directory starts in the NekoFlash workspace.</item>
         <item>Examples: pwd, ls, cd, getprop, id, uname, df, ps, toybox.</item>
         <item>Use adb shell &lt;command&gt; for the connected Android device.</item>

@@ -336,7 +336,11 @@
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>
         <item>@string/terminal_tools_guide</item>
-        <item>Команды выполняются на Android-хосте через /system/bin/sh и системный PATH устройства.</item>
+        <item>Локальный Bash: for i in {1..3}; do echo $i; done</item>
+        <item>Удалённый sh: adb shell for i in 1 2 3; do echo $i; done</item>
+        <item>Всю удалённую команду можно заключить в кавычки: adb shell \"for i in 1 2 3; do echo $i; done\"</item>
+        <item>Знак > внутри внешних кавычек записывает на устройстве, снаружи сохраняет вывод на этом телефоне.</item>
+        <item>Локальные команды выполняет встроенный Bash с системным PATH Android. Для системной оболочки введи sh.</item>
         <item>Используются системные бинарные файлы Android, доступные приложению; начальная папка — рабочая папка NekoFlash.</item>
         <item>Примеры: pwd, ls, cd, getprop, id, uname, df, ps, toybox.</item>
         <item>Используйте adb shell &lt;команда&gt; для выполнения на подключённом Android-устройстве.</item>

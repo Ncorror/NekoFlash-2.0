@@ -367,7 +367,9 @@ internal class LocalShell(
         onShellPreview: (String) -> Unit,
         checkCancelled: () -> Unit,
     ): Output = coroutineScope {
-        val executable = shellExecutable
+        // Bare command lines get Bash syntax when our APK tools are installed.
+        // Explicit sh/su PTYs and the Android Fastboot shim still use platform sh.
+        val executable = tools?.bash ?: shellExecutable
         require(executable.isFile && executable.canExecute()) { "System shell is unavailable: ${executable.path}" }
         val shellPath = executable.absolutePath
         val workingDirectory = cwd?.takeIf(File::isDirectory) ?: activeHome
@@ -392,7 +394,7 @@ internal class LocalShell(
             }
             if (bridge != null) {
                 val dollar = '$'
-                val shim = """#!$shellPath
+                val shim = """#!${shellExecutable.absolutePath}
 if [ -z "${dollar}NEKOFLASH_FASTBOOT_PORT" ]; then
   echo 'NekoFlash: Fastboot bridge is unavailable' >&2
   exit 125
@@ -872,7 +874,7 @@ esac
         )
         val COMMANDS = setOf("pwd", "ls", "cd", "find", "grep", "cp", "mv", "mkdir", "cat", "rm")
         val HELP = listOf(
-            "Android host commands run through /system/bin/sh and the system PATH.",
+            "Local commands use bundled Bash and the Android PATH. Use sh for the system shell.",
             "Examples: pwd, ls, cd, find, grep, cp, mv, mkdir, cat, rm, getprop.",
             "Use adb shell <command> for the connected Android device.",
             "Use fastboot <command> for the connected bootloader.",

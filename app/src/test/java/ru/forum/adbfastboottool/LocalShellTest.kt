@@ -150,6 +150,12 @@ class LocalShellTest {
             val output = mutableListOf<String>()
             assertEquals(0, home.runCommand(shell, "bash check.sh argument", output).exitCode)
             assertEquals(listOf("two:argument"), output)
+            output.clear()
+            assertEquals(0, home.runCommand(shell, "for i in {1..60}; do echo \"\$i\"; done", output).exitCode)
+            assertEquals((1..60).map(Int::toString), output)
+            output.clear()
+            assertEquals(0, home.runCommand(shell, "printf '%s' '{1..3}'", output).exitCode)
+            assertEquals(listOf("{1..3}"), output)
         }
     }
 

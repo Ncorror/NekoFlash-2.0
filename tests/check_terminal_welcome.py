@@ -63,6 +63,7 @@ assert 'cwdStateFile' in local_shell
 assert 'env["NEKOFLASH_CWD_FILE"] = cwdStateFile.absolutePath' in local_shell
 assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
 assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
+assert 'val executable = tools?.bash ?: shellExecutable' in local_shell
 assert 'val shellPath = executable.absolutePath' in local_shell
 assert 'CWD_MARKER' not in local_shell
 assert 'writeExecutable("su"' not in local_shell and 'writeExecutable("run-as"' not in local_shell

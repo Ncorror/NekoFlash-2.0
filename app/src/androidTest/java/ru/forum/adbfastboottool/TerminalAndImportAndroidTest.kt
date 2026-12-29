@@ -795,6 +795,7 @@ class TerminalAndImportAndroidTest {
                     vm().terminalRun == null && vm().terminalSnapshot().contains("> [Local] $expected")
                 }
             }
+            checkHost("for i in {1..60}; do n=\$i; done; echo brace-\$n", "brace-60")
             checkHost("bash -c 'v=(ok tools); echo host-\${v[1]}'", "host-tools")
             val sparse = File(workspace, "fixture.img")
             val raw = File(workspace, "shell.img")
