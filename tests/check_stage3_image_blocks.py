@@ -2,7 +2,11 @@
 import os
 from pathlib import Path
 import subprocess
+import select
+import time
 import tempfile
+
+from check_p1_qa_lpunpack import sparse, CRC
 
 ROOT = Path(__file__).resolve().parents[1]
 # Include long, genuinely non-FILL runs: img2simg must allocate output blocks.
@@ -31,6 +35,34 @@ def check_encoder(exe, work, interrupt):
             assert st.st_size == 0 and st.st_blocks == 0, (interrupt, st.st_size, st.st_blocks)
 
 
+
+def check_extract(exe, work):
+    # The selected vendor is completely written before the remaining container CRC
+    # is validated. Keep a second reader pinned through this exact rollback.
+    data = sparse(tail_crc=CRC ^ 1)
+    target = work / "vendor.img"
+    target.write_bytes(b"old vendor")
+    with subprocess.Popen([exe, "lpunpack", "-p", "vendor_a", "--single", "-", target],
+                          stdin=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as p:
+        p.stdin.write(data[:-4])
+        deadline = time.monotonic() + 8
+        while True:
+            assert select.select([p.stderr], [], [], max(0, deadline - time.monotonic()))[0], "no extraction progress"
+            line = p.stderr.readline()
+            assert line, "extractor exited before writing the selected partition"
+            if line.split() == [b"RAW", b"4096", b"4096"]:
+                break
+        partial, = work.glob("vendor.img.part-*")
+        with partial.open("rb") as held:
+            assert os.fstat(held.fileno()).st_size == 4096
+            p.stdin.write(data[-4:])
+            p.stdin.close()
+            assert p.wait(8) == 1 and b"CRC32" in p.stderr.read()
+            assert target.read_bytes() == b"old vendor" and not partial.exists()
+            st = os.fstat(held.fileno())
+            assert st.st_size == 0 and st.st_blocks == 0, (st.st_size, st.st_blocks)
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         work = Path(d)
@@ -39,7 +71,8 @@ def main():
                         ROOT / "app/src/main/cpp/image_tools.cpp", "-lz", "-o", exe], check=True)
         for interrupt in (False, True):
             check_encoder(exe, work, interrupt)
-        print("PASS img2simg: failed and interrupted staging files release held blocks")
+        check_extract(exe, work)
+        print("PASS encoder and extractor rollback: no held blocks, previous destination preserved")
 
 
 if __name__ == "__main__":
