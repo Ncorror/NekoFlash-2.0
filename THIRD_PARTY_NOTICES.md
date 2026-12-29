@@ -96,11 +96,19 @@ These references informed Android-to-Android USB workflows, ADB/Fastboot behavio
 GNU Bash 5.2.37 (GPL-3.0-or-later, https://www.gnu.org/software/bash/) and
 BusyBox 1.38.0 (GPL-2.0-only, https://busybox.net/) run as separate processes.
 The app launches them through the ordinary command line and process streams.
-Neither program is linked into the Android app. Both use an Android-adapted build of musl (https://musl.libc.org/).
+Neither program is linked into the Android app. The separate wget TLS helper is
+built from the [OpenBSD LibreSSL 4.4.1 portable release](https://www.libressl.org/releases.html)
+and its nc(1) stream pump (upstream COPYING and component-specific notices).
+All three use an Android-adapted build of musl (https://musl.libc.org/).
+The helper receives an already connected socket and checks the requested DNS
+name or IP and the certificate chain against the app's Android trust anchors.
+There is no external openssl command or unauthenticated HTTPS fallback.
+The BusyBox non-tunneling HTTP proxy cannot authenticate an HTTPS origin;
+wget reports this rather than sending the request in cleartext.
 See assets/licenses/terminal in the APK for license texts and copyright notices.
 
 Distribute terminal-tools-source.tar.gz from the same build with the APK.
 It contains upstream archives, the build script with pinned compiler downloads,
 and per-ABI configuration. Extract it on Linux x86_64 with make, gcc, binutils,
-curl, tar, gzip, xz, bzip2 and Python 3, then run
+curl, tar, gzip, xz, bzip2, Perl, the OpenSSL CLI (for local test fixtures) and Python 3.11+, then run
 `python3 scripts/build_terminal_tools.py` from the extracted directory.

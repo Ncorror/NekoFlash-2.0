@@ -100,7 +100,10 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           python3 scripts/build_filesystem_tools.py --ndk "$ANDROID_HOME/ndk/27.2.12479018"
-          python3 scripts/build_terminal_tools.py
+
+      - name: Build and verify pinned terminal tools on all ABIs
+        timeout-minutes: 35
+        run: python3 scripts/build_terminal_tools.py
 
       - name: Kotlin JVM queue and diagnostic regression tests
         timeout-minutes: 15

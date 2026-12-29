@@ -42,10 +42,10 @@ with zipfile.ZipFile(args.apk) as apk, tempfile.TemporaryDirectory() as temp:
 print('PASS filesystem executables and upstream license assets in APK')
 
 with zipfile.ZipFile(args.apk) as apk, tempfile.TemporaryDirectory() as temp:
-    for name in ('bash-5.2.37', 'busybox-1.38.0', 'musl-1.2.6'):
+    for name in ('bash-5.2.37', 'busybox-1.38.0', 'musl-1.2.6', 'libressl-4.4.1', 'libressl-nc'):
         assert len(apk.read(f'assets/licenses/terminal/{name}.txt')) > 100
     for abi, (elf_class, machine) in machines.items():
-        for name in ('libneko_bash.so', 'libneko_busybox.so'):
+        for name in ('libneko_bash.so', 'libneko_busybox.so', 'libneko_tls.so'):
             data = apk.read(f'lib/{abi}/{name}')
             assert data[:6] == b'\x7fELF' + bytes([elf_class, 1])
             assert struct.unpack_from('<H', data, 18)[0] == machine
