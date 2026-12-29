@@ -74,6 +74,51 @@ class SideloadWireTest : WirelessDaemonFixture() {
         }
     }
 
+    @Test fun recoveryCanPauseElevenSecondsAfterServingAllBytesThenRequestBlockAgain() {
+        val file = temporary.newFile().apply { writeBytes(ByteArray(321) { it.toByte() }) }
+        withWirelessServer(banner = "sideload::", serve = { input, out ->
+            val id = input.readPacket().arg0
+            out.sendPacket("OKAY", 7, id)
+            repeat(2) { pass ->
+                if (pass == 1) Thread.sleep(11_000) // beyond 1029's fixed 10-second false close
+                out.sendPacket("WRTE", 7, id, "00000000")
+                assertEquals("OKAY", input.readPacket().command)
+                assertArrayEquals(file.readBytes(), input.readPacket().rawPayload)
+                out.sendPacket("OKAY", 7, id)
+            }
+            out.sendPacket("WRTE", 7, id, "DONEDONE")
+            assertEquals("OKAY", input.readPacket().command)
+            assertEquals("CLSE", input.readPacket().command)
+        }) { host, port ->
+            val p = AdbProtocol(AdbKeyStore(temporary.newFolder()) {}, host, port, {}, rawShellLogsDir = temporary.newFolder())
+            try {
+                assertTrue(p.connect())
+                assertEquals(AdbProtocol.SideloadResult.TransferComplete, p.sideloadZip(file))
+            } finally { p.disconnect() }
+        }
+    }
+
+    @Test fun actualDetachAfterCompleteCoverageIsPendingVerificationNotCancelledOrSuccess() {
+        val file = temporary.newFile().apply { writeBytes(ByteArray(31)) }
+        withWirelessServer(banner = "sideload::", serve = { input, out ->
+            val id = input.readPacket().arg0
+            out.sendPacket("OKAY", 7, id)
+            out.sendPacket("WRTE", 7, id, "00000000")
+            assertEquals("OKAY", input.readPacket().command)
+            assertEquals(31, input.readPacket().rawPayload.size)
+            out.sendPacket("OKAY", 7, id)
+            // return and drop TLS/TCP without a CLSE or DONEDONE
+        }) { host, port ->
+            val p = AdbProtocol(AdbKeyStore(temporary.newFolder()) {}, host, port, {}, rawShellLogsDir = temporary.newFolder())
+            try {
+                assertTrue(p.connect())
+                val result = p.sideloadZip(file)
+                assertTrue(result.toString(), result is AdbProtocol.SideloadResult.TransferClosedBeforeDoneDone)
+                assertEquals(31L, (result as AdbProtocol.SideloadResult.TransferClosedBeforeDoneDone).servedBytes)
+            } finally { p.disconnect() }
+        }
+    }
+
     @Test fun cancelIdleRecoveryClosesOnlyThatStreamAndIgnoresItsLateDone() {
         val file = temporary.newFile().apply { writeBytes(ByteArray(32)) }
         val opened = CountDownLatch(1)
