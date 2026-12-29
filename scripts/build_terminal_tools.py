@@ -64,6 +64,66 @@ def android_libc(libc):
           'const char *config = getenv("NEKO_RESOLV_CONF");\n\tf = __fopen_rb_ca(config ? config : "/etc/resolv.conf",')
 
 
+def android_busybox(box):
+    # The full nslookup applet parses its own configuration outside musl.
+    # In wget, a failed openssl exec must not run libc exit handlers in
+    # the vfork child, which still shares the parent's address space.
+    edits = {
+        "nslookup.c": (
+            'resolv = fopen_for_read("/etc/resolv.conf");',
+            'const char *config = getenv("NEKO_RESOLV_CONF");\n'
+            '\tresolv = fopen_for_read(config ? config : "/etc/resolv.conf");'),
+        "wget.c": (
+            "child_failed = 1;\n\t\txfunc_die();",
+            "child_failed = 1;\n\t\t_exit(1);"),
+    }
+    for name, (before, after) in edits.items():
+        path = box / "networking" / name
+        data = path.read_text()
+        if data.count(before) != 1:
+            raise RuntimeError(f"Unexpected BusyBox source in {name}")
+        path.write_text(data.replace(before, "/* NekoFlash 2026-12-29 */ " + after))
+
+
+def check_network(binary):
+    # Exercise the actual x86_64 build without external DNS or openssl.
+    import socket
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        box = Path(tmp) / "busybox"
+        box.symlink_to(binary.resolve())
+        conf = Path(tmp) / "resolv.conf"
+        conf.write_text("nameserver 127.0.0.2\n")
+        env = {"PATH": tmp, "NEKO_RESOLV_CONF": str(conf)}
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dns:
+            dns.bind(("127.0.0.2", 0))
+            dns.settimeout(4)
+            port = dns.getsockname()[1]
+            with subprocess.Popen([box, "nslookup", "-type=A", f"-port={port}", "probe.invalid"],
+                                  env=env, stdout=subprocess.PIPE) as proc:
+                try:
+                    query, peer = dns.recvfrom(1024)
+                    # Return one A record for the original question.
+                    header = query[:2] + bytes.fromhex("8180 0001 0001 0000 0000")
+                    answer = bytes.fromhex("c00c 0001 0001 0000003c 0004 7f00002a")
+                    dns.sendto(header + query[12:] + answer, peer)
+                    output, _ = proc.communicate(timeout=4)
+                    if proc.returncode or b"127.0.0.42" not in output:
+                        raise RuntimeError(f"nslookup failed: {output!r}")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+        # A bound, non-listening TCP port must yield a normal error, not SIGSEGV.
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            url = f"https://127.0.0.1:{sock.getsockname()[1]}/"
+            result = subprocess.run([box, "wget", "-T", "2", "-O", "/dev/null", url],
+                                    env=env, capture_output=True, timeout=5)
+            if result.returncode != 1 or b"can't connect" not in result.stderr:
+                raise RuntimeError(f"wget fallback: {result.returncode} {result.stderr!r}")
+
+
 def build(abi):
     target, digest = TARGETS[abi]
     work = OUT / abi
@@ -107,6 +167,7 @@ def build(abi):
                      bash_cv_getcwd_malloc="yes", bash_cv_func_sigsetjmp="present"))
         run(bash, "make", "-j2", "CC_FOR_BUILD=gcc -std=gnu17", "CFLAGS_FOR_BUILD=-O2 -std=gnu17", "bash")
         box = work / "busybox-1.38.0"
+        android_busybox(box)
         make = ["make", "CROSS_COMPILE=" + prefix]
         run(box, *make, "defconfig")
         cfg = box / ".config"
@@ -146,6 +207,7 @@ def main():
             (LICENSES / (directory + ".txt")).write_bytes(src.extractfile(directory + "/" + license_name).read())
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(build, TARGETS))
+    check_network(OUT / "jniLibs/x86_64/libneko_busybox.so")
     with tarfile.open(SOURCE, "w:gz", compresslevel=1) as bundle:
         bundle.add(__file__, "scripts/build_terminal_tools.py")
         for name in SOURCES:
