@@ -52,9 +52,9 @@ class FastbootSlotTargetsTest {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         val app = RuntimeEnvironment.getApplication()
         val vm = DeviceViewModel(app)
-        ReflectionHelpers.setField(vm, "localScriptExecutionActive", true)
+        val lifetime = kotlinx.coroutines.Job()
         val invoke = DeviceViewModel::class.java.getDeclaredMethod("executeScriptFastbootCommand",
-            List::class.java, java.io.File::class.java, FastbootProtocol::class.java, Function0::class.java)
+            List::class.java, java.io.File::class.java, FastbootProtocol::class.java, kotlinx.coroutines.Job::class.java, Function0::class.java)
             .also { it.isAccessible = true }
         try {
             fun scenario(slot: String, partition: String, targets: List<String>, query: List<Pair<String, String>>,
@@ -62,7 +62,7 @@ class FastbootSlotTargetsTest {
                 val mutations = if (approve) targets.map { "erase:$it" to "OKAY" } else emptyList()
                 withProtocol(*(query + mutations).toTypedArray()) { protocol ->
                     val task = java.util.concurrent.FutureTask {
-                        invoke.invoke(vm, listOf("--slot=$slot", "erase", partition), app.cacheDir, protocol, {})
+                        invoke.invoke(vm, listOf("--slot=$slot", "erase", partition), app.cacheDir, protocol, lifetime, {})
                             as FastbootShellBridge.Result
                     }
                     Thread(task).apply { isDaemon = true }.start()
@@ -89,12 +89,12 @@ class FastbootSlotTargetsTest {
             scenario("all", "boot_a", listOf("boot_a"), emptyList(), true)
             scenario("b", "userdata", listOf("userdata"), listOf("getvar:has-slot:userdata" to "OKAYno"), true)
             withProtocol("getvar:has-slot:boot" to "FAILunsupported") { protocol ->
-                val result = invoke.invoke(vm, listOf("--slot=b", "erase", "boot"), app.cacheDir, protocol, {})
+                val result = invoke.invoke(vm, listOf("--slot=b", "erase", "boot"), app.cacheDir, protocol, lifetime, {})
                     as FastbootShellBridge.Result
                 assertEquals(1, result.exitCode)
             }
         } finally {
-            ReflectionHelpers.setField(vm, "localScriptExecutionActive", false)
+            lifetime.cancel()
             ReflectionHelpers.callInstanceMethod<Void>(vm, "onCleared")
         }
     }

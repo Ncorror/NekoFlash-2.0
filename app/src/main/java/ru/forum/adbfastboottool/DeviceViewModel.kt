@@ -2611,14 +2611,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             sparseLimit, expectedSizeBytes, checkCancelled) { source.open(app.contentResolver) }
     }
 
-    /** Every entry point uses this host preparation; each packet retains the original DATA/flash transport. */
-    private fun flashImage(proto: FastbootProtocol, partition: String, source: FirmwareSource,
-        sparseLimit: Long = 0, expectedSizeBytes: Long? = null, checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
-        return prepareFlashSource(proto, source, sparseLimit, expectedSizeBytes, checkCancelled).use { prepared ->
-            flashPreparedImage(proto, partition, prepared, checkCancelled = checkCancelled)
-        }
-    }
-
+    /** Every entry point transfers from the same prepared image. */
     private fun flashPreparedImage(proto: FastbootProtocol, partition: String, prepared: PreparedFlashSource,
         onPartConfirmed: (completed: Int, total: Int) -> Unit = { _, _ -> },
         checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
@@ -2932,7 +2925,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     }, preflight = { index, item, prepared ->
                         context.ensureActive()
                         // The same URI may occur with conflicting saved sizes. Verify every row.
-                        if (prepared.opened.sizeBytes != item.source.expectedSizeBytes) {
+                        if (prepared.sizeBytes != item.source.expectedSizeBytes) {
                             failStep(index, text(R.string.mass_flash_size_changed, item.source.displayName))
                         }
                         if (prepared.image.needsResparse && !hasImmediateSparseSpace(app.cacheDir, prepared.image.largestPartBytes)) {
