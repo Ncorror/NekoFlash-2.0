@@ -42,7 +42,7 @@ internal object AdbCheckpointedPullPolicy {
         localAbsolutePath: String,
         remotePath: String,
         size: Long,
-        mtime: Int,
+        mtime: Long,
         remoteSha256: String
     ): String {
         require(Regex("""(?i)^[0-9a-f]{64}$""").matches(remoteSha256))
@@ -50,7 +50,7 @@ internal object AdbCheckpointedPullPolicy {
             append(localAbsolutePath).append('\u0000')
             append(remotePath).append('\u0000')
             append(size).append('\u0000')
-            append(mtime.toLong() and 0xffffffffL).append('\u0000')
+            append(mtime).append('\u0000')
             append(remoteSha256.lowercase())
         }.toByteArray(Charsets.UTF_8)
         val digest = MessageDigest.getInstance("SHA-256").digest(identity)

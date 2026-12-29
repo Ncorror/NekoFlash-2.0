@@ -77,32 +77,30 @@ class AdbPacketDispatcher(
         return true
     }
 
-    fun take(timeoutMs: Int): Packet? {
-        if (timeoutMs <= 0) return queue.poll()
-        val startedNs = System.nanoTime()
-        val budgetNs = TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
-        return try {
-            // A source failure cannot interrupt the consumer's blocking poll.
-            // Bound each wait so a terminated reader does not leave SYNC/shell
-            // waiting for its entire (potentially 30-second) command timeout.
-            while (true) {
-                queue.poll()?.let { return it }
-                if (!running.get()) return null
-                val remainingNs = budgetNs - (System.nanoTime() - startedNs)
-                if (remainingNs <= 0L) return null
-                queue.poll(minOf(remainingNs, TimeUnit.MILLISECONDS.toNanos(50L)), TimeUnit.NANOSECONDS)
-                    ?.let { return it }
+    // The operation consumer, not the physical reader, owns cancellation. With a
+    // single consumer this condition lets Ctrl+C wake just the admitted operation.
+    // The predicate is always checked under the same monitor as notification.
+    private val ready = Object()
+    fun wakeConsumer() { synchronized(ready) { ready.notifyAll() } }
+
+    fun take(timeoutMs: Int, stopWaiting: () -> Boolean = { false }): Packet? = synchronized(ready) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+        try {
+            while (!stopWaiting()) {
+                queue.poll()?.let { return@synchronized it }
+                val remaining = deadline - System.nanoTime()
+                if (!running.get() || remaining <= 0L) break
+                TimeUnit.NANOSECONDS.timedWait(ready, remaining)
             }
-            @Suppress("UNREACHABLE_CODE")
-            null
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            null
         }
+        null
     }
 
     fun stop(joinTimeoutMs: Long = 1_500L) {
         running.set(false)
+        wakeConsumer()
         thread?.interrupt()
         if (Thread.currentThread() !== thread) {
             runCatching { thread?.join(joinTimeoutMs) }
@@ -132,6 +130,7 @@ class AdbPacketDispatcher(
                         fail(FailureCode.QUEUE_OVERFLOW, "ADB dispatcher queue capacity=$queueCapacity exceeded")
                         break
                     }
+                    wakeConsumer()
                 }
                 ReadResult.Timeout -> {
                     readTimeouts.incrementAndGet()
@@ -149,6 +148,7 @@ class AdbPacketDispatcher(
             }
         }
         running.set(false)
+        wakeConsumer()
     }
 
     private fun fail(code: FailureCode, message: String) {
@@ -156,6 +156,7 @@ class AdbPacketDispatcher(
         lastFailureMessage = message.take(500)
         readFailures.incrementAndGet()
         running.set(false)
+        wakeConsumer()
         onFailure(code, message)
     }
 }

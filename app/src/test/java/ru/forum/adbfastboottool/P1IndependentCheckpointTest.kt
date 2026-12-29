@@ -46,7 +46,7 @@ class P1IndependentCheckpointTest : WirelessDaemonFixture() {
             val remote = "/sdcard/qa.bin"
             val old = temporary.newFile().also { it.writeText("previous backup") }
             val checkpoint = File(old.parentFile, AdbCheckpointedPullPolicy.checkpointFileName(
-                old.absolutePath, remote, data.size.toLong(), whenWritten, sha))
+                old.absolutePath, remote, data.size.toLong(), whenWritten.toLong(), sha))
             checkpoint.writeBytes(data)
             val gate = CountDownLatch(1)
             val atHash = AtomicBoolean(false)
