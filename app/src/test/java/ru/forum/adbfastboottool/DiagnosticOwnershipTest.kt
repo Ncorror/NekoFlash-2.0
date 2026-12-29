@@ -25,6 +25,21 @@ class DiagnosticOwnershipTest {
         }
     }
 
+    @Test fun multipleStorageFaultsPreservePrimaryErrorAndSuppressedCauses() {
+        var index = 0
+        val streams = mutableListOf<FileOutputStream>()
+        val record = AdbShellOutputRecord(temp.root, "shell", "fixture",
+            sync = { throw IOException("sync ${++index}") },
+            open = { file -> object : FileOutputStream(file, true) {
+                override fun close() { super.close(); throw IOException("close ${++index}") }
+            }.also(streams::add) })
+        val error = assertThrows(IOException::class.java) { record.finish(0, true, false) }
+        assertEquals("sync 1", error.message)
+        assertEquals(listOf("sync 2", "close 3", "close 4"), error.suppressed.map { it.message })
+        assertTrue(streams.none { it.fd.valid() })
+        record.close()
+    }
+
     @Test fun everySyncAndCloseFailureStillClosesBothDescriptorsAndRecordsPartial() {
         for (failAt in 0..3) {
             val streams = mutableListOf<FileOutputStream>()

@@ -19,6 +19,7 @@ internal object DeviceSessionStore : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
     private var uiClients = 0
     private var receiverRegistered = false
+    @Volatile private var currentSession: DeviceViewModel? = null
 
     @Synchronized fun get(application: Application): DeviceViewModel {
         val session = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -26,12 +27,13 @@ internal object DeviceSessionStore : ViewModelStoreOwner {
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 DeviceViewModel(application) as T
         })[DeviceViewModel::class.java]
+        currentSession = session
         if (!receiverRegistered) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     if (intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED || hasUi()) return
                     val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                    if (device != null) session.disconnectIfCurrentUsbDevice(device)
+                    if (device != null) currentSession?.disconnectIfCurrentUsbDevice(device)
                 }
             }
             ContextCompat.registerReceiver(application, receiver,

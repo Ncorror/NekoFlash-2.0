@@ -3800,7 +3800,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     // ─── ОТКЛЮЧЕНИЕ ──────────────────────────────────────────────────────────
 
     fun disconnectIfCurrentUsbDevice(device: UsbDevice): Boolean = synchronized(operationLaunchLock) {
-        if (!isCurrentUsbDevice(device)) return@synchronized false
+        if (viewModelCleared.get() || !isCurrentUsbDevice(device)) return@synchronized false
         disconnectCurrent()
         true
     }
@@ -3814,7 +3814,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 transportTransitionMutex.withLock {
                     disconnectIfLatest(generation, connectionGeneration::get,
                         drain = { shutdownCurrentTransportsSafely("disconnect generation=$generation") },
-                        publish = { publishDisconnectedState("disconnect") })
+                        publish = {
+                            synchronized(operationLaunchLock) {
+                                if (generation == connectionGeneration.get()) publishDisconnectedState("disconnect")
+                            }
+                        })
                 }
             }
             connectionJob = transitionJob
