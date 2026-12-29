@@ -36,17 +36,19 @@ rev59_shell_redirect_adb_hash = '8f1a6a97c3eee6d7c58839722079d0a190496fa1'
 adb_source_blob = raw_source_git_sha(data)
 interactive_window_blob = 'b7524852a94f840570672a32f382a38daa2699d3'
 p1_transfer_blob = '80b64cfa5e502b31cc91791659158987441fab9d'  # Reviewed P1 guarantees plus Stage 2 stream cancellation, 64-bit stat, Sideload and PM receipts; exact blob pinned.
-if adb_source_blob in (interactive_window_blob, p1_transfer_blob):
+# Stage 3 keeps original P1/P2 byte and cancellation guards while separating evidence from command output.
+stage3_adb_blob = '986366fa9265f7e40e3eaaca4b7ddf5775e1b93b'
+if adb_source_blob in (interactive_window_blob, p1_transfer_blob, stage3_adb_blob):
     assert 'writeShellPacket(stream, SHELL_ID_WINDOW_SIZE,' in adb
     assert 'session !== owner' in adb and '!session.shellV2' in adb
 adb_workflows_source = adb_source_blob in {
-    interactive_window_blob, p1_transfer_blob,
+    interactive_window_blob, p1_transfer_blob, stage3_adb_blob,
     'c1627733b4006670b72a00f6ce723fd1bf9c886d',  # Batch transfers, directory listing, and wireless transport.
     'bda5e1a9dfa5df9c1d76514e66c0a02211a8a847',  # Shared SEND source, bounded metadata read, and reboot disconnect.
     '056643c5be8c8db94cfaa8ac723111e6631397a5',  # Fail closed on ambiguous OPEN, preserve interrupted redirects, check PTY and root replies.
     'a7ae097beca22487adbc3efca4ab4f89003ba954',  # Remove unused legacy shell output formatter; shell-v2 renderer remains active.
 }
-if adb_source_blob in (interactive_window_blob, p1_transfer_blob, '056643c5be8c8db94cfaa8ac723111e6631397a5'):
+if adb_source_blob in (interactive_window_blob, p1_transfer_blob, stage3_adb_blob, '056643c5be8c8db94cfaa8ac723111e6631397a5'):
     v2 = adb.split('private fun runShellV2ForResult(')[1].split('private fun runLegacyShellForResult(')[0]
     assert 'runShellCommandForResult(' not in v2
     assert 'AdbShellRedirectPublisher.destination(redirect.target, end)' in adb
@@ -288,7 +290,13 @@ if adb_workflows_source or git_blob in {'6f975b156a643323b2ebc42916086e2d4b2e91e
     assert 'stderrDisplay?.accept(data)' in adb
     assert 'stdoutDisplay?.finish()' in adb
     assert 'stderrDisplay?.finish()' in adb
-    assert 'if (logOutput && exitCode != null) onLog("=== ADB SHELL EXIT: $exitCode ===")' in adb
+    if adb_source_blob == stage3_adb_blob:
+        shell_result = adb.split('private fun runShellV2ForResult(', 1)[1].split('private fun runLegacyShellForResult(', 1)[0].split('fun result(success: Boolean): ShellResult {', 1)[1].split('val (stdout, stderr) = record.finish(', 1)[0]
+        assert 'if (logOutput && exitCode != null) {' in shell_result
+        assert 'onLog("=== ADB SHELL EXIT: $exitCode ===")' in shell_result
+        assert shell_result.index('stderrDisplay?.finish()') < shell_result.index('onLog("=== ADB SHELL EXIT:')
+    else:
+        assert 'if (logOutput && exitCode != null) onLog("=== ADB SHELL EXIT: $exitCode ===")' in adb
     renderer = (base/'ShellOutputTextRenderer.kt').read_text()
     assert 'StandardCharsets.UTF_8.newDecoder()' in renderer
     assert 'MAX_VIEW_FRAGMENT = 8192' in renderer
@@ -359,7 +367,7 @@ if adb_workflows_source or git_blob == 'da6eb25a9b5de629211f69cee7ae849c32c13d72
     assert 'if (cancelled || !isConnected) return false' in push_dir
     assert 'if (!pushFileInternal(file, remoteFile, mode, startNewOperation = false))' in push_dir
     assert 'if (!pushFileInternal(file, remoteFile, mode, startNewOperation = false)) {\n                    checkCancelled()' in push_dir
-if adb_source_blob == p1_transfer_blob:
+if adb_source_blob in (p1_transfer_blob, stage3_adb_blob):
     integrity = (base/'AdbTransferIntegrity.kt').read_text()
     assert 'n > expected - sent' in integrity and 'sent != expected' in integrity
     assert 'AdbTransferIntegrity.copyForSync' in adb and 'AdbTransferIntegrity.publishPush' in adb
@@ -409,3 +417,11 @@ assert 'proto.currentDiagnostics().remoteBanner' in vm
 assert 'observePendingSideloadRecoveryTransition(proto)' in vm
 assert (root/'app/src/test/java/ru/forum/adbfastboottool/FirmwareSourceTest.kt').is_file()
 print('PASS REV12: seekable SAF direct Sideload, Settings import fallback retained, verified recovery')
+
+if adb_source_blob == stage3_adb_blob:
+    assert 'internal fun observeOperation(' in adb
+    assert 'internal enum class StreamIssue' in adb
+    assert 'internal var onDiagnostic:' in adb
+    assert 'AdbShellRedirectPolicy.endOf(result.success, stoppedByUser, result.exitCode)' in adb
+    assert 'record.writeStderr(data)' in adb and 'stderrDisplay?.accept(data)' in adb
+    assert (root/'app/src/test/java/ru/forum/adbfastboottool/Stage3AdbWireEvidenceTest.kt').is_file()
