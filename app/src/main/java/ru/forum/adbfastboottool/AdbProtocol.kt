@@ -552,8 +552,9 @@ class AdbProtocol private constructor(
         val localId = nextLocalId++
         var remoteId = 0
         fun lost() = dispatcherGeneration.get() != generation || !isConnected || !dispatcher.snapshot().running
+        val sessionStartedNs = System.nanoTime()
         fun next(phase: SideloadPacketWait.Phase) = SideloadPacketWait.await(
-            phase, { cancelled }, ::lost
+            phase, { cancelled }, ::lost, sessionStartNs = sessionStartedNs
         ) { slice ->
             var packet = dispatcher.take(slice)
             // Discard late responses from a prior stream without extending our deadline.

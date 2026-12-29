@@ -27,6 +27,18 @@ class SideloadPacketWaitTest {
         }
     }
 
+    @Test fun repeatedPacketsDoNotExtendTheWholeSessionBudget() {
+        var clock = SideloadPacketWait.sessionBudgetNs - 2_000_000L
+        assertThrows(SideloadPacketWait.SessionExpired::class.java) {
+            SideloadPacketWait.await<Unit>(SideloadPacketWait.Phase.RECOVERY_REQUEST, { false }, { false },
+                { clock }, sessionStartNs = 0L) {
+                assertEquals(2, it)
+                clock += it * 1_000_000L
+                null
+            }
+        }
+    }
+
     @Test fun detachCancelAndQueuedEvidenceAfterDisconnectHaveDistinctOutcomes() {
         val phase = SideloadPacketWait.Phase.RECOVERY_REQUEST
         assertThrows(CancellationException::class.java) {
