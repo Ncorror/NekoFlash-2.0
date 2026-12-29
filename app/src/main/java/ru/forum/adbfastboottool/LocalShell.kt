@@ -13,6 +13,7 @@ import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -20,6 +21,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+internal class ScriptFastbootCommands(
+    val cancel: () -> Unit,
+    val execute: (arguments: List<String>, directory: File, lifetime: Job) -> FastbootShellBridge.Result,
+)
 
 internal class LocalShell(
     private val availableSpace: (File) -> Long,
@@ -141,7 +147,7 @@ internal class LocalShell(
         cancellation: ImportCancellation = ImportCancellation(),
         onCopyProgress: (copied: Long, total: Long) -> Unit = { _, _ -> },
         confirmDelete: suspend (File) -> Boolean = { false },
-        fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)? = null,
+        fastbootCommand: ScriptFastbootCommands? = null,
         onShellOutput: (String) -> Unit = {},
         onShellPreview: (String) -> Unit = {},
         confirmOverwrite: suspend (File) -> Boolean,
@@ -356,7 +362,7 @@ internal class LocalShell(
     private suspend fun systemCommand(
         hostLine: String,
         activeHome: File,
-        fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)?,
+        fastbootCommand: ScriptFastbootCommands?,
         onShellOutput: (String) -> Unit,
         onShellPreview: (String) -> Unit,
         checkCancelled: () -> Unit,
@@ -378,9 +384,11 @@ internal class LocalShell(
 
         val cwdStateFile = File.createTempFile("cwd-", ".state", temporaryDirectory)
         var bridge: FastbootShellBridge? = null
-        try {
+        val output = try {
             bridge = fastbootCommand?.let { handler ->
-                FastbootShellBridge { commandArgs, path -> handler(commandArgs, File(path)) }
+                FastbootShellBridge(coroutineContext[Job], handler.cancel) { commandArgs, path, lifetime ->
+                    handler.execute(commandArgs, File(path), lifetime)
+                }
             }
             if (bridge != null) {
                 val dollar = '$'
@@ -474,9 +482,13 @@ esac
             }
             Output(cwd ?: activeHome, recent.snapshot(), exitCode = exitCode, streamedOutput = true)
         } finally {
-            cwdStateFile.delete()
-            bridge?.close()
+            try { bridge?.closeAndAwait() } finally { cwdStateFile.delete() }
         }
+        checkCancelled()
+        // A detached/background shim did not return this result to its shell. Even
+        // a zero shell exit is not confirmation that this in-flight request succeeded.
+        check(bridge?.abandonedCommand != true) { "Shell exited with an unfinished Fastboot request" }
+        output
     }
 
     /** Bound the decoder before a newline arrives, including for binary or runaway output. */

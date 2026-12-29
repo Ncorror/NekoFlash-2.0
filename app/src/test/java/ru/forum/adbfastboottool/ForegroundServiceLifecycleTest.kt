@@ -14,6 +14,9 @@ import android.content.pm.PermissionInfo
 import android.os.Build
 import android.os.Looper
 import androidx.lifecycle.MutableLiveData
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -31,6 +34,7 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.Config
 import java.util.UUID
 import java.io.File
+import java.net.Socket
 import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
@@ -257,6 +261,16 @@ class ForegroundServiceLifecycleTest {
         } finally { controller.destroy() }
     }
 
+    private fun installSyntheticFastboot(vm: DeviceViewModel): FastbootProtocol {
+        val fake = FastbootProtocol(app.getSystemService(UsbManager::class.java), Shadow.newInstanceOf(UsbDevice::class.java), {})
+        ReflectionHelpers.setField(fake, "connection", Shadow.newInstanceOf(UsbDeviceConnection::class.java))
+        ReflectionHelpers.setField(fake, "endpointIn", Shadow.newInstanceOf(UsbEndpoint::class.java))
+        ReflectionHelpers.setField(fake, "endpointOut", Shadow.newInstanceOf(UsbEndpoint::class.java))
+        ReflectionHelpers.setField(fake, "fastbootInterface", Shadow.newInstanceOf(UsbInterface::class.java))
+        ReflectionHelpers.setField(vm, "fastbootProtocol", fake)
+        return fake
+    }
+
     @Test fun destroyingLastMainActivityKeepsRomScriptRunningUntilStopFromReopenedTab() {
         OnboardingGate.complete()
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
@@ -265,12 +279,7 @@ class ForegroundServiceLifecycleTest {
         val controller = Robolectric.buildService(FlashOperationService::class.java).create()
         // Only fake an attached Fastboot endpoint for admission. The script runs entirely on
         // the host, sends no USB command, and exits by itself even if an assertion fails.
-        val fake = FastbootProtocol(app.getSystemService(UsbManager::class.java), Shadow.newInstanceOf(UsbDevice::class.java), {})
-        ReflectionHelpers.setField(fake, "connection", Shadow.newInstanceOf(UsbDeviceConnection::class.java))
-        ReflectionHelpers.setField(fake, "endpointIn", Shadow.newInstanceOf(UsbEndpoint::class.java))
-        ReflectionHelpers.setField(fake, "endpointOut", Shadow.newInstanceOf(UsbEndpoint::class.java))
-        ReflectionHelpers.setField(fake, "fastbootInterface", Shadow.newInstanceOf(UsbInterface::class.java))
-        ReflectionHelpers.setField(vm, "fastbootProtocol", fake)
+        installSyntheticFastboot(vm)
         ReflectionHelpers.setField(vm.localShell, "shellExecutable", File("/bin/sh"))
         val bin = File(home, "bin").apply { mkdirs() }
         Files.createSymbolicLink(File(bin, "sh").toPath(), File("/bin/sh").toPath())
@@ -320,22 +329,59 @@ class ForegroundServiceLifecycleTest {
         }
     }
 
-    @Test fun serviceDestructionCancelsButDoesNotDeclareBlockingWorkFinished() {
+    @Test fun serviceDestructionDefersActualDisconnectUntilBridgeCallbackReturns() {
+        val session = DeviceSessionStore.get(app)
+        val protocol = installSyntheticFastboot(session)
         val entered = CountDownLatch(1)
+        val closing = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val task = operation { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+        val ready = CompletableDeferred<FastbootShellBridge>()
+        val task = ServiceOwnedOperation("teardown", "ROM script", "test", true, protocol::cancel,
+            { completed, _ -> FlashOperationService.complete(completed.id) }) {
+            val bridge = FastbootShellBridge(coroutineContext[Job], closing::countDown) { _, _, _ ->
+                entered.countDown()
+                while (true) {
+                    try { check(release.await(10, TimeUnit.SECONDS)); break }
+                    catch (_: InterruptedException) { /* Model a blocking Java bulkTransfer. */ }
+                }
+                FastbootShellBridge.Result(0)
+            }
+            try { ready.complete(bridge); awaitCancellation() } finally { bridge.closeAndAwait() }
+        }
+        // Seed the same reservation the real submit path owns. No USB calls are issued.
+        ReflectionHelpers.setField(session, "operationJob", task.job)
+        ReflectionHelpers.setField(session, "activeServiceOperation", task)
         FlashOperationService.submit(app, task)
         val controller = Robolectric.buildService(FlashOperationService::class.java).create()
+        var destroyed = false
         try {
             controller.get().onStartCommand(intent(task), 0, 1)
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
-            controller.destroy()
-            assertTrue(task.serviceLost)
-            assertTrue(task.job.isCancelled)
-            assertFalse(task.finished.isCompleted)
+            val bridge = runBlocking { withTimeout(5_000) { ready.await() } }
+            Socket("127.0.0.1", bridge.port).use { client ->
+                client.getOutputStream().write("${bridge.authToken}\n.\ngetvar\nproduct\n".toByteArray())
+                client.shutdownOutput()
+                assertTrue(entered.await(2, TimeUnit.SECONDS))
+                controller.destroy() // calls cancel + the production disconnectCurrent()
+                destroyed = true
+                assertTrue(closing.await(2, TimeUnit.SECONDS))
+                assertTrue(task.serviceLost)
+                assertTrue(task.job.isCancelled)
+                assertFalse(task.finished.isCompleted)
+                assertSame(protocol, session.fastbootProtocol)
+                assertTrue(protocol.isConnected)
+                val disconnect = requireNotNull(ReflectionHelpers.getField<Job?>(session, "connectionJob"))
+                assertFalse(disconnect.isCompleted)
+                release.countDown()
+                awaitFinished(task)
+                runBlocking { withTimeout(5_000) { disconnect.join() } }
+                assertFalse(protocol.isConnected)
+                assertNull(session.fastbootProtocol)
+            }
         } finally {
             release.countDown()
+            if (!destroyed) controller.destroy()
             awaitFinished(task)
+            ReflectionHelpers.setField(session, "activeServiceOperation", null)
         }
     }
 

@@ -499,7 +499,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val answer: CompletableDeferred<Boolean>,
     )
     private var localScriptConfirmationState: LocalScriptConfirmation? = null
-    @Volatile private var localScriptExecutionActive = false
     @Volatile private var localScriptServiceOwned = false
     private val transportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1518,6 +1517,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         arguments: List<String>,
         workingDirectory: File,
         proto: FastbootProtocol,
+        callbackLifetime: Job,
         checkCancelled: () -> Unit,
     ): FastbootShellBridge.Result {
         checkCancelled()
@@ -1706,11 +1706,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 else -> text(R.string.rom_script_bootloader, command.joinToString(" "))
             }
             val approved = runCatching {
-                runBlocking {
+                runBlocking(callbackLifetime) {
                     withTimeoutOrNull(120_000L) { requestLocalScriptConfirmation(summary) } ?: false
                 }
             }.getOrDefault(false)
-            if (!approved || !localScriptExecutionActive) {
+            if (!approved) {
                 return FastbootShellBridge.Result(130, listOf(text(R.string.rom_script_cancelled)))
             }
         }
@@ -1974,7 +1974,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         text(R.string.rom_script_session_changed)
                     }
                 }
-                localScriptExecutionActive = true
                 val startedAt = SystemClock.elapsedRealtime()
                 fun elapsed(): String {
                     val milliseconds = SystemClock.elapsedRealtime() - startedAt
@@ -1998,9 +1997,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         },
                         confirmOverwrite = ::requestLocalOverwrite,
                         confirmDelete = ::requestLocalDelete,
-                        fastbootCommand = { arguments, directory ->
+                        fastbootCommand = ScriptFastbootCommands(proto::cancel) { arguments, directory, lifetime ->
                             val result = try {
-                                executeScriptFastbootCommand(arguments, directory, proto, checkScriptSession)
+                                executeScriptFastbootCommand(arguments, directory, proto, lifetime) {
+                                    lifetime.ensureActive()
+                                    checkScriptSession()
+                                }
                             } catch (cancelled: CancellationException) {
                                 FastbootShellBridge.Result(130, listOf("Fastboot script cancelled"))
                             } catch (error: Exception) {
@@ -2040,7 +2042,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     logLocalTerminal("✕ ${text(R.string.local_terminal_failed, elapsed(), error.message ?: error.javaClass.simpleName)}")
                     throw error
                 } finally {
-                    localScriptExecutionActive = false
                     _localTerminalCopyProgress.postValue(null)
                 }
             } != null
