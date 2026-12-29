@@ -1026,6 +1026,13 @@
     <string name="terminal_connected">Подключено · %1$s</string>
     <string name="terminal_fastboot_ok">✓ Команда Fastboot принята</string>
     <string name="terminal_extras">Дополнительные клавиши · 2 ряда</string>
+    <string name="terminal_transfer_prepare">Подготовка</string>
+    <string name="terminal_transfer_remote_hash">SHA-256 устройства</string>
+    <string name="terminal_transfer_local_hash">Локальный SHA-256</string>
+    <string name="terminal_transfer_publish">Сохранение</string>
+    <string name="terminal_transfer_data">Передача</string>
+    <string name="terminal_transfer_rate">%1$s/с</string>
+    <string name="terminal_transfer_eta">Осталось %1$s</string>
     <string name="terminal_running_inline">%1$s %2$s · %3$s · Ctrl+C</string>
     <string name="terminal_startup">Приветствие при запуске</string>
     <string name="terminal_reset">Сбросить настройки</string>

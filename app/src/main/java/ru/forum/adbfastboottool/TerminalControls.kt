@@ -197,8 +197,13 @@ internal class TerminalControls(
             while (vm.terminalRun === owner && vm.interactiveIdentity() == null) {
                 val ms = owner.elapsedMs()
                 val copy = vm.localTerminalCopyProgress.value.takeIf { owner.local }
+                val transfer = owner.transfer.sample(ms)
+                // Narrow phones may wrap the single live status. No transcript or copy-buffer rows.
+                val max = if (transfer == null) 1 else 2
+                if (activityLine.maxLines != max) activityLine.maxLines = max
                 val state = when {
                     owner.stopping -> screen.getString(R.string.terminal_stopping)
+                    transfer != null -> transferStatus(transfer)
                     copy != null -> screen.getString(R.string.local_terminal_copy_progress,
                         HumanReadable.bytes(copy.copiedBytes), HumanReadable.bytes(copy.totalBytes))
                     else -> screen.getString(R.string.terminal_running)
@@ -209,6 +214,25 @@ internal class TerminalControls(
                 delay(200L)
             }
             if (ticking === owner) render()
+        }
+    }
+
+    private fun transferStatus(s: TerminalTransferMeter.Sample): String = buildString {
+        append(if (s.operation == "push") "Push" else "Pull")
+        val phase = when (s.phase) {
+            "preflight" -> R.string.terminal_transfer_prepare
+            "remote_sha256" -> R.string.terminal_transfer_remote_hash
+            "local_sha256" -> R.string.terminal_transfer_local_hash
+            "publish" -> R.string.terminal_transfer_publish
+            else -> R.string.terminal_transfer_data
+        }
+        append(" · ").append(screen.getString(phase))
+        if (s.phase == "transfer") {
+            s.percent?.let { append(" ").append(it).append('%') }
+            append(" · ").append(TerminalTransferMeter.size(s.bytes))
+            s.total?.let { append('/').append(TerminalTransferMeter.size(it)) }
+            s.rate?.let { append(" · ").append(screen.getString(R.string.terminal_transfer_rate, TerminalTransferMeter.size(it.toLong()))) }
+            s.etaMs?.let { append(" · ").append(screen.getString(R.string.terminal_transfer_eta, TerminalInput.clock(it))) }
         }
     }
 

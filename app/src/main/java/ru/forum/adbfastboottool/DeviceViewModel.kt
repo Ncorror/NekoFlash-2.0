@@ -382,6 +382,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     // Keep only the route and monotonic time. The command can contain secrets.
     internal class TerminalRun(val target: String, val local: Boolean) {
+        val transfer = TerminalTransferMeter()
         private val started = System.nanoTime()
         fun elapsedMs() = (System.nanoTime() - started) / 1_000_000L
         @Volatile var stopping = false
@@ -2432,6 +2433,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Bound only while the admitted terminal job runs. Never subscribe GUI or other tabs
+     * to a shared transport; a recreated Activity reads the same command-owned snapshot. */
+    private inline fun <T> withTerminalTransfer(proto: AdbProtocol, block: () -> T): T {
+        val run = terminalWorker.get()?.run ?: return block()
+        val previous = proto.onTransferProgress
+        val observer: (AdbTransferProgress) -> Unit = { event ->
+            run.transfer.accept(event, run.elapsedMs())
+            previous?.invoke(event)
+        }
+        proto.onTransferProgress = observer
+        return try { block() } finally {
+            if (proto.onTransferProgress === observer) proto.onTransferProgress = previous
+        }
+    }
+
     fun runAdbPush(localFile: File, remotePath: String) = runAdbPush(listOf(localFile), remotePath)
 
     internal fun runAdbPush(localFiles: List<File>, remotePath: String) {
@@ -2440,7 +2456,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!proto.pushPaths(localFiles, remotePath) { context.ensureActive() }) failOperation(text(R.string.notice_adb_push))
+            if (!withTerminalTransfer(proto) { proto.pushPaths(localFiles, remotePath) { context.ensureActive() } }) failOperation(text(R.string.notice_adb_push))
         }
     }
 
@@ -2522,7 +2538,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
             if (expectedProtocol != null && proto !== expectedProtocol) failOperation(text(R.string.notice_adb_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!proto.pullFiles(remotePaths, localFile) { context.ensureActive() }) failOperation(text(R.string.notice_adb_pull))
+            if (!withTerminalTransfer(proto) { proto.pullFiles(remotePaths, localFile) { context.ensureActive() } }) failOperation(text(R.string.notice_adb_pull))
             confirmSuccess(text(R.string.adb_device_files_received, localFile.name))
         } != null
     }
