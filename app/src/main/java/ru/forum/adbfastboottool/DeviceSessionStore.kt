@@ -31,7 +31,7 @@ internal object DeviceSessionStore : ViewModelStoreOwner {
                 override fun onReceive(context: Context, intent: Intent) {
                     if (intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED || hasUi()) return
                     val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                    if (device != null && session.isCurrentUsbDevice(device)) session.disconnectCurrent()
+                    if (device != null) session.disconnectIfCurrentUsbDevice(device)
                 }
             }
             ContextCompat.registerReceiver(application, receiver,

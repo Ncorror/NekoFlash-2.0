@@ -503,6 +503,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private var connectedUsbTarget: UsbDeviceInspector.Candidate? = null
     @Volatile
     private var pendingUsbTargetKey: String? = null
+    @Volatile private var requestedUsbDevice: UsbDevice? = null
     @Volatile
     private var connectedDeviceInfo: String? = null
     private var operationWakeLock: PowerManager.WakeLock? = null
@@ -778,7 +779,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
         val current = connectedUsbTarget
         val state = _connectionState.value ?: ConnectionState.NONE
-        if ((current?.stableKey == candidate.stableKey || pendingUsbTargetKey == candidate.stableKey) &&
+        if (requestedUsbDevice != null && (current?.stableKey == candidate.stableKey || pendingUsbTargetKey == candidate.stableKey) &&
             state in setOf(ConnectionState.CONNECTING, ConnectionState.ADB, ConnectionState.FASTBOOT)
         ) {
             logFileOnly("Duplicate USB connect ignored: ${candidate.stableKey} state=$state")
@@ -791,6 +792,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         synchronized(operationLaunchLock) {
             if (viewModelCleared.get()) return
             val generation = connectionGeneration.incrementAndGet()
+            requestedUsbDevice = candidate.device
             pendingUsbTargetKey = candidate.stableKey
             _adbAndroidRelease.postValue(null)
             _fastbootDiagnostics.postValue(null)
@@ -801,7 +803,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
                     if (viewModelCleared.get() || generation != connectionGeneration.get()) {
-                        if (pendingUsbTargetKey == candidate.stableKey) pendingUsbTargetKey = null
                         return@withLock
                     }
                     if (!shutdownCurrentTransportsSafely("new USB generation=$generation")) {
@@ -810,7 +811,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         return@withLock
                     }
                     if (viewModelCleared.get() || generation != connectionGeneration.get()) {
-                        if (pendingUsbTargetKey == candidate.stableKey) pendingUsbTargetKey = null
                         return@withLock
                     }
 
@@ -868,6 +868,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         synchronized(operationLaunchLock) {
             wirelessChangeError()?.let { return it }
             val generation = connectionGeneration.incrementAndGet()
+            requestedUsbDevice = null
             wirelessKeyRejected = false
             wirelessDialTransient = false
             val endpoint = if (':' in host) "[$host]:$port" else "$host:$port"
@@ -1224,11 +1225,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun currentUsbVendorId(): Int? = connectedUsbTarget?.device?.vendorId
 
     fun isCurrentUsbDevice(device: UsbDevice): Boolean {
-        val current = connectedUsbTarget?.device ?: return false
-        return current.deviceName == device.deviceName ||
-            (current.deviceId == device.deviceId &&
-                current.vendorId == device.vendorId &&
-                current.productId == device.productId)
+        val current = requestedUsbDevice ?: return false
+        return current.deviceName == device.deviceName && current.deviceId == device.deviceId &&
+            current.vendorId == device.vendorId && current.productId == device.productId
     }
 
     private fun buildDeviceInfo(candidate: UsbDeviceInspector.Candidate): String {
@@ -3742,13 +3741,22 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     // ─── ОТКЛЮЧЕНИЕ ──────────────────────────────────────────────────────────
 
+    fun disconnectIfCurrentUsbDevice(device: UsbDevice): Boolean = synchronized(operationLaunchLock) {
+        if (!isCurrentUsbDevice(device)) return@synchronized false
+        disconnectCurrent()
+        true
+    }
+
     fun disconnectCurrent() {
         synchronized(operationLaunchLock) {
+            requestedUsbDevice = null
+            pendingUsbTargetKey = null
             val generation = connectionGeneration.incrementAndGet()
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
-                    val clean = shutdownCurrentTransportsSafely("disconnect generation=$generation")
-                    if (clean) publishDisconnectedState("disconnect")
+                    disconnectIfLatest(generation, connectionGeneration::get,
+                        drain = { shutdownCurrentTransportsSafely("disconnect generation=$generation") },
+                        publish = { publishDisconnectedState("disconnect") })
                 }
             }
             connectionJob = transitionJob

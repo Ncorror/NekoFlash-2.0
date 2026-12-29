@@ -895,7 +895,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 viewModel.log(getString(R.string.rev11_usb_disconnected, device.productName ?: device.deviceName))
             }
-            viewModel.disconnectCurrent()
+            if (!viewModel.disconnectIfCurrentUsbDevice(device)) return
             startModeSwitchWatch(previousSignature, previousVendorId)
         } else {
             viewModel.logFileOnly(
