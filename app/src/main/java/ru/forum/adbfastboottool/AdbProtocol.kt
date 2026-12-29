@@ -565,20 +565,31 @@ class AdbProtocol private constructor(
         val generation = dispatcherGeneration.get()
         val dispatcher = packetDispatcher
             ?: return opened.use { SideloadResult.Failed(SideloadFailureKind.TRANSPORT, "ADB reader unavailable") }
-        val localId = nextLocalId++
+        val localId = allocateStreamId() ?: return opened.use {
+            when {
+                !isConnected -> SideloadResult.Failed(SideloadFailureKind.TRANSPORT, "ADB transport disconnected before sideload OPEN")
+                cancelled -> SideloadResult.Cancelled
+                else -> SideloadResult.Failed(SideloadFailureKind.PROTOCOL, "No safe ADB stream ID available; reconnect")
+            }
+        }
         var remoteId = 0
+        var openSent = false
+        var openResolved = false
         fun lost() = dispatcherGeneration.get() != generation || !isConnected || !dispatcher.snapshot().running
+        fun readSession(slice: Int) = takeSessionPacket(dispatcher, slice,
+            allowRetired = { packet -> packet.arg1 == localId && lost() },
+            stopWaiting = { cancelled && !lost() })
         val sessionStartedNs = System.nanoTime()
         fun next(phase: SideloadPacketWait.Phase) = SideloadPacketWait.await(
             phase, { cancelled }, ::lost, sessionStartNs = sessionStartedNs
         ) { slice ->
-            var packet = dispatcher.take(slice)
+            var packet = readSession(slice)
             // Discard late responses from a prior stream without extending our deadline.
             // Drain stale packets already queued ahead of the terminal receipt on EOF.
             while (packet != null && (packet.arg1 != localId ||
                     (remoteId != 0 && packet.arg0 != remoteId && !(packet.command == A_CLSE && packet.arg0 == 0)))) {
                 if (!lost()) return@await null
-                packet = dispatcher.take(0)
+                packet = readSession(0)
             }
             packet
         }
@@ -600,7 +611,9 @@ class AdbProtocol private constructor(
           try {
             sendMessageInternal(A_OPEN, localId, 0,
                 "sideload-host:${fileSize}:$SIDELOAD_BLOCK_SIZE\u0000".toByteArray())
+            openSent = true
             val openResp = next(SideloadPacketWait.Phase.OPEN)
+            openResolved = openResp.command == A_CLSE || (openResp.command == A_OKAY && openResp.arg0 > 0)
             if (openResp.command != A_OKAY || openResp.arg0 <= 0) {
                 return SideloadResult.Failed(SideloadFailureKind.PROTOCOL, "Recovery did not confirm sideload-host OPEN")
             }
@@ -750,8 +763,9 @@ class AdbProtocol private constructor(
                 SideloadResult.Failed(SideloadFailureKind.TRANSPORT, message)
             }
           } finally {
-            if (remoteId > 0 && dispatcherGeneration.get() == generation && isConnected) {
-                acknowledgeRemoteClose(localId, remoteId)
+            if (dispatcherGeneration.get() == generation && isConnected) {
+                if (remoteId > 0) acknowledgeRemoteClose(localId, remoteId)
+                else if (openSent && !openResolved) rememberUnacknowledgedOpen(localId)
             }
           }
         }
@@ -3562,13 +3576,14 @@ class AdbProtocol private constructor(
      * here. Timeout slicing never extends the original positive deadline. A zero
      * timeout drains at most one queue capacity without ever blocking. */
     private fun takeSessionPacket(dispatcher: AdbPacketDispatcher, timeoutMs: Int,
+                                  allowRetired: (AdbPacketDispatcher.Packet) -> Boolean = { false },
                                   stopWaiting: () -> Boolean): AdbPacketDispatcher.Packet? {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         var immediateBudget = 256
         do {
             val remaining = ((deadline - System.nanoTime() + 999_999L) / 1_000_000L).coerceIn(0L, timeoutMs.toLong())
             val packet = dispatcher.take(remaining.toInt(), stopWaiting) ?: return null
-            if ((packet.arg1 in 2..cancelledThroughLocalId || packet.arg1 in openWithoutRemoteId) &&
+            if (((packet.arg1 in 2..cancelledThroughLocalId && !allowRetired(packet)) || packet.arg1 in openWithoutRemoteId) &&
                 (packet.command == A_WRTE || packet.command == A_OKAY || packet.command == A_CLSE)) {
                 if (openWithoutRemoteId.remove(packet.arg1) && packet.command != A_CLSE) {
                     acknowledgeRemoteClose(packet.arg1, packet.arg0)
