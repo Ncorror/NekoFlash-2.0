@@ -136,7 +136,6 @@
     <string name="notif_adb_sideload">ADB Sideload</string>
     <string name="notif_sideload_sending">Идет отправка %1$s. Не отключайте кабель.</string>
     <string name="error_no_adb">ОШИБКА: Нет ADB-соединения</string>
-    <string name="operation_error">ОШИБКА операции: %1$s</string>
     <string name="operation_cancelled">⚠️ Операция отменена</string>
     <string name="service_default_text">Идет операция. Не отключайте кабель.</string>
     <string name="service_channel_name">Операции ADB/Fastboot</string>
@@ -843,7 +842,7 @@
     <string name="link_peer_no_ack">Устройство не подтвердило запрос. Проверь устройство перед повтором.</string>
     <string name="link_peer_closed">Устройство закрыло канал ADB. Проверь устройство перед повтором.</string>
     <string name="link_read_timeout">Устройство не ответило вовремя. Проверь устройство перед повтором.</string>
-    <string name="link_completed_sources">%1$s Завершено: %2$d из %3$d выбранных объектов.</string>
+    <string name="link_completed_sources">%1$s Передано объектов: %2$d/%3$d.</string>
     <string name="adb_wifi_lost_short">Связь по Wi-Fi прервалась</string>
     <string name="adb_device_files_clear">Снять выделение</string>
     <string name="adb_device_files_confirm">Скачать всё из %1$s в Download/NekoFlash на этом телефоне?</string>
@@ -946,7 +945,6 @@
     <string name="notice_usb_locked">⛔ Не удалось подтвердить остановку USB. Полностью перезапусти NekoFlash перед новым подключением.</string>
     <string name="notice_fastboot_handshake">Ошибка: Fastboot не ответил на запрос подключения. Можно подключиться повторно.</string>
     <string name="notice_fastboot_unconfirmed">Ошибка: доступ к USB получен, но устройство не подтвердило связь по Fastboot.</string>
-    <string name="notice_adb_stopped">⛔ Соединение ADB прервано [%1$s]. %2$s. Подключись вручную.</string>
     <string name="notice_usb_shutdown">⛔ За %1$s мс не удалось подтвердить остановку USB. Соединение осталось открытым. Полностью перезапусти NekoFlash.</string>
     <string name="notice_usb_active">⛔ Передача по USB ещё активна. Закрытие USB заблокировано до перезапуска приложения.</string>
     <string name="notice_fastboot_shutdown">⛔ Fastboot не подтвердил завершение обмена. Новые подключения заблокированы до перезапуска приложения.</string>

@@ -136,7 +136,6 @@
     <string name="notif_adb_sideload">ADB Sideload</string>
     <string name="notif_sideload_sending">Sending %1$s. Do not disconnect the cable.</string>
     <string name="error_no_adb">ERROR: No ADB connection</string>
-    <string name="operation_error">ERROR during operation: %1$s</string>
     <string name="operation_cancelled">⚠️ Operation cancelled</string>
     <string name="service_default_text">Operation is running. Do not disconnect the cable.</string>
     <string name="service_channel_name">ADB Fastboot operations</string>
@@ -837,7 +836,7 @@ This cannot be undone.</string>
     <string name="link_peer_no_ack">The device did not acknowledge the request. Check the device before retrying.</string>
     <string name="link_peer_closed">The device closed the ADB stream. Check the device before retrying.</string>
     <string name="link_read_timeout">The device did not respond in time. Check the device before retrying.</string>
-    <string name="link_completed_sources">%1$s Completed: %2$d of %3$d selected items.</string>
+    <string name="link_completed_sources">%1$s Items transferred: %2$d/%3$d.</string>
     <string name="adb_wifi_lost_short">Wi-Fi disconnected</string>
     <string name="adb_device_files_clear">Clear selection</string>
     <string name="adb_device_files_confirm">Copy everything from %1$s into Download/NekoFlash on this phone?</string>
@@ -940,7 +939,6 @@ This cannot be undone.</string>
     <string name="notice_usb_locked">⛔ USB transport is locked after unconfirmed cleanup. Fully restart NekoFlash before a new connection.</string>
     <string name="notice_fastboot_handshake">ERROR: Fastboot handshake was not confirmed. Reconnection is allowed.</string>
     <string name="notice_fastboot_unconfirmed">ERROR: USB interface opened, but a valid Fastboot exchange was not confirmed</string>
-    <string name="notice_adb_stopped">⛔ ADB transport stopped [%1$s]: %2$s. Auto-retry is forbidden until manual reconnection.</string>
     <string name="notice_usb_shutdown">⛔ Safe USB shutdown was not confirmed within %1$s ms. UsbDeviceConnection will not be closed; new connections are blocked until NekoFlash is fully restarted.</string>
     <string name="notice_usb_active">⛔ Native USBFS still reports an active transfer after waiting. USB close is blocked until the app is restarted.</string>
     <string name="notice_fastboot_shutdown">⛔ FastbootProtocol refused to close USB before confirmed drain. New connections are blocked until NekoFlash is restarted.</string>
