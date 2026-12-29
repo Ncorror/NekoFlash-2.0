@@ -1564,11 +1564,11 @@ class AdbProtocol private constructor(
             append("pm install")
             if (optionText.isNotBlank()) append(' ').append(optionText)
             append(' ').append(shellQuote(remotePath))
-            append("; rc=\$?; echo AFT_PM_INSTALL_RC:\$rc; rm -f ").append(shellQuote(remotePath)).append("; exit \$rc")
+
         }
         onLog("ℹ️ APK temporarily uploaded to $remotePath")
         onLog("ℹ️ Starting package manager on the target device")
-        return runShellCommand(command)
+        return runPackageManagerStep(command, cleanup = "rm -f -- ${shellQuote(remotePath)}").success
     }
 
     private fun installPackageArchive(archiveFile: File, options: List<String>, operationCheck: () -> Unit): Boolean {
@@ -1827,7 +1827,7 @@ class AdbProtocol private constructor(
                 if (optionText.isNotBlank()) append(' ').append(optionText)
             }
             // install-create is an explicit metadata parser: retain its full text result.
-            val createResult = runShellCommandForResult(createCommand, captureOutput = true)
+            val createResult = runPackageManagerStep(createCommand)
             if (!createResult.success) {
                 onLog("❌ install-multiple: pm install-create failed")
                 return false
@@ -1845,7 +1845,7 @@ class AdbProtocol private constructor(
                 val splitName = buildSplitName(index, file)
                 val writeCommand = "pm install-write -S ${file.length()} $sessionId ${shellQuote(splitName)} ${shellQuote(remotePath)}"
                 onLog("ℹ️ install-write ${index + 1}/${remoteFiles.size}: $splitName")
-                val writeResult = runShellCommandForResult(writeCommand)
+                val writeResult = runPackageManagerStep(writeCommand)
                 if (!writeResult.success) {
                     onLog("❌ install-multiple: install-write error for ${file.name}")
                     abandonInstallSession(sessionId)
@@ -1853,7 +1853,7 @@ class AdbProtocol private constructor(
                 }
             }
 
-            val commitResult = runShellCommandForResult("pm install-commit $sessionId")
+            val commitResult = runPackageManagerStep("pm install-commit $sessionId")
             return if (commitResult.success) {
                 onLog("✅ adb install-multiple completed")
                 true
@@ -1872,6 +1872,21 @@ class AdbProtocol private constructor(
                 runShellCommandForResult("rm -f $cleanup", logOutput = false)
             }
         }
+    }
+
+    /** Legacy shell CLSE is not a process status. Capture a per-step exit receipt,
+     * before cleanup can overwrite $?, and require the PM success response. */
+    private fun runPackageManagerStep(command: String, cleanup: String? = null): ShellResult {
+        val marker = "AFT_PM_INSTALL_RC_" + java.util.UUID.randomUUID()
+        val wrapped = buildString {
+            append(command).append("; rc=\$?; ")
+            cleanup?.let { append(it).append("; ") }
+            append("printf '\\n%s:%s\\n' ").append(marker).append(" \"\$rc\"; exit \$rc")
+        }
+        val result = runShellCommandForResult(wrapped, captureOutput = true, allowCommandSilence = true)
+        val accepted = result.success && AdbPmReceipt.accepts(result.stdout, result.stderr, marker)
+        if (!accepted && !cancelled) onLog("❌ Package Manager success was not confirmed")
+        return result.copy(success = accepted)
     }
 
     private fun abandonInstallSession(sessionId: String) {
