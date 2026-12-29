@@ -109,6 +109,7 @@ class AdbProtocol private constructor(
             (connection != null && endpointIn != null && endpointOut != null && adbInterface != null))
 
     val isWireless: Boolean get() = wirelessTransport != null
+    internal val wirelessDialTransient: Boolean get() = wirelessTransport?.dialTransient == true
 
     private val A_CNXN = 0x4E584E43L
     private val A_OPEN = 0x4E45504FL

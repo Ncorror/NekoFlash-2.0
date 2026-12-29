@@ -464,6 +464,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val transportSessionSequence = AtomicLong(0L)
     private val adbKeyDir: File = File(application.filesDir, "adbkeys")
     @Volatile internal var wirelessKeyRejected = false
+    @Volatile internal var wirelessDialTransient = false
         private set
     private val wirelessAdbKeys = AdbKeyStore(File(application.filesDir, "adb-wifi-keys")) { logFileOnly(it) }
 
@@ -830,8 +831,23 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private val wirelessPairingClient by lazy { AdbWirelessClient(wirelessAdbKeys) }
+
+    internal suspend fun prepareWirelessPairing() = withContext(Dispatchers.IO) {
+        wirelessPairingClient.prepare()
+    }
+
     internal suspend fun pairWirelessAdb(host: String, port: Int, code: String) = withContext(Dispatchers.IO) {
-        AdbWirelessClient(wirelessAdbKeys).pair(host, port, code)
+        val start = System.nanoTime()
+        try {
+            wirelessPairingClient.pairEndpoint(host, port, code).also {
+                logFileOnly("Wireless pairing success; elapsedMs=" + (System.nanoTime() - start) / 1_000_000L)
+            }
+        } catch (error: WifiPairFailure) {
+            // Never log raw messages, causes, PINs, keys or socket input.
+            logFileOnly("Wireless pairing failed: " + error.kind.name + "; elapsedMs=" + (System.nanoTime() - start) / 1_000_000L)
+            throw error
+        }
     }
 
     /** Called under operationLaunchLock before changing the generation or touching the live transport. */
@@ -853,6 +869,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             wirelessChangeError()?.let { return it }
             val generation = connectionGeneration.incrementAndGet()
             wirelessKeyRejected = false
+            wirelessDialTransient = false
             val endpoint = if (':' in host) "[$host]:$port" else "$host:$port"
             pendingUsbTargetKey = null
             _adbAndroidRelease.postValue(null)
@@ -1053,6 +1070,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         try {
             val connectStartedNs = System.nanoTime()
             if (!proto.connect()) {
+                if (proto.isWireless && generation == connectionGeneration.get()) wirelessDialTransient = proto.wirelessDialTransient
                 diagnosticSessionTracker.recordMilestone("adb.connect.failed", (System.nanoTime() - connectStartedNs) / 1_000_000L)
                 if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
                 return

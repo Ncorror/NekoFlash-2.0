@@ -41,7 +41,7 @@ internal class AdbWifiDialog(
     private val discover: ((List<Endpoint>, Boolean) -> Unit) -> Closeable = { publish ->
         AdbWifiDiscovery(context, publish).also { it.start() }
     },
-    private val pairDevice: suspend (String, Int, String) -> String = viewModel::pairWirelessAdb,
+    private val pairDevice: suspend (String, Int, String) -> Paired = viewModel::pairWirelessAdb,
     private val connectDevice: (String, Int, (Boolean) -> Unit) -> Int? = { host, port, result ->
         viewModel.connectWirelessAdb(host, port, result)
     }
@@ -232,6 +232,15 @@ internal class AdbWifiDialog(
             f.doAfterTextChanged { updateDraft(currentDraft()) }
         }
 
+        // Creation of the first Wi-Fi host identity can be slow. Start while the user is
+        // choosing the target; pair() shares single-flight initialization and reports failures.
+        val prepareJob = scope.launch {
+            try {
+                viewModel.prepareWirelessPairing()
+            } catch (_: WifiPairFailure) {
+                // A user-initiated attempt reports a typed local-key failure; no PIN in logs.
+            }
+        }
         var pairingJob: Job? = null
         var searchTimer: Job? = null
         var discovery: Closeable? = null
@@ -241,6 +250,10 @@ internal class AdbWifiDialog(
         var codeTarget: Endpoint? = null
         var waitingForConnection = false
         var pairedTimeout = false
+        var retryConnectFrom: Endpoint? = null
+        var connectRetryTimer: Job? = null
+        var pinExpiry: Job? = null
+        var retainedManualTarget: Pair<String, Int>? = null
         var connecting = false
         var pairing = false
         var endpointChooser: AlertDialog? = null
@@ -337,8 +350,10 @@ internal class AdbWifiDialog(
             }
         }
 
-        fun connect(endpoint: Endpoint) {
+        fun connect(endpoint: Endpoint, allowRetry: Boolean = true) {
             if (connecting || pairing || !dialog.isShowing) return
+            retryConnectFrom = null
+            connectRetryTimer?.cancel()
             waitingForConnection = false
             pairedTimeout = false
             connecting = true
@@ -355,6 +370,23 @@ internal class AdbWifiDialog(
                         endpoint.name.takeUnless { it == "manual" }))
                     dialog.dismiss()
                 } else {
+                    // A stale advertised port refused the TCP dial. Only continue an already
+                    // requested trusted connection, once, on a fresh matching record.
+                    val trusted = previous?.equals(endpoint.name, true) == true ||
+                        paired?.connection(listOf(endpoint)) != null
+                    if (allowRetry && trusted && viewModel.wirelessDialTransient && !advanced.isVisible &&
+                        context.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        val replacement = AdbWifiEndpointMatch.replacement(endpoint, candidates)
+                        if (replacement != null) {
+                            connect(replacement, false)
+                            return@result
+                        }
+                        retryConnectFrom = endpoint
+                        connectRetryTimer = scope.launch {
+                            delay(3_000L)
+                            retryConnectFrom = null
+                        }
+                    }
                     render()
                     showStatus(when {
                         viewModel.wirelessKeyRejected -> R.string.adb_wifi_certificate
@@ -373,10 +405,10 @@ internal class AdbWifiDialog(
         fun connectIfPaired() {
             if (!waitingForConnection || !dialog.isShowing ||
                 !context.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-            paired?.connection(candidates)?.let(::connect)
+            paired?.connection(candidates)?.let { connect(it) }
         }
 
-        fun pair(targetHost: String, port: Int) {
+        fun pair(targetHost: String, port: Int, advertised: Endpoint? = null) {
             if (connecting || pairing || waitingForConnection || !dialog.isShowing) return
             val pin = code.text.toString()
             if (!AdbWifiEndpointMatch.validCode(pin)) {
@@ -386,23 +418,53 @@ internal class AdbWifiDialog(
             }
             pairedTimeout = false
             pairing = true
-            code.text?.clear()
+            val epoch = generation
+            // A PIN belongs only to its original pairing window; never silently retarget.
+            fun stillValid() = epoch == generation && dialog.isShowing &&
+                (advertised == null || advertised in candidates) &&
+                code.text.toString() == pin
             render()
             if (advanced.isVisible) showStatus(R.string.adb_wifi_pairing, true)
             else status.isVisible = false
             pairingJob = scope.launch {
                 try {
-                    val guid = pairDevice(targetHost, port, pin).trim()
-                    check(guid.isNotBlank())
-                    paired = Paired(guid, targetHost, port)
+                    val result = pairWithBoundedRetry(::stillValid, { delay(450L) }) { retryHost ->
+                        pairDevice(retryHost ?: targetHost, port, pin)
+                    }
+                    if (generation != epoch || !dialog.isShowing) return@launch
+                    code.text?.clear()
+                    paired = result
+                    val guid = result.guid
                     remember(if (guid.startsWith("adb-", true)) guid else "adb-$guid")
                     waitingForConnection = true
                     if (advanced.isVisible) showStatus(R.string.adb_wifi_paired, true)
                     startTimer()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
-                    showStatus(if (advanced.isVisible) R.string.adb_wifi_pair_failed else R.string.adb_wifi_new_code)
+                } catch (e: Exception) {
+                    if (generation != epoch || !dialog.isShowing) return@launch
+                    val kind = (e as? WifiPairFailure)?.kind ?: WifiPairFailure.Kind.PROTOCOL
+                    // Retain a PIN only for a safe retry on the *same* visible window.
+                    if (kind !in setOf(WifiPairFailure.Kind.DIAL_TRANSIENT, WifiPairFailure.Kind.RESOLVE) || !stillValid()) {
+                        code.text?.clear()
+                    }
+                    if (!code.text.isNullOrEmpty()) {
+                        if (advertised == null) retainedManualTarget = targetHost to port
+                        pinExpiry?.cancel()
+                        pinExpiry = scope.launch {
+                            delay(45_000L)
+                            if (!pairing && code.text.toString() == pin) code.text?.clear()
+                        }
+                    }
+                    showStatus(when (kind) {
+                        WifiPairFailure.Kind.AUTH -> R.string.adb_wifi_new_code
+                        WifiPairFailure.Kind.TARGET_CHANGED -> R.string.adb_wifi_endpoint_gone
+                        WifiPairFailure.Kind.KEY -> R.string.adb_wifi_local_key_error
+                        WifiPairFailure.Kind.TLS -> R.string.adb_wifi_pair_tls_error
+                        WifiPairFailure.Kind.RESOLVE, WifiPairFailure.Kind.DIAL_TRANSIENT -> R.string.adb_wifi_pair_dial_error
+                        WifiPairFailure.Kind.NETWORK -> R.string.adb_wifi_pair_interrupted
+                        WifiPairFailure.Kind.PROTOCOL -> R.string.adb_wifi_pair_failed
+                    })
                 } finally {
                     pairing = false
                     if (dialog.isShowing) render()
@@ -450,11 +512,18 @@ internal class AdbWifiDialog(
                 }
                 discoveryFailed = failed
                 render()
+                if (context.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    retryConnectFrom?.let { AdbWifiEndpointMatch.replacement(it, candidates) }?.let {
+                        connect(it, false)
+                    }
+                }
                 connectIfPaired()
             }
         }
 
         fun changeMode(manual: Boolean, pair: Boolean) {
+            retryConnectFrom = null
+            connectRetryTimer?.cancel()
             if (advanced.isVisible) separatePort()
             waitingForConnection = false
             pairedTimeout = false
@@ -479,10 +548,26 @@ internal class AdbWifiDialog(
                     connect(Endpoint("manual", address.host, port, AdbWifiDiscovery.Kind.CONNECT))
                 }
             } else {
-                choose(pairingTargets()) { pair(it.host, it.port) }
+                val bound = codeTarget
+                choose(pairingTargets().filter { bound == null || it == bound }) {
+                    codeTarget = it
+                    pair(it.host, it.port, it)
+                }
+            }
+        }
+        for (f in listOf(host, pairPort)) {
+            f.doAfterTextChanged {
+                val retained = retainedManualTarget
+                if (retained != null && advanced.isVisible && manualPair) {
+                    val input = AdbWifiAddress.parse(host.text.toString())
+                    val port = input?.port ?: AdbWifiAddress.parsePort(pairPort.text.toString())
+                    if (input?.host != retained.first || port != retained.second) code.text?.clear()
+                }
             }
         }
         code.doAfterTextChanged { value ->
+            retainedManualTarget = null
+            pinExpiry?.cancel()
             if (value.isNullOrEmpty()) codeTarget = null
             else if (!advanced.isVisible && codeTarget == null) codeTarget = pairingTargets().singleOrNull()
             if (!pairing && !connecting && !waitingForConnection) status.isVisible = false
@@ -499,7 +584,7 @@ internal class AdbWifiDialog(
         }
         reconnect.setOnClickListener {
             val known = familiar()
-            if (known != null) connect(known) else choose(connections(), ::connect)
+            if (known != null) connect(known) else choose(connections()) { connect(it) }
         }
         retry.setOnClickListener {
             status.isVisible = false
@@ -518,6 +603,9 @@ internal class AdbWifiDialog(
             }
 
             override fun onStop(owner: LifecycleOwner) {
+                retryConnectFrom = null
+                connectRetryTimer?.cancel()
+                pinExpiry?.cancel()
                 endpointChooser?.dismiss()
                 generation++
                 searchTimer?.cancel()
@@ -541,6 +629,9 @@ internal class AdbWifiDialog(
             generation++
             searchTimer?.cancel()
             pairingJob?.cancel()
+            prepareJob.cancel()
+            connectRetryTimer?.cancel()
+            pinExpiry?.cancel()
             code.text?.clear()
             discovery?.close()
         }

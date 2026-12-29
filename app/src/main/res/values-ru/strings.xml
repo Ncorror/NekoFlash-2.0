@@ -68,6 +68,10 @@
     <string name="adb_wifi_disconnect">Отключить ADB по Wi-Fi</string>
     <string name="adb_wifi_pairing">Сопряжение…</string>
     <string name="adb_wifi_paired">Сопряжение завершено. Ищу порт подключения этого устройства…</string>
+    <string name="adb_wifi_local_key_error">Не удалось подготовить локальный ключ ADB. Проверь место в хранилище и диагностику.</string>
+    <string name="adb_wifi_pair_tls_error">Ошибка TLS при сопряжении. Убедись, что указан порт сопряжения, а не подключения.</string>
+    <string name="adb_wifi_pair_dial_error">Адрес сопряжения недоступен. Проверь адрес и окно с кодом, затем повтори попытку.</string>
+    <string name="adb_wifi_pair_interrupted">Связь прервалась до подтверждения сопряжения. Проверь сеть и окно с кодом.</string>
     <string name="adb_wifi_pair_failed">Сопряжение не удалось. Проверьте адрес, порт сопряжения и действующий код, затем попробуйте ещё раз.</string>
     <string name="adb_wifi_restart_transport">Перезапустите NekoFlash, чтобы завершить закрытие предыдущего сеанса перед подключением.</string>
     <string name="adb_wifi_endpoint">ADB по Wi-Fi · %1$s</string>

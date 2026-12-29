@@ -68,6 +68,10 @@
     <string name="adb_wifi_disconnect">Disconnect Wi-Fi ADB</string>
     <string name="adb_wifi_pairing">Pairing…</string>
     <string name="adb_wifi_paired">Paired. Looking for the matching connection service…</string>
+    <string name="adb_wifi_local_key_error">Could not prepare the local ADB key. Check storage and diagnostics.</string>
+    <string name="adb_wifi_pair_tls_error">The pairing TLS handshake failed. Check that you entered the pairing port, not the connection port.</string>
+    <string name="adb_wifi_pair_dial_error">The pairing endpoint is not reachable. Check the address and pairing window, then retry.</string>
+    <string name="adb_wifi_pair_interrupted">The connection closed before pairing was confirmed. Check the network and pairing window.</string>
     <string name="adb_wifi_pair_failed">Pairing failed. Check the address, pairing port and active code, then try again.</string>
     <string name="adb_wifi_restart_transport">Restart NekoFlash to finish closing the previous transport before connecting.</string>
     <string name="adb_wifi_endpoint">ADB over Wi-Fi · %1$s</string>
