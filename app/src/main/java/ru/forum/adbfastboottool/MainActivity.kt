@@ -4071,7 +4071,11 @@ class MainActivity : AppCompatActivity() {
                 startQuickFlash()
             }
         }
-        findViewById<View>(R.id.btnQuickReboot).setOnClickListener { showRebootMenu() }
+        val rebootButtons = listOf(R.id.btnQuickReboot, R.id.btnMassReboot).map { findViewById<View>(it) }
+        rebootButtons.forEach { button -> button.setOnClickListener { showRebootMenu() } }
+        viewModel.operationActive.observe(this) { busy ->
+            rebootButtons.forEach { button -> button.isEnabled = !busy }
+        }
 
         val queueExecute = massQueueUi.execute
         var massFlashReviewJob: Job? = null

@@ -158,7 +158,9 @@ Engine 1021 at 7c2362e passed 603 JVM tests, clean lint and 38 installed tests p
 
 Host validation at 6e45ce3 passed automatic indexing of all 54 pieces, conversion to 11 GiB RAW, independent SHA-256 checks on all nine extracted partitions and rejection of the set without its last piece.
 
-Engine 1023 (f40c471) passed 603 JVM tests and 38 installed tests each on API 26 and 34. On a physical phone the system picker returned to Tools without selecting the first super part. Tools now checks the primary storage document ID and offers a local folder choice if the descriptor cannot identify the folder. Physical retest pending.
+Engine 1023 (f40c471) passed 603 JVM tests and 38 installed tests each on API 26 and 34. On a physical phone the system picker returned to Tools without selecting the first super part. Tools now checks the primary storage document ID and offers a local folder choice if the descriptor cannot identify the folder. Physical Android 14 retest on Engine 1024 (8a3a96c) confirmed detection of three parts. Extraction of this set remains unconfirmed.
+
+The Mass footer shares the manual Fastboot reboot menu with Quick. Landscape uses a labelled power icon. Both controls are disabled during active operations. Completing the queue never triggers this menu.
 
 Quick and Mass use matching slot buttons with independent targets. Sideload offers Android documents and workspace ZIP files. Sending still requires separate confirmation in Recovery.
 

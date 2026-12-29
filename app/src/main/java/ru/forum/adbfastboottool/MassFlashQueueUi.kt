@@ -67,6 +67,16 @@ internal class MassFlashQueueUi(
             executeParams.weight = 1f
             execute.layoutParams = executeParams
             val margin = (8 * activity.resources.displayMetrics.density).toInt()
+            activity.findViewById<View>(R.id.massRebootDivider).isVisible = false
+            activity.findViewById<MaterialButton>(R.id.btnMassReboot).apply {
+                contentDescription = text
+                tooltipText = text
+                text = null
+                iconPadding = 0
+                setPaddingRelative(0, 0, 0, 0)
+                val side = (48 * activity.resources.displayMetrics.density + 0.5f).toInt()
+                layoutParams = LinearLayout.LayoutParams(side, side).apply { marginStart = margin }
+            }
             footer.addView(slotButton, 0, LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             ).apply { marginEnd = margin })

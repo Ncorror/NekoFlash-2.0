@@ -119,6 +119,9 @@
             android:textSize="15sp"
             app:backgroundTint="@color/nf_primary_action_background"
             app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" android:insetTop="0dp" android:insetBottom="0dp" app:icon="@drawable/ic_nav_flash" app:iconTint="@color/nf_primary_action_text" android:textStyle="bold" />
+        <View android:id="@+id/massRebootDivider" android:layout_width="match_parent"
+            android:layout_height="1dp" android:background="@color/stroke" android:layout_marginTop="8dp" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnMassReboot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/flash_rev7_reboot" android:textAllCaps="false" android:textColor="@color/text_primary" app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:strokeColor="@color/stroke" app:iconTint="@color/accent" android:minHeight="48dp" android:insetTop="0dp" android:insetBottom="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" app:icon="@drawable/ic_panel_reboot" app:backgroundTint="@android:color/transparent" app:strokeWidth="0dp" />
       </LinearLayout>
     </LinearLayout>
   </FrameLayout>

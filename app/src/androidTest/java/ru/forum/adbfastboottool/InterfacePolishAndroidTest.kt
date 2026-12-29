@@ -205,6 +205,7 @@ class InterfacePolishAndroidTest {
             scenario.onActivity {
                 assertEquals(View.VISIBLE, it.findViewById<View>(R.id.fastbootMassSection).visibility)
                 fullyVisible(it.findViewById(R.id.btnMassExecute))
+                fullyVisible(it.findViewById(R.id.btnMassReboot))
                 assertTrue(list(it).childCount < 30)
                 assertFalse(vm().operationActive.value!!)
             }
@@ -271,6 +272,10 @@ class InterfacePolishAndroidTest {
                 list(it).adapter!!.stateRestorationPolicy)
             assertFalse(it.findViewById<View>(R.id.btnMassExecute).isEnabled)
             fullyVisible(it.findViewById(R.id.btnMassExecute))
+            val reboot = it.findViewById<TextView>(R.id.btnMassReboot)
+            fullyVisible(reboot)
+            assertTrue(reboot.hasOnClickListeners())
+            assertEquals(it.getString(R.string.flash_rev7_reboot), (reboot.text.takeIf { label -> label.isNotEmpty() } ?: reboot.contentDescription).toString())
             if (it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
                 fullyVisible(it.findViewById(R.id.spinMassPartition))
                 fullyVisible(it.findViewById(R.id.btnMassSelectImage))
