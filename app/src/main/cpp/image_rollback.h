@@ -12,12 +12,20 @@ static inline int image_owned_name(const char *path, const struct stat *owner) {
     return lstat(path, &s) == 0 && image_same_inode(&s, owner);
 }
 
+/* Reclaim blocks on the owned descriptor. Truncation can be unsupported on
+ * shared storage, especially after unlink. In that case the caller still
+ * closes/removes its staging file; never retry through an unrelated path.
+ * This intentionally handles the result even in signal-handler cleanup. */
+static inline void image_reclaim_blocks(int fd) {
+    if (ftruncate(fd, 0) != 0) return;
+}
+
 /* Never change data through an added hard link or a moved staging file. */
 static inline void image_truncate_owned_fd(int fd, const char *path, const struct stat *owner) {
     struct stat s;
     if (fstat(fd, &s) == 0 && image_same_inode(&s, owner) &&
             (!s.st_nlink || (s.st_nlink == 1 && image_owned_name(path, owner))))
-        (void)ftruncate(fd, 0);
+        image_reclaim_blocks(fd);
 }
 
 /* A partition writer need not park an FD per partition (up to 4096). A
@@ -29,7 +37,7 @@ static inline void image_discard_closed(const char *path, const struct stat *own
     struct stat s;
     if (fd >= 0 && fstat(fd, &s) == 0 && image_same_inode(&s, owner)
             && image_owned_name(path, owner) && unlink(path) == 0) {
-        if (fstat(fd, &s) == 0 && !s.st_nlink) (void)ftruncate(fd, 0);
+        if (fstat(fd, &s) == 0 && !s.st_nlink) image_reclaim_blocks(fd);
         (void)close(fd);
         return;
     }
