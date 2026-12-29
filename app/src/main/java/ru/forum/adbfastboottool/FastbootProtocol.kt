@@ -63,6 +63,19 @@ class FastbootProtocol(
     @Volatile var sessionFailure: SessionFailure? = null
         private set
 
+    /** Match a thrown USB exception by identity, not text, class or a global broken flag. */
+    fun sessionFailureFor(error: Throwable): SessionFailure? {
+        val incident = sessionFailure ?: return null
+        val wireCause = incident.cause ?: return null
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+        var current: Throwable? = error
+        while (current != null && seen.add(current)) {
+            if (current === wireCause) return incident
+            current = current.cause
+        }
+        return null
+    }
+
     enum class DataTransportMode {
         NATIVE_USBFS,
         ASYNC_USB_REQUEST,
@@ -1536,11 +1549,14 @@ class FastbootProtocol(
                     "  ·  stage=${NativeUsbfsBackend.stageLabel(result.stage)}"
             )
             val message = result.message + ", $speedLabel, profile=${profileLabel}. Retry/transport switch in this DATA session is forbidden; enter Fastboot again."
-            val localInputFailure = result.stage == NativeUsbfsBackend.STAGE_READ ||
+            // OPEN covers both the local image and descriptor duplication. On
+            // OPEN/READ we have no proof of a transport fault: keep the original
+            // result rather than hiding a local error behind a reconnect notice.
+            val noWireEvidence = result.stage == NativeUsbfsBackend.STAGE_READ ||
                 result.stage == NativeUsbfsBackend.STAGE_OPEN
             val aborted = result.stage == NativeUsbfsBackend.STAGE_CANCELLED
             markSessionBroken(message, if (aborted) BrokenReasonCode.USER_CANCELLED_DURING_DATA
-                else BrokenReasonCode.NATIVE_USBFS_FAILURE, reportTransportIncident = !localInputFailure)
+                else BrokenReasonCode.NATIVE_USBFS_FAILURE, reportTransportIncident = !noWireEvidence)
             attemptEndpointResetRecovery("Native USBFS wedge (${NativeUsbfsBackend.stageLabel(result.stage)})")
             return TransferResult(false, cancelled = aborted, message = message, bytesTransferred = result.bytesTransferred)
         }

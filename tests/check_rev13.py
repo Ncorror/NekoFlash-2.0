@@ -42,7 +42,7 @@ else:
 # Stage 3 changes the destination of host-internal error text (not the deadline,
 # USB write, or requirement to leave an unanswered device state unconfirmed).
 # Keep the entire audited snapshot byte-pinned as well as the earlier checks.
-stage3_failure_blob = '80e1ebc2a0a233b10b6c3f9d7bd952f01de3205b'
+stage3_failure_blob = '78af3939194662fa898118f74d72ca3022afb49a'
 stage3_fastboot = git_blob(fastboot_file) == stage3_failure_blob
 if stage3_fastboot:
     old_sink = '                onLog("❌ $message. USB OUT completed; no final OKAY/FAIL was received. Device state is UNCONFIRMED; do not resend the command.")'
