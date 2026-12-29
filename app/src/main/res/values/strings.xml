@@ -1037,4 +1037,5 @@ This cannot be undone.</string>
     <string name="terminal_select">Select output</string>
     <string name="terminal_logs">@string/logs_sheet_title</string>
     <string name="terminal_clear">Clear screen</string>
+    <string name="document_reading_metadata">Reading file information…</string>
 </resources>

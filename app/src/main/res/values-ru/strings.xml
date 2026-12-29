@@ -1043,4 +1043,5 @@
     <string name="terminal_select">Выделить текст</string>
     <string name="terminal_logs">@string/logs_sheet_title</string>
     <string name="terminal_clear">Очистить экран</string>
+    <string name="document_reading_metadata">Чтение сведений о файле…</string>
 </resources>

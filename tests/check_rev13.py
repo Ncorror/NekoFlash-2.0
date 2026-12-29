@@ -138,7 +138,12 @@ assert 'poison_backend_noexcept()' in native
 # New primary Quick-Flash picker, existing workspace choice and GUI controls.
 assert 'registerQuickImageLauncher()' in main
 assert 'startQuickImageDocumentPicker()' in main
-assert 'return FirmwareSource.SafDocument(uri, name, queryFileSize(uri))' in main
+assert 'readImageSelection("quick", result.data)' in main
+assert 'ready(FirmwareSource.SafDocument(uri, name, metadata.bytes))' in main
+assert 'documentLoads.read(key, uri)' in main
+reader = (root/'app/src/main/java/ru/forum/adbfastboottool/DocumentSelectionReader.kt').read_text()
+assert 'withContext(Dispatchers.IO)' in reader
+assert 'arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null, signal' in reader
 assert 'viewModel.selectQuickFlashSource(FirmwareSource.WorkspaceFile(it))' in main
 assert 'viewModel.runFlash(partition, selection.source(), chosenSlot, expectedSizeBytes = selection.expectedSizeBytes)' in main
 assert 'viewModel.runFlash(partition, file, slot)' in main  # legacy quick actions

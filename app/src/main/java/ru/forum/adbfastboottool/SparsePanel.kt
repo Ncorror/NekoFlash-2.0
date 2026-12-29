@@ -4,7 +4,7 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
-import android.provider.OpenableColumns
+import android.os.CancellationSignal
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -297,7 +297,10 @@ internal class SparsePanel(
         }
         control = cancel
         probe = activity.lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { inspect(input, selected, cancel) } }
+            val result = withContext(Dispatchers.IO) {
+                try { runCatching { inspect(input, selected, cancel) } }
+                finally { cancel.detachInput() }
+            }
             result.onSuccess { preview ->
                 fragments = preview.fragments
                 inputName = preview.name
@@ -351,24 +354,16 @@ internal class SparsePanel(
 
     private fun inspect(input: Uri, selected: ImageTool, cancel: ImportCancellation): Preview {
         val resolver = activity.contentResolver
-        var name = input.lastPathSegment?.substringAfterLast('/') ?: "image"
-        var bytes: Long? = null
-        // Some providers support streams without OpenableColumns.
-        runCatching {
-            resolver.query(input, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
-                if (it.moveToFirst()) {
-                    val n = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val b = it.getColumnIndex(OpenableColumns.SIZE)
-                    if (n >= 0 && !it.isNull(n)) name = it.getString(n)
-                    if (b >= 0 && !it.isNull(b)) bytes = it.getLong(b).takeIf { value -> value >= 0 }
-                }
-            }
-        }
+        val signal = CancellationSignal()
+        cancel.attachInputAbort(signal::cancel)
+        val metadata = queryDocumentInfo(resolver, input, signal)
+        var name = metadata.name ?: "image"
+        var bytes = metadata.bytes
         if (input.scheme == "file") bytes = input.path?.let { File(it).length() }
         cancel.check()
         val set = if ((selected == ImageTool.SUPER || selected == ImageTool.DECODE) && SuperParts.matches(name)) {
             val file = primarySuperPart(root, input, name, bytes) ?: runCatching {
-                resolver.openFileDescriptor(input, "r")?.use { fd ->
+                resolver.openFileDescriptor(input, "r", signal)?.use { fd ->
                     val path = android.system.Os.readlink("/proc/self/fd/${fd.fd}")
                     val local = File(path).canonicalFile
                     val original = android.system.Os.fstat(fd.fileDescriptor)
@@ -388,7 +383,8 @@ internal class SparsePanel(
             bytes = indexed.bytes()
             indexed
         } else null
-        return (set?.open(cancel::check) ?: resolver.openInputStream(input))?.use { stream ->
+        cancel.check()
+        return (set?.open(cancel::check) ?: openPreviewStream(resolver, input, signal, cancel)).use { stream ->
             when (selected) {
                 ImageTool.DECODE -> Preview(name, bytes, SparseHeader.expandedSize(stream), fragments = set)
                 ImageTool.ENCODE -> {
@@ -403,10 +399,27 @@ internal class SparsePanel(
                     Preview(name, bytes, parts = entries, fragments = set)
                 }
             }
-        } ?: throw IOException("input read error")
+        }
+    }
+
+    private fun openPreviewStream(resolver: android.content.ContentResolver, input: Uri,
+                                  signal: CancellationSignal, cancel: ImportCancellation): java.io.InputStream {
+        val descriptor = resolver.openAssetFileDescriptor(input, "r", signal) ?: throw IOException("input read error")
+        val provider = try { descriptor.createInputStream() } catch (error: Throwable) {
+            descriptor.close()
+            throw error
+        }
+        // May be a bounded subsection of a provider file: use the AFD stream,
+        // never reconstruct a stream from its underlying FD or ignore its offsets.
+        val owned = CancellableProviderInputStream(provider, descriptor.fileDescriptor, cancel::check)
+        try { cancel.attachInputAbort { try { signal.cancel() } finally { owned.close() } } }
+        catch (error: Throwable) { owned.close(); throw error }
+        return owned
     }
 
     fun close() {
+        probe?.cancel()
+        spaceJob?.cancel()
         control?.cancel()
         options?.dismiss()
         folderDialog?.dismiss()

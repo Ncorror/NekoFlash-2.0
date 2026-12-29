@@ -22,7 +22,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.InputType
 import android.view.View
@@ -78,6 +77,8 @@ import java.util.Locale
  * ADB/Fastboot transport без тестовых и host-side authorization прослоек.
  */
 class MainActivity : AppCompatActivity() {
+
+    private val documentLoads by lazy { DocumentSelectionReader(lifecycleScope, applicationContext.contentResolver) }
 
     private var selectedFastbootSection = 0
 
@@ -780,6 +781,7 @@ class MainActivity : AppCompatActivity() {
             chooseImageSource(document = { startDirectSideloadFilePicker() }, workspace = {
                 showFileSelector(zipOnly = true) { file ->
                     getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE).edit { clear() }
+                    documentLoads.cancel("sideload")
                     selectedSideloadSource = FirmwareSource.WorkspaceFile(file)
                     sideloadReselectRequired = false
                     updateSideloadSelectionUi()
@@ -2273,44 +2275,35 @@ class MainActivity : AppCompatActivity() {
                 viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev12_sideload_no_uri))
                 return@registerForActivityResult
             }
-            val display = WorkspaceImportNaming.sanitizeImportedFileName(
-                queryDisplayName(uri) ?: getString(R.string.rev12_sideload_unnamed)
-            )
-            // Extension is advisory only: professional ADB Sideload accepts arbitrary
-            // user-selected package names; Recovery decides whether bytes are valid.
-            if (!display.endsWith(".zip", ignoreCase = true)) {
-                viewModel.log(getString(R.string.layout_sideload_zip_required))
-            }
-            val size = queryFileSize(uri)
-            if (size != null && size <= 0L) {
-                Toast.makeText(this, R.string.layout_sideload_empty_zip, Toast.LENGTH_LONG).show()
-                return@registerForActivityResult
-            }
-            val persistentGrant = runCatching {
-                contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }.onFailure { error ->
-                viewModel.logFileOnly(
-                    "SAF selected ZIP has only temporary permission: ${error.javaClass.simpleName}"
-                )
-            }.isSuccess
-            val source = FirmwareSource.SafDocument(uri, display, size)
-            sideloadReselectRequired = false
-            selectedSideloadSource = source
-            // Persist only if the SAF permission actually survives app restarts.
-            // Never restore a stale URI and accidentally choose a different ZIP.
-            val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
-            prefs.edit {
-                clear()
-                if (persistentGrant) {
-                    putString(SIDELOAD_SELECTED_URI, uri.toString())
-                    putString(SIDELOAD_SELECTED_NAME, display)
-                    size?.let { putLong(SIDELOAD_SELECTED_SIZE, it) }
+            documentLoads.read("sideload", uri) { metadata, persistentGrant ->
+                val display = WorkspaceImportNaming.sanitizeImportedFileName(
+                    metadata.name ?: getString(R.string.rev12_sideload_unnamed))
+                if (!display.endsWith(".zip", ignoreCase = true)) viewModel.log(getString(R.string.layout_sideload_zip_required))
+                val size = metadata.bytes
+                if (size != null && size <= 0L) {
+                    Toast.makeText(this, R.string.layout_sideload_empty_zip, Toast.LENGTH_LONG).show()
+                    updateSideloadSelectionUi()
+                    return@read
                 }
+                if (!persistentGrant) viewModel.logFileOnly("SAF selected ZIP has only temporary permission")
+                val source = FirmwareSource.SafDocument(uri, display, size)
+                sideloadReselectRequired = false
+                selectedSideloadSource = source
+                // Persist only if the SAF permission actually survives app restarts.
+                // Never restore a stale URI and accidentally choose a different ZIP.
+                val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
+                prefs.edit {
+                    clear()
+                    if (persistentGrant) {
+                        putString(SIDELOAD_SELECTED_URI, uri.toString())
+                        putString(SIDELOAD_SELECTED_NAME, display)
+                        size?.let { putLong(SIDELOAD_SELECTED_SIZE, it) }
+                    }
+                }
+                updateSideloadSelectionUi()
+                viewModel.log(getString(R.string.rev12_sideload_source_selected, display))
             }
             updateSideloadSelectionUi()
-            viewModel.log(getString(R.string.rev12_sideload_source_selected, display))
             // Deliberately NO viewModel.runSideload(...) here.
         }
     }
@@ -2359,6 +2352,7 @@ class MainActivity : AppCompatActivity() {
     // revoke its document permission: other screens may still reference this URI.
     private fun clearSideloadSelection() {
         if (selectedSideloadSource == null || viewModel.operationActive.value == true) return
+        documentLoads.cancel("sideload")
         selectedSideloadSource = null
         getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE).edit { clear() }
         updateSideloadSelectionUi()
@@ -2367,7 +2361,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSideloadSelectionUi() {
         val source = selectedSideloadSource
-        val detail = if (source == null) {
+        val detail = if (documentLoads.loading("sideload")) getString(R.string.document_reading_metadata) else if (source == null) {
             getString(if (sideloadReselectRequired) R.string.sideload_reselect else R.string.layout_sideload_no_file)
         } else {
             val formattedSize = source.sizeHint?.takeIf { it > 0L }?.let(::formatFileSize)
@@ -2386,7 +2380,7 @@ class MainActivity : AppCompatActivity() {
             visibility = if (source == null) View.GONE else View.VISIBLE
             isEnabled = source != null && viewModel.operationActive.value != true
         }
-        val canStart = source != null && viewModel.operationActive.value != true &&
+        val canStart = !documentLoads.loading("sideload") && source != null && viewModel.operationActive.value != true &&
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB &&
             viewModel.adbPeerMode.value == AdbProtocol.PeerMode.SIDELOAD
         findViewById<Button>(R.id.btnStartAdbSideload).isEnabled = canStart
@@ -2402,6 +2396,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startSelectedSideloadWithConfirmation() {
+        if (documentLoads.loading("sideload")) return
         val source = selectedSideloadSource ?: return
         if (viewModel.operationActive.value == true ||
             viewModel.connectionState.value != DeviceViewModel.ConnectionState.ADB ||
@@ -2454,14 +2449,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun imageSourceFromResult(data: Intent?): FirmwareSource.SafDocument? {
+    private fun readImageSelection(key: String, data: Intent?, ready: (FirmwareSource.SafDocument) -> Unit) {
         val uri = data?.data ?: run {
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev13_picker_no_document))
-            return null
+            return
         }
-        retainImageReadPermission(uri)
-        val name = WorkspaceImportNaming.sanitizeImportedFileName(queryDisplayName(uri) ?: getString(R.string.rev13_unnamed_image))
-        return FirmwareSource.SafDocument(uri, name, queryFileSize(uri))
+        if (key == "quick") {
+            findViewById<View>(R.id.btnQuickExecute).isEnabled = false
+            findViewById<TextView>(R.id.tvQuickSelectedImage).apply {
+                isVisible = true
+                setText(R.string.document_reading_metadata)
+            }
+        } else Toast.makeText(this, R.string.document_reading_metadata, Toast.LENGTH_SHORT).show()
+        documentLoads.read(key, uri) { metadata, grant ->
+            if (!grant) viewModel.log(getString(R.string.rev24_source_transient))
+            val name = WorkspaceImportNaming.sanitizeImportedFileName(metadata.name ?: getString(R.string.rev13_unnamed_image))
+            ready(FirmwareSource.SafDocument(uri, name, metadata.bytes))
+        }
     }
 
     private fun retainImageReadPermission(uri: Uri) {
@@ -2474,7 +2478,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun registerQuickImageLauncher() {
         quickImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK) imageSourceFromResult(result.data)?.let {
+            if (result.resultCode == Activity.RESULT_OK) readImageSelection("quick", result.data) {
                 viewModel.selectQuickFlashSource(it)
                 viewModel.log(getString(R.string.rev13_image_selected, it.displayName))
             }
@@ -2490,7 +2494,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.log(getString(R.string.rev24_picker_target_missing))
                 return@registerForActivityResult
             }
-            imageSourceFromResult(result.data)?.let { viewModel.addFlashQueueSource(partition, it) }
+            readImageSelection("mass:$partition", result.data) { viewModel.addFlashQueueSource(partition, it) }
         }
     }
 
@@ -2552,7 +2556,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun chooseQuickImageSource() = chooseImageSource(::startQuickImageDocumentPicker, workspace = {
-        showFileSelector { viewModel.selectQuickFlashSource(FirmwareSource.WorkspaceFile(it)) }
+        showFileSelector { documentLoads.cancel("quick"); viewModel.selectQuickFlashSource(FirmwareSource.WorkspaceFile(it)) }
     })
 
     internal lateinit var sparsePanel: SparsePanel
@@ -2838,26 +2842,6 @@ class MainActivity : AppCompatActivity() {
         }
         importDialog?.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.visibility = if (state.finished) View.VISIBLE else View.GONE
     }
-
-    private fun queryFileSize(uri: Uri): Long? = runCatching {
-        val cursor = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
-            ?: return@runCatching null
-        try {
-            if (cursor.moveToFirst() && !cursor.isNull(0)) {
-                cursor.getLong(0).takeIf { it >= 0L }
-            } else {
-                null
-            }
-        } finally {
-            cursor.close()
-        }
-    }.getOrNull()
-
-    private fun queryDisplayName(uri: Uri): String? = runCatching {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0) else null
-        }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
 
     private fun formatFileSize(bytes: Long): String = imageSize(bytes)
 
@@ -4032,6 +4016,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.btnQuickExecute).isEnabled = state.ready
         }
         findViewById<View>(R.id.btnQuickExecute).setOnClickListener {
+            if (documentLoads.loading("quick")) return@setOnClickListener
             val partition = getQuickPartition() ?: return@setOnClickListener
             val selection = viewModel.currentQuickFlashSelection() ?: run {
                 Toast.makeText(this, R.string.flash_rev7_no_file_error, Toast.LENGTH_SHORT).show()
@@ -4043,7 +4028,7 @@ class MainActivity : AppCompatActivity() {
             val startQuickFlash = {
                 // Re-check the source after the modal review; the executor
                 // retains its own independent source/size validation.
-                if (viewModel.currentQuickFlashSelection() != selection) {
+                if (documentLoads.loading("quick") || viewModel.currentQuickFlashSelection() != selection) {
                     Toast.makeText(this, R.string.pro_review_source_changed, Toast.LENGTH_SHORT).show()
                 } else {
                     autoShowGuiOperation = true
@@ -4092,7 +4077,7 @@ class MainActivity : AppCompatActivity() {
                 document = { getMassPartition()?.let(::startMassImageDocumentPicker) },
                 workspace = {
                     getMassPartition()?.let { partition ->
-                        showFileSelector { file -> viewModel.addFlashQueueFile(partition, file) }
+                        showFileSelector { file -> documentLoads.cancel("mass:$partition"); viewModel.addFlashQueueFile(partition, file) }
                     }
                 },
                 multipleDocuments = ::startMassBatchImagePicker
@@ -4102,11 +4087,15 @@ class MainActivity : AppCompatActivity() {
             showMassFlashQueuePreview(viewModel.currentFlashOperationDraft())
         }
         queueExecute.setOnClickListener {
+            if (documentLoads.loadingMass()) {
+                Toast.makeText(this, R.string.document_reading_metadata, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             val draft = viewModel.currentFlashOperationDraft()
             if (draft.items.isNotEmpty()) {
                 val runQueue = {
                     val current = viewModel.currentFlashOperationDraft()
-                    if (current != draft) {
+                    if (documentLoads.loadingMass() || current != draft) {
                         Toast.makeText(this, R.string.pro_review_source_changed, Toast.LENGTH_SHORT).show()
                     } else {
                         autoShowGuiOperation = true
@@ -5850,6 +5839,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        documentLoads.close()
         massFlashPreviewDialog?.dismiss()
         massFlashPreviewDialog = null
         adbWifiDialog?.dismiss()
