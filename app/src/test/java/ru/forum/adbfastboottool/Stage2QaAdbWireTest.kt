@@ -1,9 +1,6 @@
 package ru.forum.adbfastboottool
 
 import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.File
-import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
@@ -24,6 +21,18 @@ class Stage2QaAdbWireTest : WirelessDaemonFixture() {
     private fun frame(id: Int, bytes: ByteArray) = byteArrayOf(id.toByte()) + word(bytes.size) + bytes
     private fun protocol(host: String, port: Int, logs: MutableList<String>) =
         AdbProtocol(AdbKeyStore(temporary.newFolder()) {}, host, port, { logs.add(it) }, rawShellLogsDir = temporary.newFolder())
+
+    // A daemon ACK alone does not mean the caller has parked yet. Await the actual
+    // consumer wait, otherwise the old pre-wait Boolean check can occasionally pass.
+    private fun awaitParkedReader(worker: java.util.concurrent.atomic.AtomicReference<Thread>) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        do {
+            val stack = worker.get()?.stackTrace.orEmpty()
+            if (stack.any { it.className.endsWith(".AdbPacketDispatcher") && it.methodName == "take" }) return
+            Thread.sleep(2)
+        } while (System.nanoTime() < deadline)
+        fail("consumer never entered the ADB packet wait")
+    }
 
     @Test fun cancelWhileSyncDataIsSilentPreservesOldFileAndCanPullAgainOnSameConnection() {
         val body = byteArrayOf(0, 3, 5, 0x7f)
@@ -80,11 +89,14 @@ class Stage2QaAdbWireTest : WirelessDaemonFixture() {
                 val client = protocol(host, port, logs)
                 try {
                     assertTrue(logs.toString(), client.connect())
+                    val reader = java.util.concurrent.atomic.AtomicReference<Thread>()
                     val work = executor.submit<Boolean> {
+                        reader.set(Thread.currentThread())
                         try { client.pullFiles(listOf("/qa/object"), destination) }
                         catch (_: java.util.concurrent.CancellationException) { false }
                     }
                     assertTrue("fixture never reached DATA body", waiting.await(6, TimeUnit.SECONDS))
+                    awaitParkedReader(reader)
                     client.cancel()
                     assertFalse("cancelled stream succeeded", work.get(2, TimeUnit.SECONDS))
                     assertEquals("before", destination.readText())
@@ -292,10 +304,13 @@ class Stage2QaAdbWireTest : WirelessDaemonFixture() {
                 val client = protocol(host,port,logs)
                 try {
                     assertTrue(logs.toString(),client.connect())
+                    val reader = java.util.concurrent.atomic.AtomicReference<Thread>()
                     val task = executor.submit<Boolean> {
+                        reader.set(Thread.currentThread())
                         try { client.pullFiles(listOf("/qa/large"),dest) } catch (_:java.util.concurrent.CancellationException) { false }
                     }
                     assertTrue("never reached remote SHA: "+logs,entered.await(8,TimeUnit.SECONDS))
+                    awaitParkedReader(reader)
                     cancelled.set(true); client.cancel()
                     assertFalse(task.get(2,TimeUnit.SECONDS))
                     assertTrue("checkpoint must not rely on wrapped old STAT", requested64.get())
