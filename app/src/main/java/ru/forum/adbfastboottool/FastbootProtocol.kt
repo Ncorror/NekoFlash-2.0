@@ -819,74 +819,21 @@ class FastbootProtocol(
         }
     }
 
-    fun resolveSlotPartitionTargets(partition: String, slotOverride: String? = null): List<String>? = transactionLock.withLock {
+    internal fun resolveScriptEraseTargets(partition: String, slot: String?): List<String>? =
+        resolveSlotPartitionTargets(partition, slot, erase = true)
+
+    fun resolveSlotPartitionTargets(partition: String, slotOverride: String? = null): List<String>? =
+        resolveSlotPartitionTargets(partition, slotOverride, erase = false)
+
+    private fun resolveSlotPartitionTargets(partition: String, slotOverride: String?,
+        erase: Boolean): List<String>? = transactionLock.withLock {
         val normalized = normalizePartitionName(partition) ?: return@withLock null
-        val slot = slotOverride?.trim()?.removePrefix("_")?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
-            ?: return@withLock resolveCurrentSlotPartitionTarget(normalized)?.let { listOf(it) }
-
-        if (slot != "all" && slot != "other" && !(slot.length == 1 && slot[0] in 'a'..'z')) {
-            onLog("❌ ERROR: invalid slot: $slotOverride")
-            return@withLock null
-        }
-
-        val base = normalized.substringBefore(':')
-        val hasSlot = getVar("has-slot:$base")?.equals("yes", ignoreCase = true) == true
-        if (!hasSlot) {
-            onLog("⚠️ Partition $base does not report has-slot=yes; --slot=$slot will be ignored.")
-            return@withLock listOf(normalized)
-        }
-
-        val count = fastbootSlotCount()
-        if (count <= 0) {
-            onLog("❌ ERROR: device reports has-slot=yes for $base, but slot-count is unknown")
-            return@withLock null
-        }
-
-        when (slot) {
-            "all" -> (0 until count).map { applySlotSuffix(normalized, ('a'.code + it).toChar().toString()) }
-            "other" -> {
-                val current = currentFastbootSlot() ?: return@withLock null
-                val other = ((current[0] - 'a' + 1) % count + 'a'.code).toChar().toString()
-                listOf(applySlotSuffix(normalized, other))
-            }
-            else -> {
-                val index = slot[0] - 'a'
-                if (index !in 0 until count) {
-                    onLog("❌ ERROR: slot $slot does not exist; slot-count=$count")
-                    return@withLock null
-                }
-                listOf(applySlotSuffix(normalized, slot))
-            }
-        }
-    }
-
-    private fun resolveCurrentSlotPartitionTarget(partition: String): String? {
-        val base = partition.substringBefore(':')
-        val hasSlot = getVar("has-slot:$base")?.equals("yes", ignoreCase = true) == true
-        if (!hasSlot) return partition
-        val current = currentFastbootSlot() ?: return null
-        return applySlotSuffix(partition, current)
-    }
-
-    private fun currentFastbootSlot(): String? {
-        val current = getVar("current-slot")
-            ?.trim()
-            ?.removePrefix("_")
-            ?.lowercase(Locale.US)
-            ?.takeIf { it.length == 1 && it[0] in 'a'..'z' }
-        if (current == null) onLog("❌ ERROR: could not determine current-slot")
-        return current
-    }
-
-    private fun fastbootSlotCount(): Int {
-        val raw = getVar("slot-count")?.trim() ?: cachedDiagnostics?.slotCount?.trim()
-        return raw?.toIntOrNull()?.takeIf { it > 0 } ?: 0
-    }
-
-    private fun applySlotSuffix(partition: String, slot: String): String {
-        val pieces = partition.split(':', limit = 2)
-        val suffixed = pieces[0] + "_" + slot
-        return if (pieces.size == 2) "$suffixed:${pieces[1]}" else suffixed
+        FastbootSlotTargets.resolve(normalized, slotOverride, erase, { getVar(it) }, cachedDiagnostics?.slotCount, {
+            // Some supported A-only bootloaders don't implement has-slot. Require both the
+            // established A-only product and positive evidence for the concrete partition.
+            FastbootPartitionInventory.isLegacyAOnlyProduct(cachedDiagnostics?.product) &&
+                getVar("partition-size:$normalized")?.let { runCatching { FastbootHostSyntax.hexSize(it) }.isSuccess } == true
+        }, onLog)
     }
 
     // ─── ПРОШИВКА РАЗДЕЛА ────────────────────────────────────────────────────
@@ -894,38 +841,19 @@ class FastbootProtocol(
     fun flashPartitionDetailed(partition: String, file: File): FlashResult =
         flashPartitionDetailedInternal(partition, file, file.name, file.length(), null)
 
-    /**
-     * Direct SAF Fastboot on Native USBFS only. The descriptor remains owned
-     * by FirmwareSource through all command, DATA, and final-response stages.
-     * No silent transport switch or temporary workspace copy.
-     */
-    internal fun flashPartitionDetailed(
-        partition: String,
-        source: FirmwareSource,
-        resolver: android.content.ContentResolver
-    ): FlashResult {
-        if (source is FirmwareSource.WorkspaceFile) {
-            return flashPartitionDetailed(partition, source.file)
+    /** Borrow the same privately pinned image used by sparse/size validation. */
+    internal fun flashPartitionDetailed(partition: String, prepared: PreparedFlashSource): FlashResult {
+        if (dataTransportMode != DataTransportMode.NATIVE_USBFS) {
+            return flashPartitionDetailedInternal(partition, null, prepared.displayName, prepared.sizeBytes, null, prepared)
         }
-        val reader = try {
-            source.open(resolver)
+        val descriptor = try {
+            android.os.ParcelFileDescriptor.dup(prepared.fileDescriptor)
         } catch (error: Exception) {
-            return FlashResult.fail(
-                FlashStage.VALIDATION, FlashFailureKind.VALIDATION,
-                "Cannot read Fastboot image: ${error.message ?: error.javaClass.simpleName}"
-            )
+            return FlashResult.fail(FlashStage.VALIDATION, FlashFailureKind.VALIDATION,
+                "Cannot borrow verified image descriptor: ${error.message}")
         }
-        return reader.use { opened ->
-            val fd = opened.nativeFd
-            if (fd == null || dataTransportMode != DataTransportMode.NATIVE_USBFS) {
-                return@use FlashResult.fail(
-                    FlashStage.VALIDATION, FlashFailureKind.VALIDATION,
-                    "Direct SAF requires Native USBFS and a seekable descriptor; use explicit Import for this provider/transport"
-                )
-            }
-            flashPartitionDetailedInternal(
-                partition, null, source.displayName, opened.sizeBytes, fd
-            )
+        return descriptor.use {
+            flashPartitionDetailedInternal(partition, null, prepared.displayName, prepared.sizeBytes, it.fd, prepared)
         }
     }
 
@@ -951,7 +879,8 @@ class FastbootProtocol(
         file: File?,
         displayName: String,
         imageSize: Long,
-        sourceFd: Int?
+        sourceFd: Int?,
+        prepared: PreparedFlashSource? = null
     ): FlashResult = transactionLock.withLock {
         if (!ensureSessionReady("flash:$partition")) {
             return@withLock FlashResult.fail(
@@ -1032,13 +961,7 @@ class FastbootProtocol(
             }
         }
 
-        val transfer = if (file != null) {
-            transferDownloadPayload(file, "flash:$normalizedPartition")
-        } else {
-            transferDownloadPayloadNativeUsbfs(
-                null, "flash:$normalizedPartition", imageSize, sourceFd ?: -1
-            )
-        }
+        val transfer = transferDownloadPayload(file, "flash:$normalizedPartition", imageSize, prepared, sourceFd)
         if (!transfer.success) {
             val kind = if (transfer.cancelled) FlashFailureKind.CANCELLED else FlashFailureKind.TRANSPORT
             return@withLock FlashResult.fail(
@@ -1136,53 +1059,12 @@ class FastbootProtocol(
             onLog("❌ ERROR: could not create folder: ${parent.absolutePath}")
             return false
         }
-        val partFile = try {
-            FilePublication.temporarySibling(outputFile)
-        } catch (error: Exception) {
-            onLog("❌ ERROR: cannot create temporary fetch file: ${error.message}")
-            return false
-        }
-
         val partitionSizeRaw = getVar("partition-size:$normalized")
-        val partitionSize = parseFastbootSize(partitionSizeRaw)
-        val maxFetch = diagnostics.maxFetchSizeBytes?.takeIf { it > 0L }
-        onLog("Fastboot fetch: $normalized → ${outputFile.absolutePath}")
-        partitionSize?.let { onLog("Partition size: $partitionSizeRaw ($it bytes)") }
-        maxFetch?.let { onLog("Max fetch chunk: $it bytes") }
-
+        onLog("Fastboot fetch: $normalized → ${outputFile.absolutePath}, partition-size=$partitionSizeRaw")
         return try {
-            partFile.outputStream().use { out ->
-                if (partitionSize != null && partitionSize > 0L && maxFetch != null) {
-                    var offset = 0L
-                    while (offset < partitionSize && !cancelled) {
-                        val chunkSize = minOf(maxFetch, partitionSize - offset, FastbootDownloadSizePolicy.WIRE_MAX_BYTES)
-                        val command = "fetch:$normalized:$offset:$chunkSize"
-                        val fetched = fetchChunk(command, out, offset, partitionSize, chunkSize) ?: return false
-                        if (fetched <= 0L) {
-                            onLog("❌ ERROR fetch: device returned a zero-length chunk")
-                            return false
-                        }
-                        offset += fetched
-                    }
-                } else {
-                    val command = "fetch:$normalized"
-                    val fetched = fetchChunk(command, out, 0L, partitionSize ?: -1L, partitionSize?.takeIf { it > 0L })
-                    if (fetched == null) return false
-                }
-                out.fd.sync()
-            }
-            if (cancelled) {
-                onLog("⚠️ fetch cancelled by user")
-                false
-            } else {
-                if (partitionSize != null && partitionSize > 0L && partFile.length() != partitionSize) {
-                    onLog("❌ ERROR fetch: size mismatch (${partFile.length()}/$partitionSize bytes)")
-                    false
-                } else {
-                    FilePublication.replace(partFile, outputFile)
-                    onLog("✅ Fastboot fetch completed: ${outputFile.absolutePath} (${outputFile.length()} bytes)")
-                    true
-                }
+            FastbootFetchPolicy.saveVerified(normalized, partitionSizeRaw, diagnostics.maxFetchSizeBytes,
+                outputFile, { cancelled }, onLog, ::fetchChunk).also { saved ->
+                if (saved) onLog("✅ Fastboot fetch completed: ${outputFile.absolutePath} (${outputFile.length()} bytes)")
             }
         } catch (e: Exception) {
             onLog("❌ ERROR fastboot fetch: ${e.message ?: e.javaClass.simpleName}")
@@ -1191,10 +1073,6 @@ class FastbootProtocol(
             if (sessionState != SessionState.IDLE && sessionState != SessionState.CLOSED && sessionState != SessionState.BROKEN) {
                 markSessionBroken("Incomplete Fastboot fetch; reconnect before another command")
             }
-            if (partFile.exists() && partFile.length() > 0L) {
-                onLog("ℹ️ Incomplete fetch retained: ${partFile.absolutePath}")
-            }
-            if (partFile.exists() && partFile.length() == 0L) partFile.delete()
         }
     }
 
@@ -1347,9 +1225,16 @@ class FastbootProtocol(
         }
     }
 
-    private fun transferDownloadPayload(file: File, label: String): TransferResult {
+    private inline fun <T> withPayloadChannel(file: File?, prepared: PreparedFlashSource?,
+        read: (java.nio.channels.FileChannel) -> T): T {
+        if (prepared != null) return read(prepared.channel)
+        return requireNotNull(file).inputStream().use { read(it.channel) }
+    }
+
+    private fun transferDownloadPayload(file: File?, label: String,
+        totalBytes: Long = requireNotNull(file).length().coerceAtLeast(1L),
+        prepared: PreparedFlashSource? = null, sourceFd: Int? = null): TransferResult {
         lastDataTransportUsed = dataTransportMode
-        val totalBytes = file.length().coerceAtLeast(1L)
 
         if (sessionState != SessionState.DATA_OUT) {
             val message = "DATA transfer started in an invalid state: $sessionState"
@@ -1367,11 +1252,11 @@ class FastbootProtocol(
 
         if (dataTransportMode == DataTransportMode.SYNC_BULK) {
             onLog("ℹ️ Fastboot DATA transport: sync bulkTransfer selected before download payload transfer.")
-            return transferDownloadPayloadSync(file, label, totalBytes)
+            return transferDownloadPayloadSync(file, label, totalBytes, prepared)
         }
         if (dataTransportMode == DataTransportMode.NATIVE_USBFS) {
             onLog("ℹ️ Fastboot DATA transport: Native USBFS selected for production payload transfer.")
-            return transferDownloadPayloadNativeUsbfs(file, label, totalBytes)
+            return transferDownloadPayloadNativeUsbfs(file, label, totalBytes, sourceFd ?: -1)
         }
 
         val request = UsbRequest()
@@ -1403,7 +1288,7 @@ class FastbootProtocol(
                 "endpoint=${endpointDescriptor(out)} total=$totalBytes block=$blockBytes watchdog_ms=$DATA_REQUEST_WATCHDOG_MS"
         )
         try {
-            file.inputStream().channel.use { input ->
+            withPayloadChannel(file, prepared) { input ->
                 while (true) {
                     if (cancelled) {
                         request.cancel()
@@ -1413,7 +1298,7 @@ class FastbootProtocol(
                     }
 
                     usbBuffer.clear()
-                    val read = input.read(usbBuffer)
+                    val read = input.read(usbBuffer, totalSent)
                     if (read <= 0) break
                     usbBuffer.flip()
 
@@ -1648,7 +1533,7 @@ class FastbootProtocol(
      * UsbRequest уже был признан несовместимым в предыдущей Fastboot-сессии.
      * Режим выбирается ДО начала DATA payload и никогда не включается inline.
      */
-    private fun transferDownloadPayloadSync(file: File, label: String, totalBytes: Long): TransferResult {
+    private fun transferDownloadPayloadSync(file: File?, label: String, totalBytes: Long, prepared: PreparedFlashSource?): TransferResult {
         val conn = connection
         val out = endpointOut
         if (conn == null || out == null) {
@@ -1675,14 +1560,16 @@ class FastbootProtocol(
         )
 
         try {
-            file.inputStream().use { input ->
+            withPayloadChannel(file, prepared) { input ->
+                val buffer = ByteBuffer.wrap(chunk)
                 while (true) {
                     if (cancelled) {
                         val message = "Operation cancelled during sync DATA phase at ${formatBytes(totalSent)}/${formatBytes(totalBytes)}"
                         markSessionBroken(message)
                         return TransferResult(false, cancelled = true, message = message, bytesTransferred = totalSent)
                     }
-                    val read = input.read(chunk)
+                    buffer.clear()
+                    val read = input.read(buffer, totalSent)
                     if (read <= 0) break
 
                     var offset = 0
@@ -2387,9 +2274,11 @@ class FastbootProtocol(
         for (variant in variants) {
             val prefix = "$variant:"
             if (cleaned.startsWith(prefix, ignoreCase = true)) {
-                return cleaned.substringAfter(':').trim().ifBlank { null }
+                return cleaned.substring(prefix.length).trim().ifBlank { null }
             }
         }
+        // A label for another partition is not size evidence for this one.
+        if (name.startsWith("partition-size:")) return cleaned.ifBlank { null }
         return cleaned.substringAfter(':', cleaned).trim().ifBlank { null }
     }
 

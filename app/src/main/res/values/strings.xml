@@ -746,7 +746,7 @@ This cannot be undone.</string>
     <string name="rev20_cancelling_cleanup">Cancellation requested. Waiting for USB completion and cleanup.</string>
     <string name="rev21_format">Format filesystem</string>
     <string name="rev21_preparing_plan">Preparing Fastboot execution plan</string>
-    <string name="rev23_preparing_image">Preparing image: %1$s</string>
+    <string name="rev23_preparing_image">Making and validating a private temporary copy: %1$s</string>
     <string name="rev23_image_part">Part %1$d/%2$d</string>
     <string name="rev24_source_checking">Checking image: %1$s</string>
     <string name="rev24_source_unavailable">Image unavailable: %1$s. %2$s. Select it again or import it into the workspace.</string>

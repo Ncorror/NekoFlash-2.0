@@ -48,6 +48,78 @@ class FastbootSlotTargetsTest {
         }
     }
 
+    @Test fun scriptEraseConfirmsAndSendsOnlyFrozenTargets() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        val app = RuntimeEnvironment.getApplication()
+        val vm = DeviceViewModel(app)
+        ReflectionHelpers.setField(vm, "localScriptExecutionActive", true)
+        val invoke = DeviceViewModel::class.java.getDeclaredMethod("executeScriptFastbootCommand",
+            List::class.java, java.io.File::class.java, FastbootProtocol::class.java, Function0::class.java)
+            .also { it.isAccessible = true }
+        try {
+            fun scenario(slot: String, partition: String, targets: List<String>, query: List<Pair<String, String>>,
+                approve: Boolean) {
+                val mutations = if (approve) targets.map { "erase:$it" to "OKAY" } else emptyList()
+                withProtocol(*(query + mutations).toTypedArray()) { protocol ->
+                    val task = java.util.concurrent.FutureTask {
+                        invoke.invoke(vm, listOf("--slot=$slot", "erase", partition), app.cacheDir, protocol, {})
+                            as FastbootShellBridge.Result
+                    }
+                    Thread(task).apply { isDaemon = true }.start()
+                    try {
+                        val deadline = System.nanoTime() + 5_000_000_000L
+                        var request: DeviceViewModel.LocalScriptConfirmationRequest? = null
+                        do {
+                            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                            request = vm.localScriptConfirmation.value
+                            if (request == null && !task.isDone) Thread.sleep(5)
+                        } while (request == null && !task.isDone && System.nanoTime() < deadline)
+                        val actual = requireNotNull(request)
+                        assertEquals(app.getString(R.string.rom_script_erase, targets.joinToString(", ")), actual.message)
+                        vm.answerLocalScriptConfirmation(actual, approve)
+                        assertEquals(if (approve) 0 else 130, task.get(5, java.util.concurrent.TimeUnit.SECONDS).exitCode)
+                        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    } finally { task.cancel(true) }
+                }
+            }
+            val ab = listOf("getvar:has-slot:boot" to "OKAYyes", "getvar:slot-count" to "OKAY2")
+            scenario("b", "boot", listOf("boot_b"), ab, true)
+            scenario("all", "boot", listOf("boot_a", "boot_b"), ab, true)
+            scenario("other", "boot", listOf("boot_b"), ab + ("getvar:current-slot" to "OKAYa"), false)
+            scenario("all", "boot_a", listOf("boot_a"), emptyList(), true)
+            scenario("b", "userdata", listOf("userdata"), listOf("getvar:has-slot:userdata" to "OKAYno"), true)
+            withProtocol("getvar:has-slot:boot" to "FAILunsupported") { protocol ->
+                val result = invoke.invoke(vm, listOf("--slot=b", "erase", "boot"), app.cacheDir, protocol, {})
+                    as FastbootShellBridge.Result
+                assertEquals(1, result.exitCode)
+            }
+        } finally {
+            ReflectionHelpers.setField(vm, "localScriptExecutionActive", false)
+            ReflectionHelpers.callInstanceMethod<Void>(vm, "onCleared")
+        }
+    }
+
+    @Test fun recordingBulkTransportGetsOnlyThePinnedProviderImage() {
+        val dir = RuntimeEnvironment.getApplication().cacheDir
+        val external = java.io.File.createTempFile("mutable", ".img", dir)
+        try {
+            external.writeText("alpha")
+            var opens = 0
+            PreparedFlashSource.prepare("provider", dir, 1024, 0, 5, {}) {
+                if (++opens > 1) external.writeText("different image and size")
+                FirmwareSource.WorkspaceFile(external).open()
+            }.use { prepared ->
+                external.writeText("other")
+                withProtocol("getvar:max-download-size" to "OKAY1024", "download:00000005" to "DATA00000005",
+                    "alpha" to "OKAY", "flash:boot_b" to "OKAY") { protocol ->
+                    protocol.dataTransportMode = FastbootProtocol.DataTransportMode.SYNC_BULK
+                    assertEquals(true, protocol.flashPartitionDetailed("boot_b", prepared).success)
+                }
+                assertEquals(1, opens)
+            }
+        } finally { external.delete() }
+    }
+
     private fun assertLiteralPartition(response: String) {
         val choices = listOf(null, "a", "b", "all", "other")
         val exchanges = choices.map { "getvar:has-slot:recovery" to response }.toTypedArray()

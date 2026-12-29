@@ -25,7 +25,7 @@ class FastbootPlanExecutorTest {
             if (ok && command.startsWith("set_active:")) variables["current-slot"] = command.substringAfter(':')
             return ok
         }
-        override fun flash(partition: String, file: File) { events += "flash:$partition"; check("flash:$partition" != fail) }
+        override fun flash(partition: String, source: PreparedFlashSource) { events += "flash:$partition"; check("flash:$partition" != fail) }
         override fun download(file: File, command: String) { events += "download:$command" }
         override fun fetch(partition: String, file: File) { events += "fetch:$partition" }
         override fun inspect(partition: String) { events += "inspect:$partition" }
@@ -38,6 +38,25 @@ class FastbootPlanExecutorTest {
         log: (String) -> Unit = {}) =
         FastbootPlanExecutor(port, generator, temporary.root, cancel, log)
     private fun mutations() = events.filter { it.startsWith("erase:") || it.startsWith("flash:") || it.startsWith("reboot") || it.startsWith("set_active:") || it.startsWith("oem ") }
+
+    @Test fun previousPlanActionCannotReplaceThePreflightedImageForEitherSlot() {
+        val external = temporary.newFile().also { it.writeText("one!") }
+        val payloads = mutableListOf<String>()
+        val fake = object : FastbootPlanPort by port {
+            override fun command(command: String): Boolean {
+                external.writeText("two!") // Same size, in-place write after the whole-plan preflight.
+                return true
+            }
+            override fun flash(partition: String, source: PreparedFlashSource) {
+                val bytes = ByteArray(4)
+                assertEquals(4, source.channel.read(java.nio.ByteBuffer.wrap(bytes), 0L))
+                payloads += "$partition:${String(bytes)}"
+            }
+        }
+        FastbootPlanExecutor(fake, formatter, temporary.root).run(listOf(FastbootExecutionStep.Raw("erase:test"),
+            FastbootExecutionStep.Flash("boot", external, "all")))
+        assertEquals(listOf("boot_a:one!", "boot_b:one!"), payloads)
+    }
 
     @Test fun formatBuildsFilesystemThenFlashesWithoutInventedWireFormatOrErase() {
         executor().run(listOf(FastbootExecutionStep.Format("userdata")))

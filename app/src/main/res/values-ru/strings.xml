@@ -750,7 +750,7 @@
     <string name="rev20_cancelling_cleanup">Отмена запрошена. Ожидаем завершения USB-запросов и освобождения ресурсов.</string>
     <string name="rev21_format">Форматировать файловую систему</string>
     <string name="rev21_preparing_plan">Подготовка плана Fastboot</string>
-    <string name="rev23_preparing_image">Подготовка образа: %1$s</string>
+    <string name="rev23_preparing_image">Создаём и проверяем временную копию образа: %1$s</string>
     <string name="rev23_image_part">Часть %1$d/%2$d</string>
     <string name="rev24_source_checking">Проверка образа: %1$s</string>
     <string name="rev24_source_unavailable">Образ недоступен: %1$s. %2$s. Выбери его заново или импортируй в рабочую папку.</string>

@@ -1687,16 +1687,28 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
+        // Only read-only slot queries precede confirmation. Execute exactly these wire
+        // commands afterwards, including for `-w erase`; never resolve "other"/"all" twice.
+        val eraseTargets = if (verb == "erase") {
+            if (command.size != 2 || !command[1].matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) {
+                return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
+            }
+            if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+            proto.resolveScriptEraseTargets(command[1], slot)?.takeIf { it.isNotEmpty() }
+                ?: return FastbootShellBridge.Result(1, listOf(text(R.string.rom_script_target_unresolved, command[1])))
+        } else emptyList()
+
         val subcommand = command.getOrNull(1)?.lowercase(Locale.US).orEmpty()
         val lockOrWipe = wipe || verb == "erase" ||
             (verb == "flashing" && subcommand !in setOf("get_unlock_ability", "get-bootloader-info")) ||
             (verb == "oem" && subcommand !in setOf("device-info", "getvar"))
         if (lockOrWipe) {
             val summary = when {
+                verb == "erase" -> listOfNotNull(
+                    text(R.string.rom_script_erase, eraseTargets.joinToString(", ")),
+                    text(R.string.rom_script_wipe).takeIf { wipe }
+                ).joinToString("\n")
                 wipe -> text(R.string.rom_script_wipe)
-                verb == "erase" -> text(
-                    R.string.rom_script_erase, command.getOrNull(1) ?: text(R.string.rom_script_no_partition)
-                )
                 else -> text(R.string.rom_script_bootloader, command.joinToString(" "))
             }
             val approved = runCatching {
@@ -1723,10 +1735,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 )
             } else null
             try {
-                val plan = wipeSteps.map { step ->
-                    if (patchedVbmeta != null && step === vbmetaFlash) {
-                        (step as FastbootExecutionStep.Flash).copy(file = patchedVbmeta)
-                    } else step
+                val plan = wipeSteps.flatMap { step ->
+                    when {
+                        step is FastbootExecutionStep.PartitionCommand && step.prefix == "erase" ->
+                            eraseTargets.map { FastbootExecutionStep.Raw("erase:$it") }
+                        patchedVbmeta != null && step === vbmetaFlash ->
+                            listOf((step as FastbootExecutionStep.Flash).copy(file = patchedVbmeta))
+                        else -> listOf(step)
+                    }
                 }
                 executeFastbootHostPlan(proto, plan, sparseLimit, checkCancelled) { error(it) }
             } finally {
@@ -1774,37 +1790,33 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 else proto.resolveSlotPartitionTargets(partition, requestedSlot)
                     ?: return FastbootShellBridge.Result(1, listOf(text(R.string.rom_script_target_unresolved, partition)))
                 val lines = mutableListOf<String>()
-                for (targetPartition in targetPartitions) {
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, lines + "❌ Fastboot session is not ready before flash:$targetPartition")
-                    val patchedVbmeta = if (
-                        (disableVerity || disableVerification) &&
-                        targetPartition in setOf("vbmeta", "vbmeta_a", "vbmeta_b")
-                    ) {
-                        FastbootVbmeta.createPatchedCopy(
-                            source = image,
-                            temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
-                            disableVerity = disableVerity,
-                            disableVerification = disableVerification,
-                        )
-                    } else null
-                    val result = try {
-                        flashImage(proto, targetPartition, FirmwareSource.WorkspaceFile(patchedVbmeta ?: image), checkCancelled = checkCancelled)
-                    } finally {
-                        patchedVbmeta?.delete()
+                val patchedVbmeta = if ((disableVerity || disableVerification) &&
+                    partition in setOf("vbmeta", "vbmeta_a", "vbmeta_b")) {
+                    FastbootVbmeta.createPatchedCopy(source = image,
+                        temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
+                        disableVerity = disableVerity, disableVerification = disableVerification)
+                } else null
+                try {
+                    prepareFlashSource(proto, FirmwareSource.WorkspaceFile(patchedVbmeta ?: image),
+                        sparseLimit, checkCancelled = checkCancelled).use { prepared ->
+                        for (targetPartition in targetPartitions) {
+                            if (!beginScriptOperation()) return FastbootShellBridge.Result(1, lines + "❌ Fastboot session is not ready before flash:$targetPartition")
+                            val result = flashPreparedImage(proto, targetPartition, prepared, checkCancelled = checkCancelled)
+                            if (!result.success) return FastbootShellBridge.Result(1, lines + "❌ ${formatFlashFailure(targetPartition, result)}")
+                            val flagNote = if (patchedVbmeta != null) " (AVB flags updated in a private copy)" else ""
+                            lines += "✅ flash $targetPartition: ${image.name} (${result.dataBytesTransferred} bytes)$flagNote"
+                        }
                     }
-                    if (!result.success) return FastbootShellBridge.Result(1, lines + "❌ ${formatFlashFailure(targetPartition, result)}")
-                    val flagNote = if (patchedVbmeta != null) " (AVB flags updated in a private copy)" else ""
-                    lines += "✅ flash $targetPartition: ${image.name} (${result.dataBytesTransferred} bytes)$flagNote"
+                } finally {
+                    patchedVbmeta?.delete()
                 }
                 FastbootShellBridge.Result(0, lines)
             }
             "erase" -> {
-                val partition = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
-                if (!partition.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.notice_partition_invalid, partition))
                 if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                if (command.size != 2) return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
-                if (proto.sendCommand("erase:$partition")) FastbootShellBridge.Result(0, listOf("✅ erased $partition"))
-                else FastbootShellBridge.Result(1, listOf("❌ erase $partition failed"))
+                executeFastbootHostPlan(proto, eraseTargets.map { FastbootExecutionStep.Raw("erase:$it") },
+                    0, checkCancelled) { error(it) }
+                FastbootShellBridge.Result(0, eraseTargets.map { "✅ erased $it" })
             }
             "set_active", "--set-active" -> {
                 val active = command.getOrNull(1)?.removePrefix("_")?.lowercase(Locale.US)
@@ -2226,8 +2238,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 override fun targets(partition: String, slot: String?) = proto.resolveSlotPartitionTargets(partition, slot)
                     ?: fail(text(R.string.rev13_fastboot_slot_error, partition))
                 override fun command(command: String) = proto.runTerminalCommand(command)
-                override fun flash(partition: String, file: File) {
-                    val result = flashImage(proto, partition, FirmwareSource.WorkspaceFile(file), sparseLimit) { checkCancelled() }
+                override fun flash(partition: String, source: PreparedFlashSource) {
+                    val result = flashPreparedImage(proto, partition, source, checkCancelled = checkCancelled)
                     if (!result.success) fail(formatFlashFailure(partition, result))
                 }
                 override fun download(file: File, command: String) {
@@ -2582,65 +2594,74 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     ?: failOperation(text(R.string.rev13_fastboot_slot_error, partition))
             }
             val context = kotlinx.coroutines.currentCoroutineContext()
-            targets.forEach { target ->
-                val result = flashImage(proto, target, source, expectedSizeBytes = expectedSizeBytes) { context.ensureActive() }
-                if (!result.success) {
-                    if (source is FirmwareSource.SafDocument &&
-                        result.stage == FastbootProtocol.FlashStage.VALIDATION
-                    ) {
-                        logFileOnly("Fastboot SAF preflight: ${result.message}")
-                        failOperation(text(R.string.rev13_direct_saf_failed))
-                    }
-                    failOperation(formatFlashFailure(target, result))
+            prepareFlashSource(proto, source, expectedSizeBytes = expectedSizeBytes) { context.ensureActive() }.use { prepared ->
+                targets.forEach { target ->
+                    val result = flashPreparedImage(proto, target, prepared) { context.ensureActive() }
+                    if (!result.success) failOperation(formatFlashFailure(target, result))
                 }
             }
         }
     }
 
+    private fun prepareFlashSource(proto: FastbootProtocol, source: FirmwareSource,
+        sparseLimit: Long = 0, expectedSizeBytes: Long? = null, checkCancelled: () -> Unit): PreparedFlashSource {
+        val app = getApplication<Application>()
+        postOperationProgress(OperationProgress(text(R.string.notif_flash_img), -1, text(R.string.rev23_preparing_image, source.displayName)))
+        return PreparedFlashSource.prepare(source.displayName, app.cacheDir, proto.hostDownloadLimitBytes(),
+            sparseLimit, expectedSizeBytes, checkCancelled) { source.open(app.contentResolver) }
+    }
+
     /** Every entry point uses this host preparation; each packet retains the original DATA/flash transport. */
     private fun flashImage(proto: FastbootProtocol, partition: String, source: FirmwareSource,
         sparseLimit: Long = 0, expectedSizeBytes: Long? = null, checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
+        return prepareFlashSource(proto, source, sparseLimit, expectedSizeBytes, checkCancelled).use { prepared ->
+            flashPreparedImage(proto, partition, prepared, checkCancelled = checkCancelled)
+        }
+    }
+
+    private fun flashPreparedImage(proto: FastbootProtocol, partition: String, prepared: PreparedFlashSource,
+        onPartConfirmed: (completed: Int, total: Int) -> Unit = { _, _ -> },
+        checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
         val app = getApplication<Application>()
-        source.open(app.contentResolver).use { opened ->
-            FirmwareSelection.from(source).copy(expectedSizeBytes = expectedSizeBytes).requireSize(opened.sizeBytes)
-            postOperationProgress(OperationProgress(text(R.string.notif_flash_img), -1, text(R.string.rev23_preparing_image, source.displayName)))
-            val image = FastbootFlashImage.prepare(opened, proto.hostDownloadLimitBytes(), sparseLimit, checkCancelled)
-            checkCancelled()
-            if (!image.needsResparse) return when (source) {
-                is FirmwareSource.WorkspaceFile -> proto.flashPartitionDetailed(partition, source.file)
-                is FirmwareSource.SafDocument -> proto.flashPartitionDetailed(partition, source, app.contentResolver)
+        val image = prepared.image
+        checkCancelled()
+        if (!image.needsResparse) return proto.flashPartitionDetailed(partition, prepared).also {
+            if (it.success) onPartConfirmed(1, 1)
+        }
+        val totalParts = Math.toIntExact(image.partCount)
+        // Exclusive service admission makes it safe to remove only our interrupted part directories.
+        app.cacheDir.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("fastboot-sparse-[0-9a-f-]{36}")) }
+            ?.forEach { checkCancelled(); check(it.deleteRecursively()) { "Could not remove interrupted sparse packets" } }
+        val directory = File(app.cacheDir, "fastboot-sparse-${UUID.randomUUID()}")
+        check(directory.mkdirs()) { "Could not create sparse packet workspace" }
+        var sent = 0L
+        var completed = 0L
+        var result = FastbootProtocol.FlashResult.ok()
+        try {
+            require(hasImmediateSparseSpace(directory, image.largestPartBytes)) {
+                "Not enough temporary storage for a sparse packet: need ${image.largestPartBytes} bytes"
             }
-            // Exclusive service admission makes it safe to remove only our interrupted part directories.
-            app.cacheDir.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("fastboot-sparse-[0-9a-f-]{36}")) }
-                ?.forEach { checkCancelled(); check(it.deleteRecursively()) { "Could not remove interrupted sparse packets" } }
-            val directory = File(app.cacheDir, "fastboot-sparse-${UUID.randomUUID()}")
-            check(directory.mkdirs()) { "Could not create sparse packet workspace" }
-            var sent = 0L
-            var completed = 0L
-            var result = FastbootProtocol.FlashResult.ok()
-            try {
-                require(hasImmediateSparseSpace(directory, image.largestPartBytes)) {
-                    "Not enough temporary storage for a sparse packet: need ${image.largestPartBytes} bytes"
+            log("Resparse ${prepared.displayName}: ${image.partCount} packets, limit=${image.limitBytes}, expanded=${image.expandedBytes}, download=${image.downloadBytes}")
+            image.forEachPart(directory) { part, index, total ->
+                checkCancelled()
+                val label = text(R.string.rev23_image_part, index, total)
+                sparseProgress = SparseProgress(label, sent, part.length(), image.downloadBytes)
+                log("$label → flash:$partition (${part.length()} bytes)")
+                val current = proto.flashPartitionDetailed(partition, part)
+                sent = Math.addExact(sent, current.dataBytesTransferred)
+                if (current.success) {
+                    completed++
+                    onPartConfirmed(completed.toInt(), totalParts)
                 }
-                log("Resparse ${source.displayName}: ${image.partCount} packets, limit=${image.limitBytes}, expanded=${image.expandedBytes}, download=${image.downloadBytes}")
-                image.forEachPart(directory) { part, index, total ->
-                    checkCancelled()
-                    val label = text(R.string.rev23_image_part, index, total)
-                    sparseProgress = SparseProgress(label, sent, part.length(), image.downloadBytes)
-                    log("$label → flash:$partition (${part.length()} bytes)")
-                    val current = proto.flashPartitionDetailed(partition, part)
-                    sent = Math.addExact(sent, current.dataBytesTransferred)
-                    if (current.success) completed++
-                    result = current.copy(dataBytesTransferred = sent,
-                        message = if (current.success) current.message else "$label: ${current.message}. Completed packets: $completed/$total; no automatic retry.")
-                    current.success
-                }
-                return result
-            } finally {
-                sparseProgress = null
-                if (!directory.deleteRecursively()) log("Could not remove sparse packet workspace: ${directory.name}")
-                if (completed < image.partCount) log("Resparse stopped after $completed/${image.partCount} completed packets. Previous writes were not rolled back.")
+                result = current.copy(dataBytesTransferred = sent,
+                    message = if (current.success) current.message else "$label: ${current.message}. Completed packets: $completed/$total; no automatic retry.")
+                current.success
             }
+            return result
+        } finally {
+            sparseProgress = null
+            if (!directory.deleteRecursively()) log("Could not remove sparse packet workspace: ${directory.name}")
+            if (completed < image.partCount) log("Resparse stopped after $completed/${image.partCount} completed packets. Previous writes were not rolled back.")
         }
     }
 

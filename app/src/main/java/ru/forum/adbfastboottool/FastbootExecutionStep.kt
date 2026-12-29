@@ -57,7 +57,8 @@ internal object FastbootHostSyntax {
 
     /** Fastboot partition sizes are hexadecimal, also when the 0x prefix is absent. */
     fun hexSize(raw: String): Long {
-        val value = raw.trim().removePrefix("0x").removePrefix("0X")
+        val token = raw.trim()
+        val value = if (token.startsWith("0x", ignoreCase = true)) token.substring(2) else token
         require(value.isNotEmpty() && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
             "Invalid hexadecimal Fastboot size: $raw"
         }
