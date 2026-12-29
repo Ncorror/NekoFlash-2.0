@@ -105,4 +105,17 @@ class TransportFailureNoticesTest {
         assertEquals(unplug, notices.observe(16, unplug))
         assertNull(notices.observe(16, unplug))
     }
+
+    @Test fun shellExitZeroOrLaterIndependentExitNeverTurnsLostBootloaderReceiptIntoSuccess() {
+        for (exit in listOf(0, 17)) {
+            val receipt = ScriptTransportReceipt()
+            assertNull(receipt.atExit(exit) { "exit $it" })
+            val first = Evidence(Cause(Link.FASTBOOT_STOPPED, true), stepSummary = "A confirmed; B unresolved.")
+            receipt.record(first)
+            receipt.record(Evidence(Cause(Link.USB_DETACHED)))
+            val evidence = requireNotNull(receipt.atExit(exit) { "Script exit $it." })
+            assertEquals(first.cause, evidence.cause)
+            assertEquals("A confirmed; B unresolved. Script exit $exit.", evidence.stepSummary)
+        }
+    }
 }

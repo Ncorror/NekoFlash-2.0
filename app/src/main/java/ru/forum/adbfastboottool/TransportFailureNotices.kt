@@ -72,3 +72,13 @@ internal class TransportFailureNotices {
         return Cause(link, previous.commandUnconfirmed || next.commandUnconfirmed)
     }
 }
+
+/** The bridge may run on another thread. Only an observed wire failure goes here, not
+ * a command's stderr or a nonzero script exit. Its own exit and any real output survive. */
+internal class ScriptTransportReceipt {
+    private val first = java.util.concurrent.atomic.AtomicReference<TransportFailureNotices.Evidence?>()
+    fun record(failure: TransportFailureNotices.Evidence) { first.compareAndSet(null, failure) }
+    fun atExit(exit: Int, format: (Int) -> String): TransportFailureNotices.Evidence? = first.get()?.let {
+        it.copy(stepSummary = listOfNotNull(it.stepSummary, format(exit)).joinToString(" "))
+    }
+}

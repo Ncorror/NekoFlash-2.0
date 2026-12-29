@@ -823,6 +823,7 @@ This cannot be undone.</string>
     <string name="link_wifi_adb_stopped">The wireless ADB session stopped. Tap Wi-Fi to reconnect.</string>
     <string name="link_usb_adb_stopped">The USB ADB session stopped. Check the cable and reconnect.</string>
     <string name="link_usb_write_unconfirmed">USB did not confirm the write. Check the connection and the device before retrying.</string>
+    <string name="link_script_exit">Script exit status: %1$d.</string>
     <string name="link_usb_detached">The USB device disconnected. Check the cable and reconnect.</string>
     <string name="link_fastboot_stopped">The Fastboot session stopped. Reconnect in Fastboot mode.</string>
     <string name="link_outcome_unknown">%1$s The device may have received the command. Check its state before repeating it.</string>
