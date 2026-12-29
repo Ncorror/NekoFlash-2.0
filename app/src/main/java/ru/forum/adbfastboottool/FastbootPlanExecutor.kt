@@ -22,8 +22,10 @@ internal class FastbootPlanExecutor(
     private val checkCancelled: () -> Unit = {},
     private val log: (String) -> Unit = {},
     private val sparseLimit: Long = 0,
+    private val onWireStop: (Exception, Stopped, String) -> Boolean = { _, _, _ -> false },
     private val onProgress: (String) -> Unit = {}
 ) {
+    data class Stopped(val completed: List<String>, val current: String, val skipped: List<String>)
     private data class Prepared(val label: String, val payload: File? = null, val flash: Boolean = false, val execute: (PreparedFlashSource?) -> Unit)
     private var plannedActive: String? = null
 
@@ -65,15 +67,16 @@ internal class FastbootPlanExecutor(
                     action.execute(action.payload?.let(pinned::get))
                     completed++
                 } catch (error: Exception) {
-                    val confirmed = prepared.take(completed).joinToString(" -> ") { it.label }.ifBlank { "none" }
-                    val notAttempted = prepared.drop(index + 1).joinToString(" -> ") { it.label }.ifBlank { "none" }
+                    val stopped = Stopped(prepared.take(completed).map { it.label }, action.label,
+                        prepared.drop(index + 1).map { it.label })
+                    val confirmed = stopped.completed.joinToString(" -> ").ifBlank { "none" }
+                    val notAttempted = stopped.skipped.joinToString(" -> ").ifBlank { "none" }
                     // A Fastboot failure/timeout can happen after the device has started mutating
                     // the current partition. Never classify the in-flight step as untouched.
-                    log(
-                        "⚠️ Fastboot plan STOPPED after $completed/${prepared.size} completed steps. " +
-                            "Failed or unresolved: ${action.label} (device may have changed). " +
-                            "Completed: $confirmed. Not attempted: $notAttempted. No automatic retry."
-                    )
+                    val detail = "⚠️ Fastboot plan STOPPED after $completed/${prepared.size} completed steps. " +
+                        "Failed or unresolved: ${action.label} (device may have changed). " +
+                        "Completed: $confirmed. Not attempted: $notAttempted. No automatic retry."
+                    if (!onWireStop(error, stopped, detail)) log(detail)
                     onProgress("Stopped at ${index + 1}/${prepared.size}: ${action.label}; $completed completed")
                     throw error
                 }

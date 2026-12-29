@@ -194,6 +194,35 @@ class FastbootPlanExecutorTest {
         assertFalse(events.contains("reboot"))
     }
 
+    @Test fun wireStopReceiptKeepsConfirmedUnresolvedAndSkippedWithoutPrintingTheTrace() {
+        val fault = java.io.IOException("USB endpoint detail")
+        val fake = object : FastbootPlanPort by port {
+            override fun command(command: String): Boolean {
+                events += command
+                if (command == "getvar:product") throw fault
+                return true
+            }
+        }
+        val visible = mutableListOf<String>()
+        val trace = mutableListOf<String>()
+        var stop: FastbootPlanExecutor.Stopped? = null
+        val error = assertThrows(java.io.IOException::class.java) {
+            FastbootPlanExecutor(fake, formatter, temporary.root, log = visible::add,
+                onWireStop = { cause, steps, detail ->
+                    assertSame(fault, cause)
+                    stop = steps
+                    trace += detail
+                    true
+                }).run(listOf("getvar:version", "getvar:product", "getvar:serialno").map(FastbootExecutionStep::Raw))
+        }
+        assertSame(fault, error)
+        assertEquals(FastbootPlanExecutor.Stopped(listOf("getvar:version"), "getvar:product",
+            listOf("getvar:serialno")), stop)
+        assertTrue(trace.single().contains("No automatic retry"))
+        assertTrue(visible.none { it.contains("STOPPED") })
+        assertFalse("getvar:serialno" in events)
+    }
+
     @Test fun flashFailureStopsBeforeTheNextPartitionAndReboot() {
         variables["partition-type:cache"] = "raw"; fail = "flash:userdata"
         assertThrows(IllegalStateException::class.java) { executor().run(listOf(FastbootExecutionStep.Wipe(), FastbootExecutionStep.Raw("reboot"))) }

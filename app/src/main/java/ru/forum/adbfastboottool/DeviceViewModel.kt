@@ -73,19 +73,24 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         data class Interrupted(val message: String) : OperationOutcome()
     }
 
-    private class OperationAbort(val outcome: OperationOutcome) :
+    private class OperationAbort(val outcome: OperationOutcome, val evidence: TransportFailureNotices.Evidence? = null) :
         RuntimeException(null, null, false, false)
 
-    private class OperationContext(private val recordConfirmedSuccess: (String) -> Unit) {
+    private class OperationContext(val admittedAdb: AdbProtocol?, private val recordConfirmedSuccess: (String) -> Unit) {
         fun confirmSuccess(message: String) = recordConfirmedSuccess(message)
 
         fun failOperation(message: String): Nothing =
             throw OperationAbort(OperationOutcome.Failed(message))
 
+        fun failTransport(message: String, evidence: TransportFailureNotices.Evidence): Nothing =
+            throw OperationAbort(OperationOutcome.Failed(message), evidence)
+
         fun verificationPending(message: String): Nothing =
             throw OperationAbort(OperationOutcome.VerifyPending(message))
     }
 
+
+    private val transportNotices = TransportFailureNotices()
 
     private val recoveryStore = OperationRecoveryStore(File(application.filesDir, "execution-state"))
     private val checkpointLock = Any()
@@ -950,9 +955,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                                     msg.contains("certificate_unknown", ignoreCase = true)
                                 if (rejected && generation == connectionGeneration.get()) wirelessKeyRejected = true
                                 // Preserve raw socket errors in the diagnostics. Show one actionable message.
-                                if (rejected || msg.startsWith("❌ ADB reader stopped [")) {
+                                if (rejected) {
                                     logFileOnly(msg)
-                                    if (rejected) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_certificate))
+                                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_certificate))
                                 } else logInternal(msg, declaredLevel = null, protocol = true)
                             },
                             onProgress = ::postAdbProgress
@@ -1001,7 +1006,19 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     )
                 },
-                preferredInterfaceIndex = candidate.interfaceIndex
+                preferredInterfaceIndex = candidate.interfaceIndex,
+                onSessionFailure = { failure ->
+                    // Invoked with the protocol transaction lock held. Record now, without
+                    // acquiring the VM lock, and render an idle notice outside the callback.
+                    if (!viewModelCleared.get() && generation == connectionGeneration.get()) {
+                        transportNotices.observe(generation, fastbootCause(failure))?.let { idle ->
+                            mainHandler.post {
+                                if (!viewModelCleared.get() && generation == connectionGeneration.get())
+                                    log(DiagnosticLogPolicy.Level.WARNING, linkMessage(idle))
+                            }
+                        }
+                    }
+                }
             )
             var published = false
             try {
@@ -1017,7 +1034,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val qualifiedProduct = proto.qualifyConnection()
                 if (qualifiedProduct == null) {
                     if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
-                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
+                    if (proto.sessionFailure == null) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
                     return
                 }
                 if (viewModelCleared.get() || generation != connectionGeneration.get()) return
@@ -1026,7 +1043,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 if (viewModelCleared.get() || generation != connectionGeneration.get()) return
                 if (proto.isSessionBroken) {
                     _connectionState.postValue(ConnectionState.ERROR)
-                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_unconfirmed))
+                    if (proto.sessionFailure == null) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_unconfirmed))
                     return
                 }
 
@@ -1063,6 +1080,61 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun fastbootCause(failure: FastbootProtocol.SessionFailure) = TransportFailureNotices.Cause(
+        TransportFailureNotices.Link.FASTBOOT_STOPPED, failure.commandMayHaveRun)
+
+    private fun adbCause(proto: AdbProtocol, code: AdbPacketDispatcher.FailureCode) = TransportFailureNotices.Cause(
+        when {
+            !proto.isWireless -> TransportFailureNotices.Link.USB_ADB_STOPPED
+            code == AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED -> TransportFailureNotices.Link.WIFI_LOST
+            else -> TransportFailureNotices.Link.WIFI_ADB_STOPPED
+        })
+
+    private fun linkMessage(cause: TransportFailureNotices.Cause): String {
+        val reason = text(when (cause.link) {
+            TransportFailureNotices.Link.WIFI_LOST -> R.string.adb_wifi_lost
+            TransportFailureNotices.Link.WIFI_ADB_STOPPED -> R.string.link_wifi_adb_stopped
+            TransportFailureNotices.Link.USB_ADB_STOPPED -> R.string.link_usb_adb_stopped
+            TransportFailureNotices.Link.USB_DETACHED -> R.string.link_usb_detached
+            TransportFailureNotices.Link.FASTBOOT_STOPPED -> R.string.link_fastboot_stopped
+        })
+        return if (cause.commandUnconfirmed) text(R.string.link_outcome_unknown, reason) else reason
+    }
+
+    private fun observeLinkFailure(generation: Long, cause: TransportFailureNotices.Cause,
+                                   detachCancelsOwner: Boolean = false) {
+        transportNotices.observe(generation, cause, detachCancelsOwner)?.let {
+            log(DiagnosticLogPolicy.Level.WARNING, linkMessage(it))
+        }
+    }
+
+    private fun interruptedMessage(action: TransportFailureNotices.Action,
+                                   evidence: TransportFailureNotices.Evidence): String {
+        val reason = linkMessage(evidence.cause)
+        val message = text(when (action) {
+            TransportFailureNotices.Action.TRANSFER -> R.string.link_transfer_interrupted
+            TransportFailureNotices.Action.SHELL -> R.string.link_shell_interrupted
+            TransportFailureNotices.Action.FASTBOOT, TransportFailureNotices.Action.OTHER -> R.string.link_operation_interrupted
+        }, reason)
+        val batch = if (evidence.completed != null && evidence.total != null)
+            text(R.string.link_completed_sources, message, evidence.completed, evidence.total) else message
+        val published = if (evidence.publicationUnconfirmed) text(R.string.link_publish_unconfirmed, batch) else batch
+        return evidence.stepSummary?.let { text(R.string.link_detail, published, it) } ?: published
+    }
+
+    private fun OperationContext.verifyAdbResult(proto: AdbProtocol, result: AdbProtocol.OperationOutcome,
+                                                  fallback: String) {
+        if (result.success) return
+        val code = result.transportFailure ?: failOperation(fallback)
+        failTransport(fallback, TransportFailureNotices.Evidence(adbCause(proto, code),
+            result.completedSources, result.totalSources, result.publicationUnconfirmed))
+    }
+
+    private fun OperationContext.failFastbootResult(proto: FastbootProtocol, fallback: String): Nothing {
+        val failure = proto.sessionFailure ?: failOperation(fallback)
+        failTransport(fallback, TransportFailureNotices.Evidence(fastbootCause(failure)))
+    }
+
     private fun postAdbProgress(percent: Int, detail: String) {
         val currentProgress = operationProgressSnapshot
         postOperationProgress(
@@ -1075,18 +1147,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun connectAdbLocked(proto: AdbProtocol, generation: Long) {
+        proto.onDiagnostic = ::logFileOnly
         proto.onTransportFailure = { code, message ->
             synchronized(operationLaunchLock) {
                 if (!viewModelCleared.get() && generation == connectionGeneration.get()) {
+                    if (adbProtocol != null && adbProtocol !== proto) return@synchronized
                     val reason = "ADB_READER_${code.name}"
+                    logFileOnly("ADB transport stopped generation=$generation code=$code: $message")
+                    observeLinkFailure(generation, adbCause(proto, code))
                     diagnosticSessionTracker.recordMilestone("adb.reader.failure", 0L)
                     if (proto.isWireless && code == AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED) {
                         // The reader closed its socket. Release this session just as for reboot,
                         // without cancelling the operation that still owns its final result.
                         // EOF may arrive during the metadata probe, before adbProtocol is published.
-                        if (adbProtocol != null && adbProtocol !== proto) return@synchronized
                         adbProtocol = null
-                        log(DiagnosticLogPolicy.Level.WARNING, text(R.string.adb_wifi_lost))
                         publishDisconnectedState(reason)
                         return@synchronized
                     }
@@ -1094,11 +1168,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     _adbAndroidRelease.postValue(null)
                     persistSessionSummary()
                     _connectionState.postValue(ConnectionState.ERROR)
-                    if (proto.isWireless) {
-                        log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_lost))
-                    } else {
-                        log(text(R.string.notice_adb_stopped, code.name, message))
-                    }
                 }
             }
         }
@@ -1191,9 +1260,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
         if (needsDrain) {
             log("⏳ USB shutdown requested ($reason). First cancelling the operation and waiting for confirmed Native USBFS drain.")
+            // Mark this as transport teardown before the job wakes. Only a genuine user interrupt
+            // can authorize publication of intentionally truncated redirect output.
+            adbProtocol?.cancelForTransportShutdown()
             activeOperation?.cancel(CancellationException("Transport shutdown requested: $reason"))
             fastbootProtocol?.cancel()
-            adbProtocol?.cancel()
             // Closing the Wi-Fi socket wakes a blocked network read or write. USB still drains below.
             adbProtocol?.takeIf { it.isWireless }?.disconnect()
 
@@ -2079,6 +2150,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                                 }
                             } catch (cancelled: CancellationException) {
                                 FastbootShellBridge.Result(130, listOf("Fastboot script cancelled"))
+                            } catch (error: FastbootWireFailure) {
+                                // The script still receives a nonzero exit; do not filter arbitrary child stderr.
+                                logFileOnly("Fastboot script wire failure: ${error.stackTraceToString()}")
+                                FastbootShellBridge.Result(1, listOf(interruptedMessage(
+                                    TransportFailureNotices.Action.FASTBOOT, error.evidence)))
                             } catch (error: Exception) {
                                 FastbootShellBridge.Result(1, listOf(error.message ?: error.javaClass.simpleName))
                             }
@@ -2267,7 +2343,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val ok = if (heavy) proto.sendCommand(cmd) else proto.runTerminalCommand(cmd)
-            if (!ok) failOperation(text(R.string.rev11_fastboot_command_failed, cmd))
+            if (!ok) failFastbootResult(proto, text(R.string.rev11_fastboot_command_failed, cmd))
         }
     }
 
@@ -2279,10 +2355,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            executeFastbootHostPlan(proto, steps, sparseLimit, { context.ensureActive() }, ::failOperation)
+            try {
+                executeFastbootHostPlan(proto, steps, sparseLimit, { context.ensureActive() }, ::failOperation)
+            } catch (error: FastbootWireFailure) {
+                failTransport(error.message.orEmpty(), error.evidence)
+            }
         }
     }
 
+
+    private class FastbootWireFailure(val causeOfLoss: TransportFailureNotices.Cause, fallback: String) :
+        IOException(fallback) {
+        var summary: String? = null
+        val evidence get() = TransportFailureNotices.Evidence(causeOfLoss, stepSummary = summary)
+    }
 
     /** One shared preflight/formatter/USB execution path for interactive and scripted plans. */
     private fun executeFastbootHostPlan(
@@ -2300,24 +2386,29 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val directory = if (needsImages) File(cache, "fastboot-host-${UUID.randomUUID()}") else cache
         if (needsImages) check(directory.mkdirs()) { "Could not create private Fastboot image workspace" }
         try {
+            // Capture loss at the exact failed wire call, not when a later local exception is caught.
+            fun wireFailure(fallback: String) {
+                proto.sessionFailure?.let { throw FastbootWireFailure(fastbootCause(it), fallback) }
+            }
+            fun failed(fallback: String): Nothing { wireFailure(fallback); fail(fallback) }
             val port = object : FastbootPlanPort {
-                override fun getVar(name: String) = proto.getVar(name)
-                override fun downloadLimitBytes() = proto.hostDownloadLimitBytes()
+                override fun getVar(name: String) = proto.getVar(name).also { if (it == null) wireFailure("getvar:$name") }
+                override fun downloadLimitBytes() = proto.hostDownloadLimitBytes().also { if (it == null) wireFailure("getvar:max-download-size") }
                 override fun targets(partition: String, slot: String?) = proto.resolveSlotPartitionTargets(partition, slot)
-                    ?: fail(text(R.string.rev13_fastboot_slot_error, partition))
-                override fun command(command: String) = proto.runTerminalCommand(command)
+                    ?: failed(text(R.string.rev13_fastboot_slot_error, partition))
+                override fun command(command: String) = proto.runTerminalCommand(command).also { if (!it) wireFailure(command) }
                 override fun flash(partition: String, source: PreparedFlashSource) {
                     val result = flashPreparedImage(proto, partition, source, checkCancelled = checkCancelled)
-                    if (!result.success) fail(formatFlashFailure(partition, result))
+                    if (!result.success) failed(formatFlashFailure(partition, result))
                 }
                 override fun download(file: File, command: String) {
-                    if (!proto.downloadAndRun(file, command)) fail(text(R.string.rev11_fastboot_download_failed, command))
+                    if (!proto.downloadAndRun(file, command)) failed(text(R.string.rev11_fastboot_download_failed, command))
                 }
                 override fun fetch(partition: String, file: File) {
-                    if (!proto.fetchPartition(partition, file)) fail(text(R.string.notice_fetch_failed, partition))
+                    if (!proto.fetchPartition(partition, file)) failed(text(R.string.notice_fetch_failed, partition))
                 }
                 override fun inspect(partition: String) {
-                    if (proto.inspectLogicalPartition(partition) == null) fail(text(R.string.rev11_fastboot_logical_info_failed, partition))
+                    if (proto.inspectLogicalPartition(partition) == null) failed(text(R.string.rev11_fastboot_logical_info_failed, partition))
                 }
             }
             // Pure getvar/erase/flash plans do not require a filesystem formatter.
@@ -2330,7 +2421,17 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val formatter = FilesystemFormatter { spec, destination, cancel ->
                 nativeFormatter.generate(spec, destination, cancel)
             }
-            FastbootPlanExecutor(port, formatter, directory, { checkCancelled() }, ::log, sparseLimit) { detail ->
+            FastbootPlanExecutor(port, formatter, directory, { checkCancelled() }, ::log, sparseLimit,
+                onWireStop = { error, stop, detail ->
+                    if (error !is FastbootWireFailure) false else {
+                        logFileOnly(detail)
+                        val none = text(R.string.link_no_steps)
+                        error.summary = text(R.string.link_plan_receipt,
+                            stop.completed.joinToString(" → ").ifBlank { none }, stop.current,
+                            stop.skipped.joinToString(" → ").ifBlank { none })
+                        true
+                    }
+                }) { detail ->
                 postOperationProgress(OperationProgress(text(R.string.notif_fastboot_command), -1, detail))
             }.run(steps)
         } finally {
@@ -2420,17 +2521,18 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             text(R.string.notif_adb_command),
             text(R.string.notif_executing, label),
             heavy = !interactive,
-            requiredTransport = UsbOperationAdmission.RequiredTransport.ADB
+            requiredTransport = UsbOperationAdmission.RequiredTransport.ADB,
+            failureAction = TransportFailureNotices.Action.SHELL
         ) {
-            val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
-            if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
+            val proto = admittedAdb ?: failOperation(text(R.string.error_no_adb))
             if (interactive) {
                 val tab = owner
                 proto.onPtyPreview = { line, tail -> updatePtyPreview(line, tail, tab) }
                 proto.onInteractiveChanged = { sessionChanged() }
             }
             try {
-                if (!proto.runShellCommand(command, redirect = redirect)) failOperation(text(R.string.notice_adb_shell, label))
+                verifyAdbResult(proto, proto.observeOperation { proto.ensureTransferConnected(); proto.runShellCommand(command, redirect = redirect) },
+                    text(R.string.notice_adb_shell, label))
             } finally {
                 if (interactive) {
                     proto.onPtyPreview = null
@@ -2514,11 +2616,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     internal fun runAdbPush(localFiles: List<File>, remotePath: String) {
         val sourceNames = localFiles.joinToString(" ") { it.name }
-        startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, "push $sourceNames $remotePath"), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
-            val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
-            if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
+        startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, "push $sourceNames $remotePath"), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB,
+            failureAction = TransportFailureNotices.Action.TRANSFER) {
+            val proto = admittedAdb ?: failOperation(text(R.string.error_no_adb))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!withTerminalTransfer(proto) { proto.pushPaths(localFiles, remotePath) { context.ensureActive() } }) failOperation(text(R.string.notice_adb_push))
+            verifyAdbResult(proto, withTerminalTransfer(proto) {
+                proto.observeOperation { proto.ensureTransferConnected(); proto.pushPaths(localFiles, remotePath) { context.ensureActive() } }
+            }, text(R.string.notice_adb_push))
         }
     }
 
@@ -2532,12 +2636,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         return startOperation(
             text(R.string.adb_device_files_send_title),
             text(R.string.adb_device_files_sending, location.directory),
-            requiredTransport = UsbOperationAdmission.RequiredTransport.ADB
+            requiredTransport = UsbOperationAdmission.RequiredTransport.ADB,
+            failureAction = TransportFailureNotices.Action.TRANSFER
         ) {
             val protocol = location.protocol
-            if (adbProtocol !== protocol || !protocol.isConnected) {
-                failOperation(text(R.string.adb_device_files_connection_changed))
-            }
+            if (admittedAdb !== protocol) failOperation(text(R.string.adb_device_files_connection_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
             val resolver = getApplication<Application>().contentResolver
             val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
@@ -2571,13 +2674,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     CancellableProviderInputStream(input, descriptor.fileDescriptor) {
                         context.ensureActive()
-                        if (!protocol.isConnected) throw IOException("ADB transport disconnected")
+                        protocol.ensureTransferConnected()
                     }
                 }
             }
-            if (!protocol.pushDocuments(sources, location.directory, context::ensureActive)) {
-                failOperation(text(R.string.notice_adb_push))
-            }
+            verifyAdbResult(protocol, protocol.observeOperation {
+                protocol.ensureTransferConnected()
+                protocol.pushDocuments(sources, location.directory, context::ensureActive)
+            }, text(R.string.notice_adb_push))
             val saved = sources.singleOrNull()?.let { AdbDeviceDirectory.child(location.directory, it.name) }
             confirmSuccess(text(R.string.adb_device_files_sent, saved ?: location.directory))
         } != null
@@ -2595,12 +2699,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val title = if (expectedProtocol == null) R.string.notif_adb_command else R.string.adb_device_files_download_title
         val detail = if (expectedProtocol == null) text(R.string.notif_executing, "pull $sourceNames")
             else text(R.string.adb_device_files_saving, localFile.name)
-        return startOperation(text(title), detail, requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
-            val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
-            if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
+        return startOperation(text(title), detail, requiredTransport = UsbOperationAdmission.RequiredTransport.ADB,
+            failureAction = TransportFailureNotices.Action.TRANSFER) {
+            val proto = admittedAdb ?: failOperation(text(R.string.error_no_adb))
             if (expectedProtocol != null && proto !== expectedProtocol) failOperation(text(R.string.notice_adb_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!withTerminalTransfer(proto) { proto.pullFiles(remotePaths, localFile) { context.ensureActive() } }) failOperation(text(R.string.notice_adb_pull))
+            verifyAdbResult(proto, withTerminalTransfer(proto) {
+                proto.observeOperation { proto.ensureTransferConnected(); proto.pullFiles(remotePaths, localFile) { context.ensureActive() } }
+            }, text(R.string.notice_adb_pull))
             confirmSuccess(text(R.string.adb_device_files_received, localFile.name))
         } != null
     }
@@ -3528,6 +3634,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         prepareFastbootSession: Boolean = true,
         expectedFastbootSerial: String? = null,
         requiredTransport: UsbOperationAdmission.RequiredTransport = UsbOperationAdmission.RequiredTransport.ANY_USB,
+        failureAction: TransportFailureNotices.Action = if (requiredTransport == UsbOperationAdmission.RequiredTransport.FASTBOOT)
+            TransportFailureNotices.Action.FASTBOOT else TransportFailureNotices.Action.OTHER,
         block: suspend OperationContext.() -> Unit
     ): ServiceOwnedOperation? {
         synchronized(operationLaunchLock) {
@@ -3574,6 +3682,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             val gen = operationGeneration.incrementAndGet()
             val id = UUID.randomUUID().toString()
+            val admittedAdb = adbProtocol
+            transportNotices.start(connectionGeneration.get(), id, failureAction)
             sideloadGuiAttemptId = null
             val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING)
             val result = AtomicReference<OperationOutcome>(OperationOutcome.Success)
@@ -3585,7 +3695,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     synchronized(operationLaunchLock) {
                         if (activeServiceOperation?.id == id) {
                             fastbootProtocol?.cancel()
-                            adbProtocol?.cancel()
+                            if (task.serviceLost) admittedAdb?.cancelForTransportShutdown() else admittedAdb?.cancel()
                         }
                     }
                 },
@@ -3594,7 +3704,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 finishDispatcher = Dispatchers.IO
             ) {
-                val context = OperationContext { message -> confirmOperationSuccess(task, message) }
+                val context = OperationContext(admittedAdb) { message -> confirmOperationSuccess(task, message) }
                 try {
                     // This body can start only after the service acknowledges startForeground.
                     preparation.get()
@@ -3622,13 +3732,17 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     coroutineContext.ensureActive()
                     withContext(terminalWorker.asContextElement(sourceTab)) { context.block() }
                 } catch (abort: OperationAbort) {
+                    abort.evidence?.let {
+                        logFileOnly("Operation $id failed: ${abort.outcome}; transport=${it.cause}")
+                        synchronized(operationLaunchLock) { transportNotices.failed(id, it) }
+                    }
                     result.set(abort.outcome)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     val message = error.message ?: error.javaClass.simpleName
                     result.set(OperationOutcome.Failed(message))
-                    log(text(R.string.operation_error, message))
+                    logFileOnly("Operation $id failed: ${error.stackTraceToString()}")
                 }
             }
             transportTab = sourceTab
@@ -3682,7 +3796,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 FlashOperationService.complete(task.id)
                 return
             }
-            val outcome = when {
+            val initial = when {
                 task.startupFailure != null -> OperationOutcome.Failed(requireNotNull(task.startupFailure))
                 // A real terminal response outranks a later detach/cancel/service cleanup.
                 task.confirmedSuccessMessage != null -> OperationOutcome.Success
@@ -3695,6 +3809,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 cause != null -> OperationOutcome.Failed(cause.message ?: cause.javaClass.simpleName)
                 else -> reported
             }
+            val resolution = transportNotices.finish(task.id,
+                failed = initial is OperationOutcome.Failed, cancelled = initial is OperationOutcome.Cancelled)
+            resolution?.independent?.let { logInternal(linkMessage(it), DiagnosticLogPolicy.Level.WARNING,
+                destination = transportTab) }
+            val outcome = if (resolution?.related != null) {
+                OperationOutcome.Interrupted(interruptedMessage(resolution.action, resolution.related))
+            } else initial
             val kind = when (outcome) {
                 OperationOutcome.Success -> OperationOutcomeKind.SUCCESS
                 is OperationOutcome.Failed -> OperationOutcomeKind.FAILED
@@ -3801,6 +3922,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     fun disconnectIfCurrentUsbDevice(device: UsbDevice): Boolean = synchronized(operationLaunchLock) {
         if (viewModelCleared.get() || !isCurrentUsbDevice(device)) return@synchronized false
+        val generation = connectionGeneration.get()
+        logFileOnly(text(R.string.rev11_usb_disconnected, device.productName ?: device.deviceName))
+        // Same receiver entry point from the Activity and the process-owned background session.
+        observeLinkFailure(generation, TransportFailureNotices.Cause(TransportFailureNotices.Link.USB_DETACHED),
+            detachCancelsOwner = activeServiceOperation?.job?.let { !it.isCancelled && !it.isCompleted } == true)
         disconnectCurrent()
         true
     }

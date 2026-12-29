@@ -883,20 +883,10 @@ class MainActivity : AppCompatActivity() {
 
         pendingUsbCandidates.remove(device.deviceId)
         val isCurrent = viewModel.isCurrentUsbDevice(device)
-        val wasFastboot = isCurrent && viewModel.currentUsbMode() == UsbDeviceInspector.Mode.FASTBOOT
         if (isCurrent) {
             val previousSignature = viewModel.currentUsbLogicalSignature()
                 ?: UsbDeviceInspector.selectPrimaryCandidate(device, allowGenericFastboot = true)?.logicalSignature
             val previousVendorId = viewModel.currentUsbVendorId() ?: device.vendorId
-            if (wasFastboot) {
-                viewModel.log(
-                    DiagnosticLogPolicy.Level.INFO,
-                    "ℹ️ Fastboot detach confirmed: current USB generation is closed fail-closed. " +
-                        "Reconnect the device before the next command."
-                )
-            } else {
-                viewModel.log(getString(R.string.rev11_usb_disconnected, device.productName ?: device.deviceName))
-            }
             if (!viewModel.disconnectIfCurrentUsbDevice(device)) return
             startModeSwitchWatch(previousSignature, previousVendorId)
         } else {
