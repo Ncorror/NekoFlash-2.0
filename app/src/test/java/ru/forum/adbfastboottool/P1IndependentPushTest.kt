@@ -67,10 +67,25 @@ class P1IndependentPushTest : WirelessDaemonFixture() {
                                 }
                             }
                             open.payload.startsWith("shell:") -> {
-                                // Only an optional post-failure cleanup is accepted. No live shell is executed.
+                                // Confirm only a safe legacy capability probe or cleanup of our own
+                                // staging path. No shell is executed on the host or a device.
                                 val command = open.payload.drop(6).trimEnd('\u0000')
-                                check(Regex("""\brm\b""").containsMatchIn(command)) { "unexpected shell operation: " + command }
+                                val receipt = command.substringAfterLast(" && echo ", "")
+                                when {
+                                    command.startsWith("command -v mv >/dev/null 2>&1 && command -v rm >/dev/null 2>&1 && echo ") ->
+                                        assertTrue(receipt.matches(Regex("""NEKO_PUSH_MV_[0-9a-f-]{36}""")))
+                                    command.startsWith("rm -f -- ") -> {
+                                        val stage = events.single().removePrefix("SEND:")
+                                        assertFalse(stage == old)
+                                        assertEquals("rm -f -- '$stage' && echo $receipt", command)
+                                        assertTrue(receipt.matches(Regex("""NEKO_REMOVED_[0-9a-f-]{36}""")))
+                                    }
+                                    else -> error("unexpected shell action: " + command)
+                                }
+                                out.sendPacket("WRTE",id,open.arg0,receipt + "\n")
+                                assertEquals("OKAY",input.readPacket().command)
                                 out.sendPacket("CLSE",id,open.arg0)
+                                assertEquals("CLSE",input.readPacket().command)
                             }
                             else -> error("unexpected service: " + open.payload)
                         }
