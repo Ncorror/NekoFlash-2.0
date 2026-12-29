@@ -226,7 +226,7 @@ class P1IndependentFastbootWireTest {
         peer.maxDownload = 128 * 1024
         // Model a bootloader exposing erase-only raw userdata; no native mkfs is required.
         peer.variables["partition-type:userdata"] = "raw"
-        execute(vm) { vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.Flash("boot_b", file)), sparseLimit = 9L * 1024) }
+        execute(vm) { vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.Flash("boot_b", file, null)), sparseLimit = 9L * 1024) }
         val interactive = peer.transfers.map { it.size }
         assertTrue(interactive.size > 1)
         assertTrue(interactive.all { it in 1..(9 * 1024) })
