@@ -44,6 +44,7 @@ def verify(path, expected):
 def main(dist):
     fs = {p: digest(ROOT / p) for p in ("scripts/build_filesystem_tools.py",
           "app/src/main/cpp/simg2img.c", "app/src/main/cpp/image_tools.cpp", "app/src/main/cpp/super_part.h",
+          "app/src/main/cpp/image_rollback.h",
           "vendor/filesystems/manifest.json", "vendor/filesystems/README.md")}
     specs = json.loads((ROOT / "vendor/filesystems/manifest.json").read_text())["sources"]
     fs.update({"source-cache/" + name + ".tar": spec["tar_sha256"] for name, spec in specs.items()})

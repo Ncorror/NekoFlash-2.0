@@ -2,6 +2,8 @@
 // Layouts: AOSP fs_mgr/liblp/metadata_format.h and update_engine/update_metadata.proto.
 #define _FILE_OFFSET_BITS 64
 #include "super_part.h"
+#include "image_rollback.h"
+#include <sys/resource.h>
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -475,18 +477,48 @@ vector<Part> readPayload(Input& in) {
 struct Temp {
     string path;
     int fd;
+    struct stat identity{};
     explicit Temp(const string& destination) {
         path=destination+".part-XXXXXX";
         fd=mkstemp(path.data());
         if (fd<0) throw errno==ENOSPC ? "insufficient free space" : "output write failed";
-        fcntl(fd,F_SETFD,FD_CLOEXEC);
+        if (fstat(fd,&identity) || fcntl(fd,F_SETFD,FD_CLOEXEC)<0) {
+            close(fd); unlink(path.c_str()); throw "output write failed";
+        }
+    }
+    void park() {
+        if (fd<0) return;
+        int old=fd; fd=-1;
+        if (close(old)<0) throw "output write failed";
     }
     void seal() {
         check(fsync(fd)==0,"output write failed");
-        int old=fd; fd=-1;
-        check(close(old)==0,"output write failed");
+        // Check close on the data writer but preserve ownership for rollback
+        // if publication subsequently fails (e.g. a destination collision).
+        int writer=fd;
+        fd=fcntl(writer,F_DUPFD_CLOEXEC,0);
+        if (fd<0) { fd=writer; throw "output write failed"; }
+        check(close(writer)==0,"output write failed");
     }
-    ~Temp() { if (fd>=0) close(fd); if (!path.empty()) unlink(path.c_str()); }
+    ~Temp() {
+        if (fd<0) {
+            if (!path.empty()) image_discard_closed(path.c_str(),&identity);
+        } else {
+            if (!path.empty()) image_truncate_owned_fd(fd,path.c_str(),&identity);
+            close(fd);
+            if (!path.empty() && image_owned_name(path.c_str(),&identity)) unlink(path.c_str());
+        }
+    }
+    void releasedAs(const string& destination) {
+        path.clear(); // The no-replace rename has now committed.
+        if (fd>=0) {
+            int old=fd; fd=-1;
+            if (close(old)<0) {
+                image_discard_closed(destination.c_str(),&identity);
+                throw "output write failed";
+            }
+        }
+    }
 };
 
 void publish(const string& tmp,const string& dst,bool directory = false) {
@@ -559,7 +591,7 @@ void encode(int input,const string& dst,U expected) {
     number(f,blocks); number(f,chunks);
     out.seal();
     publish(out.path,dst);
-    out.path.clear();
+    out.releasedAs(dst);
 }
 
 struct Job { Part* part; Op* op; };
@@ -581,24 +613,31 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
     struct statvfs space{};
     check(statvfs(parent.c_str(),&space)==0 && space.f_frsize && (total-1)/space.f_frsize<space.f_bavail,
           "insufficient free space");
-    map<Part*,string> files;
+    map<Part*,Temp*> files;
+    // Keep an original rollback handle for common selections. Do not spend one
+    // FD per partition in a large super/payload or risk exhausting low FD limits.
+    struct rlimit limits{};
+    const bool pinSet = !getrlimit(RLIMIT_NOFILE,&limits) && limits.rlim_cur>=64 &&
+                         chosen.size()<=16;
     string folder=dst+".part-XXXXXX";
     if (directory && !mkdtemp(folder.data())) throw "output write failed";
     try {
         vector<unique_ptr<Temp>> temps;
         for (auto p:chosen) {
             auto out=make_unique<Temp>(directory ? folder+"/"+p->name : dst);
-            files[p]=out->path;
-            close(out->fd); out->fd=-1;
+            files[p]=out.get();
+            if (!pinSet) out->park();
             temps.push_back(move(out));
         }
         progress(0,total);
         Bytes buf(BUFSIZE);
         for (auto job:jobs) {
             auto& op=*job.op;
-            const auto& file=files.at(job.part);
-            Fd target(open(file.c_str(),O_WRONLY|O_NOFOLLOW|O_CLOEXEC));
-            check(target.fd>=0,"output write failed");
+            const auto* file=files.at(job.part);
+            Fd target(open(file->path.c_str(),O_WRONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK));
+            struct stat targetId{};
+            check(target.fd>=0 && !fstat(target.fd,&targetId) && image_same_inode(&targetId,&file->identity),
+                  "output write failed");
             if (op.count) in.seek(op.src);
             unique_ptr<Filter> decoder;
             unique_ptr<Temp> packed;
@@ -651,10 +690,11 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
         }
         in.finishSparse();
         for (auto p:chosen) {
-            auto& path=files.at(p);
-            Fd f(open(path.c_str(),O_RDWR|O_CLOEXEC|O_NOFOLLOW));
+            auto* file=files.at(p);
+            Fd f(open(file->path.c_str(),O_RDWR|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK));
             struct stat st{};
-            check(f.fd>=0 && !fstat(f.fd,&st) && U(st.st_size)==p->size && !fsync(f.fd),"output write failed");
+            check(f.fd>=0 && !fstat(f.fd,&st) && image_same_inode(&st,&file->identity) &&
+                  U(st.st_size)==p->size && !fsync(f.fd),"output write failed");
             if (!p->hash.empty()) verify(f.fd,p->hash.data());
         }
         if (directory) {
@@ -663,9 +703,14 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
                 publish(temps[i]->path,name);
                 temps[i]->path=name;
             }
+            // Check every held descriptor before exposing the verified directory.
+            for (auto& t:temps) t->park();
             publish(folder,dst,true);
-        } else publish(temps.front()->path,dst);
-        for (auto& t:temps) t->path.clear();
+            for (auto& t:temps) t->path.clear();
+        } else {
+            publish(temps.front()->path,dst);
+            temps.front()->releasedAs(dst);
+        }
     } catch (...) {
         if (directory) rmdir(folder.c_str());
         throw;

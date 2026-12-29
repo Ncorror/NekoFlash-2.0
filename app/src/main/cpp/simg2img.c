@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #define _FILE_OFFSET_BITS 64
 #include "super_part.h"
+#include "image_rollback.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -19,6 +20,8 @@
 static FILE *source;
 static char temp[PATH_MAX];
 static volatile sig_atomic_t staged;
+static volatile sig_atomic_t committed;
+static struct stat staging_identity;
 static volatile sig_atomic_t staging_fd = -1;
 static unsigned char buffer[256 * 1024];
 
@@ -26,23 +29,28 @@ static void cleanup(void) {
     if (staged) {
         // A FUSE daemon or another reader may still hold the inode after unlink.
         // Release the partial allocation via our own FD, not a reopened pathname.
-        // Never truncate a committed output: the FD is disarmed before publication.
+        // Publication blocks cancellation until this FD is disarmed.
         int fd = staging_fd;
         if (fd >= 0) {
-            (void)ftruncate(fd, 0);
+            image_truncate_owned_fd(fd, temp, &staging_identity);
             (void)close(fd);
             staging_fd = -1;
         }
-        unlink(temp);
+        if (image_owned_name(temp, &staging_identity)) unlink(temp);
     }
 }
 static void interrupt(int sig) {
+    if (committed) return;  // A signal queued during the successful commit is late.
     cleanup();
     _exit(128 + sig);
 }
 static void fail(const char *reason) {
     fprintf(stderr, "simg2img: %s\n", reason);
-    exit(1);
+    fflush(stderr);
+    // exit() would flush the still-open stdio writer *after* our atexit
+    // rollback and could allocate a tail on an already unlinked inode again.
+    cleanup();
+    _exit(1);
 }
 static void take(void *dst, size_t n) {
     if (fread(dst, 1, n, source) != n)
@@ -66,13 +74,13 @@ static void publish(const char *out) {
     // Older Android shared storage may lack both hard links and rename flags.
     int fd = open(out, O_CREAT | O_EXCL | O_WRONLY, 0600);
     if (fd < 0) fail(strerror(errno));
-    if (rename(temp, out) != 0) {
+    struct stat placeholder;
+    if (fstat(fd, &placeholder)) { int error = errno; close(fd); unlink(out); fail(strerror(error)); }
+    if (close(fd) != 0 || rename(temp, out) != 0) {
         int error = errno;
-        unlink(out);
-        close(fd);
+        if (image_owned_name(out, &placeholder)) unlink(out);
         fail(strerror(error));
     }
-    close(fd);
 }
 
 int main(int argc, char **argv) {
@@ -116,6 +124,7 @@ int main(int argc, char **argv) {
     if (sigprocmask(SIG_BLOCK, &action.sa_mask, &oldmask)) fail(strerror(errno));
     int fd = mkstemp(temp);
     if (fd < 0) fail(strerror(errno));
+    if (fstat(fd, &staging_identity)) { int error = errno; close(fd); unlink(temp); fail(strerror(error)); }
     staging_fd = fd;
     staged = 1;
     if (sigprocmask(SIG_SETMASK, &oldmask, NULL)) fail(strerror(errno));
@@ -123,7 +132,11 @@ int main(int argc, char **argv) {
     if (fstatvfs(fd, &space)) fail(strerror(errno));
     if (!space.f_frsize || (length - 1) / space.f_frsize >= space.f_bavail)
         fail("insufficient free space");
-    FILE *target = fdopen(fd, "wb");
+    // Keep an independent handle for rollback even if fclose on the writer
+    // fails or a destination collision is discovered after its successful close.
+    int writer = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+    if (writer < 0) fail(strerror(errno));
+    FILE *target = fdopen(writer, "wb");
     if (!target) fail(strerror(errno));
     uint64_t done = 0;
     uint32_t crc = 0;
@@ -171,11 +184,19 @@ int main(int argc, char **argv) {
     }
     if (done != length || fgetc(source) != EOF || ferror(source)) fail("sparse length mismatch");
     if (checksum && checksum != crc) fail("header CRC32 mismatch");
-    if (fflush(target) || fsync(fd)) fail("cannot finish output");
-    staging_fd = -1;
-    if (fclose(target)) fail("cannot finish output");
+    if (fflush(target) || fsync(writer) || fclose(target)) fail("cannot finish output");
+    // Reserve/rename/disarm is one commit. In particular SIGTERM during the
+    // O_EXCL fallback cannot strand a zero-byte destination or retract success.
+    if (sigprocmask(SIG_BLOCK, &action.sa_mask, &oldmask)) fail(strerror(errno));
     publish(out);
     staged = 0;
+    staging_fd = -1;
+    if (close(fd)) {
+        image_discard_closed(out, &staging_identity);
+        fail("cannot finish output");
+    }
+    committed = 1;
+    if (sigprocmask(SIG_SETMASK, &oldmask, NULL)) fail(strerror(errno));
     fprintf(stderr, "simg2img 100%% (%" PRIu64 " bytes)\n", length);
     return 0;
 }
