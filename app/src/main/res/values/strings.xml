@@ -287,6 +287,8 @@
     <string name="image_super_info">Select super.img or its first part, super.img.0.</string>
     <string name="sparse_reading">Reading header…</string>
     <string name="sparse_progress">Written %1$s of %2$s</string>
+    <string name="image_processed">Processed %1$s of %2$s</string>
+    <string name="image_processed_unknown">Processed %1$s</string>
     <string name="sparse_saved">RAW saved to %1$s (%2$s)</string>
     <string name="sparse_cancelled">Conversion cancelled</string>
     <string name="sparse_failed">Cannot create RAW. %1$s</string>

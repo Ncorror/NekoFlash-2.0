@@ -287,6 +287,8 @@
     <string name="image_super_info">Выбери super.img или первую часть super.img.0.</string>
     <string name="sparse_reading">Чтение заголовка…</string>
     <string name="sparse_progress">Записано %1$s из %2$s</string>
+    <string name="image_processed">Обработано %1$s из %2$s</string>
+    <string name="image_processed_unknown">Обработано %1$s</string>
     <string name="sparse_saved">RAW сохранён в %1$s (%2$s)</string>
     <string name="sparse_cancelled">Конвертация отменена</string>
     <string name="sparse_failed">Не удалось создать RAW. %1$s</string>

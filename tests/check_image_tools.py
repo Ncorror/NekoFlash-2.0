@@ -213,6 +213,16 @@ extern "C" int __wrap_unlink(const char* path) {
 
     image = super_image()
     check_sparse_super(exe,work,run,image)
+    # Known-size input and a provider with unknown length have the same encoded
+    # result, but only the former gets a percentage. Both count consumed RAW.
+    size = 16 * 1024 * 1024
+    sample = b'NEKO' * (size // 4)
+    for label, args, expected_total in [('known', ['--size', str(size)], size), ('pipe', [], 0)]:
+        path = work / (label + '.img')
+        result = subprocess.run([exe, 'img2simg', *args, '-', path], input=sample, capture_output=True, check=True)
+        assert f'RAW {size} {expected_total}\n'.encode() in result.stderr, result.stderr
+        assert path.stat().st_size == 44
+    assert (work / 'known.img').read_bytes() == (work / 'pipe.img').read_bytes()
     run('img2simg','-','sparse.img',data=image)
     subprocess.run([work/'simg2img',work/'sparse.img',work/'raw.img'],check=True,capture_output=True)
     assert (work/'raw.img').read_bytes() == image

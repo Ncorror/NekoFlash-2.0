@@ -75,8 +75,15 @@ void readExact(int fd, uint8_t* p, size_t n) {
 }
 void progress(U done, U total) {
     static int last = -1;
+    // A SAF pipe may not know its total. Keep reporting consumed input, but
+    // bound the event rate and never invent a percentage or an ETA.
+    static U lastUnknown = 0;
+    if (!total) {
+        if (done && done - lastUnknown < 16 * 1024 * 1024) return;
+        lastUnknown = done;
+    }
     int percent = total ? int(100.0 * done / total) : 0;
-    if (percent != last) {
+    if (!total || percent != last) {
         fprintf(stderr, "RAW %llu %llu\n", (unsigned long long)done, (unsigned long long)total);
         last = percent;
     }
