@@ -31,7 +31,7 @@ class AdbPacketDispatcher(
     sealed class ReadResult {
         data class PacketReady(val packet: Packet) : ReadResult()
         object Timeout : ReadResult()
-        data class Failed(val code: FailureCode, val message: String) : ReadResult()
+        data class Failed(val code: FailureCode, val message: String, val cause: Throwable? = null) : ReadResult()
         object Closed : ReadResult()
     }
 
@@ -39,6 +39,7 @@ class AdbPacketDispatcher(
         NONE,
         USB_IN_TIMEOUT_BUDGET,
         USB_IN_FAILED,
+        USB_OUT_FAILED,
         INVALID_HEADER,
         PARTIAL_HEADER_TIMEOUT,
         INVALID_PAYLOAD,
@@ -66,6 +67,8 @@ class AdbPacketDispatcher(
     private val readFailures = AtomicLong(0L)
     @Volatile private var thread: Thread? = null
     @Volatile private var lastFailureCode = FailureCode.NONE
+    @Volatile internal var failureCause: Throwable? = null
+        private set
     @Volatile private var lastFailureMessage: String? = null
     @Volatile private var lastPacketAtNs: Long? = null
 
@@ -80,6 +83,10 @@ class AdbPacketDispatcher(
     // The operation consumer, not the physical reader, owns cancellation. With a
     // single consumer this condition lets Ctrl+C wake just the admitted operation.
     // The predicate is always checked under the same monitor as notification.
+    // Published before waking the consumer and before notifying the UI. A blocked
+    // operation can therefore attribute its failed read without racing the callback.
+    internal val failureCode: FailureCode get() = lastFailureCode
+
     private val ready = Object()
     fun wakeConsumer() { synchronized(ready) { ready.notifyAll() } }
 
@@ -150,6 +157,7 @@ class AdbPacketDispatcher(
                         }
                     }
                     is ReadResult.Failed -> {
+                        failureCause = result.cause
                         fail(result.code, result.message)
                         break
                     }

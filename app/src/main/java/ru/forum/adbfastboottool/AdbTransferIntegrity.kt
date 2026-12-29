@@ -12,9 +12,11 @@ internal class AdbTransferGate {
     @Volatile var cancelled: Boolean = false
         set(value) { synchronized(this) { field = value } }
 
+    internal class Interrupted : CancellationException("ADB transfer cancelled")
+
     fun check(external: () -> Unit) {
         external()
-        if (cancelled) throw CancellationException("ADB transfer cancelled")
+        if (cancelled) throw Interrupted()
     }
 
     @Synchronized fun commit(external: () -> Unit, publish: () -> Unit) {
@@ -24,6 +26,8 @@ internal class AdbTransferGate {
 }
 
 internal object AdbTransferIntegrity {
+    internal class SyncWriteFailed : IOException("SYNC DATA transfer failed")
+
     /** Reject excess *before* DATA, truncation *before* DONE. Null is a genuinely unknown size. */
     fun copyForSync(input: InputStream, expected: Long?, chunkSize: Int, check: () -> Unit,
                     send: (ByteArray, Int) -> Boolean, progress: (Long) -> Unit): Long {
@@ -37,7 +41,7 @@ internal object AdbTransferIntegrity {
             if (n < 0) break
             if (n == 0) throw IOException("Input made no progress")
             if (expected != null && n > expected - sent) throw IOException("Source exceeds declared size ($expected bytes)")
-            if (!send(buffer, n)) throw IOException("SYNC DATA transfer failed")
+            if (!send(buffer, n)) throw SyncWriteFailed()
             sent = Math.addExact(sent, n.toLong())
             progress(sent)
         }

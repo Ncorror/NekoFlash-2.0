@@ -69,10 +69,104 @@ class AdbProtocol private constructor(
     private var adbInterface: UsbInterface? = null
     @Volatile private var wirelessReady = false
 
+    /** Application-owned protocol evidence, never bytes printed by an executed command. */
+    @Volatile internal var onDiagnostic: (String) -> Unit = onLog
+
+    internal data class OperationOutcome(
+        val success: Boolean,
+        val transportFailure: AdbPacketDispatcher.FailureCode?,
+        val completedSources: Int? = null,
+        val totalSources: Int? = null,
+        val publicationUnconfirmed: Boolean = false
+    )
+
+    private class OperationReceipt {
+        var failure: AdbPacketDispatcher.FailureCode? = null
+        var completed: Int? = null
+        var total: Int? = null
+        var publicationUnconfirmed = false
+    }
+    private val operationReceipt = ThreadLocal<OperationReceipt>()
+    private class WireFailure(val kind: AdbPacketDispatcher.FailureCode?, message: String, cause: Throwable? = null) :
+        IOException(message, cause)
+
+    // Protocol operations run synchronously on one admitted worker. A reader callback,
+    // a later operation and best-effort cleanup cannot assign a failure to this receipt.
+    internal fun observeOperation(block: () -> Boolean): OperationOutcome {
+        val prior = operationReceipt.get()
+        val receipt = OperationReceipt()
+        operationReceipt.set(receipt)
+        try {
+            val success = try {
+                block()
+            } catch (e: WireFailure) {
+                recordWireFailure(e)
+                false
+            } catch (e: AdbTransferGate.Interrupted) {
+                if (!noteReaderFailure()) throw e
+                false
+            }
+            return OperationOutcome(success, receipt.failure.takeUnless { success }, receipt.completed, receipt.total,
+                receipt.publicationUnconfirmed)
+        } finally {
+            if (prior == null) operationReceipt.remove() else operationReceipt.set(prior)
+        }
+    }
+
+    private inline fun <T> withoutReceipt(block: () -> T): T {
+        val prior = operationReceipt.get() ?: return block()
+        operationReceipt.remove()
+        return try { block() } finally { operationReceipt.set(prior) }
+    }
+
+    internal val transportFailureCode: AdbPacketDispatcher.FailureCode?
+        get() = (packetDispatcher?.failureCode ?: lastDispatcherSnapshot?.lastFailureCode)
+            ?.takeUnless { it == AdbPacketDispatcher.FailureCode.NONE }
+
+    private fun noteReaderFailure(): Boolean {
+        val kind = transportFailureCode ?: return false
+        if (stoppedByUser) return false
+        operationReceipt.get()?.failure = kind
+        return true
+    }
+
+    private fun recordWireFailure(error: WireFailure) {
+        if (!stoppedByUser) operationReceipt.get()?.failure = error.kind ?: transportFailureCode
+        onDiagnostic(error.stackTraceToString())
+    }
+
+    internal fun ensureTransferConnected() {
+        if (!isConnected || transportFailureCode != null) {
+            throw WireFailure(transportFailureCode, "ADB transport disconnected")
+        }
+    }
+
+    private fun operationError(detail: String, error: Exception) {
+        if (error is WireFailure) {
+            recordWireFailure(error)
+            onDiagnostic(detail)
+        } else if (error is AdbTransferIntegrity.SyncWriteFailed) {
+            noteReaderFailure()
+            onDiagnostic("$detail\n${error.stackTraceToString()}")
+        } else {
+            // A coincident disconnect is not proof that local I/O, evidence storage,
+            // source validation or a peer's explicit rejection failed because of it.
+            onDiagnostic(error.stackTraceToString())
+            onLog(detail)
+        }
+    }
+
+    @Volatile private var stoppedByUser = false
+    @Volatile private var shuttingDown = false
     private val transferGate = AdbTransferGate()
     private var cancelled: Boolean
         get() = transferGate.cancelled
-        set(value) { transferGate.cancelled = value }
+        set(value) {
+            synchronized(transferGate) {
+                if (!value) stoppedByUser = false
+                transferGate.cancelled = value
+            }
+        }
     @Volatile private var nextLocalId = 2
     // Local IDs >= 2 are monotonic within this transport. Late packets for
     // an operation retired by Ctrl+C must never reach *any* following service.
@@ -115,7 +209,7 @@ class AdbProtocol private constructor(
     var onPtyPreview: ((String, Int) -> Unit)? = null
 
     val isConnected: Boolean
-        get() = !dispatcherTransportFailed && (wirelessReady ||
+        get() = !shuttingDown && !dispatcherTransportFailed && transportFailureCode == null && (wirelessReady ||
             (connection != null && endpointIn != null && endpointOut != null && adbInterface != null))
 
     val isWireless: Boolean get() = wirelessTransport != null
@@ -868,8 +962,8 @@ class AdbProtocol private constructor(
 
         fun checkTransfer() {
             checkCancelled()
-            if (cancelled) throw CancellationException("ADB push cancelled")
-            if (!isConnected) throw IOException("ADB transport disconnected")
+            ensureTransferConnected()
+            if (cancelled) throw AdbTransferGate.Interrupted()
         }
         try {
             checkTransfer()
@@ -884,7 +978,8 @@ class AdbProtocol private constructor(
                     logOutput = false, captureOutput = true
                 )
                 if (!probe.success || probe.stdout.trim() != receipt) {
-                    onLog("❌ adb push: this peer cannot confirm shell commands required for safe file publication; destination unchanged")
+                    val detail = "❌ adb push: this peer cannot confirm shell commands required for safe file publication; destination unchanged"
+                    if (operationReceipt.get()?.failure != null) onDiagnostic(detail) else onLog(detail)
                     return false
                 }
             }
@@ -922,27 +1017,39 @@ class AdbProtocol private constructor(
                 // receipt is also required on legacy shell, which cannot report exit status.
                 val receipt = "NEKO_MOVED_" + java.util.UUID.randomUUID()
                 val cmd = "mv -fT -- ${shellQuote(sibling)} ${shellQuote(target)} && echo $receipt"
-                val result = runShellCommandForResult(cmd, logOutput = false, captureOutput = true)
+                val result = try {
+                    runShellCommandForResult(cmd, logOutput = false, captureOutput = true)
+                } catch (error: WireFailure) {
+                    operationReceipt.get()?.publicationUnconfirmed = true
+                    throw error
+                }
                 (result.success && result.stdout.trim() == receipt).also { ok ->
-                    if (!ok) onLog("⚠️ adb push: atomic publication was not confirmed; inspect $target before retrying")
+                    if (!ok) {
+                        val detail = "⚠️ adb push: atomic publication was not confirmed; inspect $target before retrying"
+                        val observed = operationReceipt.get()
+                        if (observed != null && (observed.failure != null || noteReaderFailure())) {
+                            observed.publicationUnconfirmed = true
+                            onDiagnostic(detail)
+                        } else onLog(detail)
+                    }
                 }
             }, clean = { sibling ->
                 // Never clear cancellation or reconnect just to clean a staging file.
-                if (cancelled || !isConnected || !runCatching {
+                if (cancelled || !isConnected || !withoutReceipt { runCatching {
                         val receipt = "NEKO_REMOVED_" + java.util.UUID.randomUUID()
                         val result = runShellCommandForResult(
                             "rm -f -- ${shellQuote(sibling)} && echo $receipt", logOutput = false, captureOutput = true
                         )
                         result.success && result.stdout.trim() == receipt
-                    }.getOrDefault(false)) onLog("ℹ️ adb push: staging file may remain at $sibling")
+                    }.onFailure { onDiagnostic(it.stackTraceToString()) }.getOrDefault(false) }) onDiagnostic("ℹ️ adb push: staging file may remain at $sibling")
             }) ?: return false
             onLog("✅ adb push completed: $remotePath ($bytes bytes)")
             return true
         } catch (error: CancellationException) {
             throw error
         } catch (e: Exception) {
-            if (cancelled && isConnected) throw CancellationException("ADB push cancelled")
-            onLog("❌ adb push error: ${e.message ?: e.javaClass.simpleName}")
+            if (stoppedByUser && (e is WireFailure || e is AdbTransferIntegrity.SyncWriteFailed)) throw AdbTransferGate.Interrupted()
+            operationError("❌ adb push error: ${e.message ?: e.javaClass.simpleName}", e)
             return false
         }
     }
@@ -970,9 +1077,8 @@ class AdbProtocol private constructor(
 
         val walker = AdbPushDirectoryWalker(localDir)
         val checkCancelled = {
-            if (cancelled || !isConnected) {
-                throw CancellationException("ADB push directory cancelled or USB disconnected")
-            }
+            ensureTransferConnected()
+            if (cancelled) throw AdbTransferGate.Interrupted()
         }
         onLog("-> adb push -r ${localDir.absolutePath} $targetRoot")
         var pushed = 0L
@@ -1015,7 +1121,10 @@ class AdbProtocol private constructor(
             onLog("⚠️ adb push directory cancelled/disconnected after $pushed files")
             false
         } catch (error: Exception) {
-            onLog("❌ adb push directory error after $pushed files: ${error.message ?: error.javaClass.simpleName}")
+            if (error is WireFailure) {
+                recordWireFailure(error)
+                onLog("ℹ️ adb push: $pushed files transferred before interruption")
+            } else operationError("❌ adb push directory error after $pushed files: ${error.message ?: error.javaClass.simpleName}", error)
             false
         }
     }
@@ -1048,10 +1157,20 @@ class AdbProtocol private constructor(
                 if (cancelled || !isConnected) break
                 onLog("ℹ️ adb $operation: source ${index + 1}/${sources.size}")
                 if (transfer(source)) completed++
+                // Never continue a multi-file batch on a transport that already failed.
+                if (operationReceipt.get()?.failure != null) break
             }
             return completed == sources.size
+        } catch (error: WireFailure) {
+            if (!stoppedByUser) operationReceipt.get()?.failure = error.kind ?: transportFailureCode
+            throw error
         } finally {
-            onLog("ℹ️ adb $operation: $completed/${sources.size} sources transferred")
+            operationReceipt.get()?.let {
+                it.completed = completed
+                it.total = sources.size
+            }
+            val detail = "ℹ️ adb $operation: $completed/${sources.size} sources transferred"
+            if (operationReceipt.get()?.failure != null) onDiagnostic(detail) else onLog(detail)
         }
     }
 
@@ -1212,11 +1331,11 @@ class AdbProtocol private constructor(
                 }
             }
 
-            onLog("⚠️ adb pull cancelled")
+            if (noteReaderFailure()) onDiagnostic("adb pull: SYNC interrupted") else onLog("⚠️ adb pull cancelled")
             return false
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onLog("❌ adb pull error: ${e.message ?: e.javaClass.simpleName}")
+            operationError("❌ adb pull error: ${e.message ?: e.javaClass.simpleName}", e)
             return false
         } finally {
             runCatching {
@@ -1334,7 +1453,8 @@ class AdbProtocol private constructor(
                 }
 
                 if (cancelled) {
-                    onLog("⚠️ adb pull cancelled; completed checkpoint ranges were preserved")
+                    if (noteReaderFailure()) onDiagnostic("adb pull: transport interrupted, completed checkpoint ranges preserved")
+                    else onLog("⚠️ adb pull cancelled; completed checkpoint ranges were preserved")
                     return false
                 }
 
@@ -1370,10 +1490,11 @@ class AdbProtocol private constructor(
             onLog("✅ adb pull completed: " + localFile.absolutePath + " (" + stableStat.size + " bytes)")
             true
         } catch (cancel: CancellationException) {
-            onLog("⚠️ adb pull cancelled; completed checkpoint ranges were preserved")
+            if (noteReaderFailure()) onDiagnostic("adb pull: transport interrupted, completed checkpoint ranges preserved")
+            else onLog("⚠️ adb pull cancelled; completed checkpoint ranges were preserved")
             throw cancel
         } catch (error: Exception) {
-            onLog("❌ adb pull checkpoint error: " + (error.message ?: error.javaClass.simpleName))
+            operationError("❌ adb pull checkpoint error: " + (error.message ?: error.javaClass.simpleName), error)
             false
         }
     }
@@ -1488,7 +1609,8 @@ class AdbProtocol private constructor(
         // not duplicate the entire listing into a heap String before parsing.
         val listResult = runShellCommandForResult(listCommand, logOutput = false, captureOutput = false)
         if (!listResult.success) {
-            onLog("❌ adb pull: could not list files in the remote directory")
+            val detail = "❌ adb pull: could not list files in the remote directory"
+            if (operationReceipt.get()?.failure != null) onDiagnostic(detail) else onLog(detail)
             return false
         }
 
@@ -1959,7 +2081,9 @@ class AdbProtocol private constructor(
             onLog("❌ Output could not be captured, so nothing was saved to ${redirect.target.absolutePath}")
             return false
         }
-        val end = AdbShellRedirectPolicy.endOf(result.success, cancelled, result.exitCode)
+        // Reader EOF and user Stop both halt loops, but only explicit Stop may
+        // publish captured bytes over the requested file or count as success.
+        val end = AdbShellRedirectPolicy.endOf(result.success, stoppedByUser, result.exitCode)
         val bytes = raw.length()
         if (!AdbShellRedirectPolicy.shouldPublish(end, bytes)) {
             onLog(AdbShellRedirectPolicy.skippedLine(end, redirect.target, result.exitCode))
@@ -2067,7 +2191,10 @@ class AdbProtocol private constructor(
             session.stdinQueue.clear()
             // The owner closes this ADB stream in finally. Do not send Enter or
             // an EOF to a foreground program that might consume a partial line.
-            cancelled = true
+            synchronized(transferGate) {
+                if (!shuttingDown && !transferGate.cancelled && transportFailureCode == null) stoppedByUser = true
+                cancelled = true
+            }
         }
         onLog("⏹ Interactive adb shell close requested")
         return true
@@ -2104,7 +2231,7 @@ class AdbProtocol private constructor(
         return try {
             if (useShellV2) runInteractiveShellV2(stream) else runInteractiveLegacyShell(stream)
         } catch (e: Exception) {
-            onLog("❌ interactive adb shell error: ${e.message ?: e.javaClass.simpleName}")
+            operationError("❌ interactive adb shell error: ${e.message ?: e.javaClass.simpleName}", e)
             false
         } finally {
             closeAdbStream(stream)
@@ -2161,7 +2288,7 @@ class AdbProtocol private constructor(
                 }
                 else -> {
                     if (header.dataLength > 0) readData(header.dataLength)
-                    onLog("⚠️ interactive shell/v2: unexpected ADB packet cmd=0x${header.command.toString(16)}")
+                    onDiagnostic("⚠️ interactive shell/v2: unexpected ADB packet cmd=0x${header.command.toString(16)}")
                 }
             }
         }
@@ -2171,7 +2298,7 @@ class AdbProtocol private constructor(
             stderrDisplay.finish()
             onLog("=== ADB INTERACTIVE SHELL EXIT: $it ===")
         }
-        if (exitCode == null && !cancelled) onLog("❌ Interactive shell closed without a valid EXIT")
+        if (exitCode == null && !noteReaderFailure() && !cancelled) onDiagnostic("❌ Interactive shell closed without a valid EXIT")
         return ShellV2EarlyClosePolicy.succeeded(exitCode, cancelled)
         } finally {
             stdoutDisplay.finish()
@@ -2227,7 +2354,7 @@ class AdbProtocol private constructor(
             val id = headerRaw[0].toInt() and 0xFF
             val length = ByteBuffer.wrap(headerRaw, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
             if (length < 0 || length > MAX_PAYLOAD) {
-                onLog("❌ interactive shell_v2: invalid length packet=$length")
+                onDiagnostic("❌ interactive shell_v2: invalid length packet=$length")
                 stream.closed = true
                 return
             }
@@ -2246,7 +2373,7 @@ class AdbProtocol private constructor(
                     return
                 }
                 SHELL_ID_STDIN, SHELL_ID_CLOSE_STDIN -> Unit
-                else -> onLog("⚠️ interactive shell_v2: unknown packet id=$id, length=$length")
+                else -> onDiagnostic("⚠️ interactive shell_v2: unknown packet id=$id, length=$length")
             }
         }
     }
@@ -2294,10 +2421,11 @@ class AdbProtocol private constructor(
                 }
                 else -> {
                     if (header.dataLength > 0) readData(header.dataLength)
-                    onLog("⚠️ interactive legacy shell: unexpected ADB packet cmd=0x${header.command.toString(16)}")
+                    onDiagnostic("⚠️ interactive legacy shell: unexpected ADB packet cmd=0x${header.command.toString(16)}")
                 }
             }
         }
+        if (cancelled) noteReaderFailure()
         return false
         } finally {
             display.finish()
@@ -2453,7 +2581,10 @@ class AdbProtocol private constructor(
         if (logOutput) onLog("-> adb shell/v2: $command")
         val stream = openAdbStream(service, logOpen = false) ?: run {
             // OPEN carries the command itself. An absent ACK does not prove it never ran.
-            if (logOutput) onLog("❌ ADB shell outcome unknown. Command was not retried.")
+            if (logOutput && !stoppedByUser) {
+                val detail = "❌ ADB shell outcome unknown. Command was not retried."
+                if (noteReaderFailure()) onDiagnostic(detail) else onLog(detail)
+            }
             return ShellResult("", "", null, false)
         }
 
@@ -2475,7 +2606,10 @@ class AdbProtocol private constructor(
             stderrDisplay?.finish()
             // Emit the exit line after the final unterminated stdout/stderr
             // fragment, never ahead of text still buffered in the decoder.
-            if (logOutput && exitCode != null) onLog("=== ADB SHELL EXIT: $exitCode ===")
+            if (logOutput && exitCode != null) {
+                if (exitCode != 0) operationReceipt.get()?.failure = null
+                onLog("=== ADB SHELL EXIT: $exitCode ===")
+            }
             val (stdout, stderr) = record.finish(exitCode, success, captureOutput)
             return ShellResult(stdout, stderr, exitCode, success, record.stdoutFile)
         }
@@ -2500,7 +2634,7 @@ class AdbProtocol private constructor(
                 val header = readShellPacketHeader(stream, allowIdle = allowCommandSilence)
                 if (header == null) {
                     if (stream.closed && pendingByteCount(stream) > 0) {
-                        onLog("❌ shell_v2: incomplete buffered frame after peer close")
+                        onDiagnostic("❌ shell_v2: incomplete buffered frame after peer close")
                         return result(false)
                     }
                     break
@@ -2521,7 +2655,7 @@ class AdbProtocol private constructor(
                         val data = readAdbStreamExact(stream, header.length) ?: return result(false)
                         exitCode = ShellV2EarlyClosePolicy.completeExitCode(header.length, data)
                             ?: run {
-                                onLog("❌ shell_v2: invalid EXIT payload length=${header.length}")
+                                onDiagnostic("❌ shell_v2: invalid EXIT payload length=${header.length}")
                                 return result(false)
                             }
                         // Exit success requires the real explicit one-byte code.
@@ -2535,14 +2669,17 @@ class AdbProtocol private constructor(
                         if (header.length > 0 && readAdbStreamExact(stream, header.length) == null) {
                             return result(false)
                         }
-                        if (logOutput) onLog("⚠️ shell_v2: unknown packet id=${header.id}, length=${header.length}")
+                        if (logOutput) onDiagnostic("⚠️ shell_v2: unknown packet id=${header.id}, length=${header.length}")
                     }
                 }
             }
-            if (exitCode == null && logOutput) onLog("⚠️ shell_v2 finished without an exit packet")
+            if (exitCode == null && logOutput) {
+                noteReaderFailure()
+                onDiagnostic("⚠️ shell_v2 finished without an exit packet")
+            }
             return result(ShellV2EarlyClosePolicy.succeeded(exitCode, cancelled))
         } catch (error: Exception) {
-            onLog("❌ ADB shell/v2 failure or evidence storage error: ${error.message ?: error.javaClass.simpleName}")
+            operationError("❌ ADB shell/v2 failure or evidence storage error: ${error.message ?: error.javaClass.simpleName}", error)
             return try {
                 result(false)
             } catch (persistError: Exception) {
@@ -2586,7 +2723,10 @@ class AdbProtocol private constructor(
         try {
             while (!cancelled && !stream.closed) {
                 val header = readCommandHeader(allowCommandSilence) ?: run {
-                    if (!cancelled) onLog("❌ Legacy ADB shell lost its reply before close")
+                    if (!stoppedByUser) {
+                        noteReaderFailure()
+                        onDiagnostic("❌ Legacy ADB shell lost its reply before close")
+                    }
                     return result(false)
                 }
                 if (skipOtherShellStream(header, stream)) continue
@@ -2610,13 +2750,14 @@ class AdbProtocol private constructor(
                     }
                     else -> {
                         if (header.dataLength > 0) readData(header.dataLength)
-                        if (logOutput) onLog("⚠️ legacy shell: unexpected packet cmd=0x${header.command.toString(16)}")
+                        if (logOutput) onDiagnostic("⚠️ legacy shell: unexpected packet cmd=0x${header.command.toString(16)}")
                     }
                 }
             }
+            if (cancelled) noteReaderFailure()
             return result(false)
         } catch (error: Exception) {
-            onLog("❌ ADB legacy shell failure or evidence storage error: ${error.message ?: error.javaClass.simpleName}")
+            operationError("❌ ADB legacy shell failure or evidence storage error: ${error.message ?: error.javaClass.simpleName}", error)
             return try {
                 result(false)
             } catch (persistError: Exception) {
@@ -2678,7 +2819,10 @@ class AdbProtocol private constructor(
     )
 
     private fun allocateStreamId(): Int? = synchronized(transferGate) {
-        if (cancelled || !isConnected) return@synchronized null
+        if (cancelled || !isConnected) {
+            noteReaderFailure()
+            return@synchronized null
+        }
         // At capacity, no safe new streams on this non-responding session.
         if (openWithoutRemoteId.size >= 256) {
             onLog("❌ Too many unacknowledged ADB opens; reconnect this device")
@@ -2697,15 +2841,16 @@ class AdbProtocol private constructor(
 
         while (!cancelled) {
             val header = readHeader(timeoutMs = 10_000) ?: run {
+                noteReaderFailure()
                 rememberUnacknowledgedOpen(localId)
-                if (!cancelled) onLog("❌ ADB stream did not respond: $service")
+                if (!cancelled) onDiagnostic("❌ ADB stream did not respond: $service")
                 return null
             }
             when (header.command) {
                 A_OKAY -> {
                     if (header.dataLength > 0) readData(header.dataLength)
                     if (!packetTargetsLocalStream(header, localId)) {
-                        onLog("ℹ️ ADB open: ignored stale OKAY for local=${header.arg1}, expected local=$localId")
+                        onDiagnostic("ℹ️ ADB open: ignored stale OKAY for local=${header.arg1}, expected local=$localId")
                         continue
                     }
                     return AdbStream(localId, header.arg0)
@@ -2714,18 +2859,18 @@ class AdbProtocol private constructor(
                     if (header.dataLength > 0) readData(header.dataLength)
                     if (!packetTargetsLocalStream(header, localId)) {
                         acknowledgeRemoteClose(header.arg1, header.arg0)
-                        onLog("ℹ️ ADB open: ignored stale CLSE local=${header.arg1}, remote=${header.arg0}, expected local=$localId, generation=${dispatcherGeneration.get()}")
+                        onDiagnostic("ℹ️ ADB open: ignored stale CLSE local=${header.arg1}, remote=${header.arg0}, expected local=$localId, generation=${dispatcherGeneration.get()}")
                         continue
                     }
                     acknowledgeRemoteClose(localId, header.arg0)
-                    onLog("❌ ADB stream closed by the device: $service")
+                    onDiagnostic("❌ ADB stream closed by the device: $service")
                     return null
                 }
                 A_WRTE -> {
                     val data = readData(header.dataLength)
                     if (!packetTargetsLocalStream(header, localId)) {
                         acknowledgeRemoteClose(header.arg1, header.arg0)
-                        onLog("ℹ️ ADB open: ignored stale WRTE for local=${header.arg1}, expected local=$localId")
+                        onDiagnostic("ℹ️ ADB open: ignored stale WRTE for local=${header.arg1}, expected local=$localId")
                         continue
                     }
                     sendMessageInternal(A_OKAY, localId, header.arg0, EMPTY_PAYLOAD)
@@ -2733,7 +2878,7 @@ class AdbProtocol private constructor(
                 }
                 else -> {
                     if (header.dataLength > 0) readData(header.dataLength)
-                    onLog("⚠️ Unexpected ADB packet while opening: cmd=0x${header.command.toString(16)}")
+                    onDiagnostic("⚠️ Unexpected ADB packet while opening: cmd=0x${header.command.toString(16)}")
                 }
             }
         }
@@ -2758,7 +2903,7 @@ class AdbProtocol private constructor(
             stream.closeSent = true
         }.onFailure { error ->
             // Transport может уже исчезнуть; локально stream всё равно закрывается ниже.
-            onLog("ℹ️ ADB stream close packet was not sent (${error.javaClass.simpleName})")
+            onDiagnostic("ℹ️ ADB stream close packet was not sent (local=${stream.localId}, remote=${stream.remoteId}):\n${error.stackTraceToString()}")
         }
         stream.closed = true
     }
@@ -2794,10 +2939,7 @@ class AdbProtocol private constructor(
         if (stream.closed || cancelled) return false
         sendMessageInternal(A_WRTE, stream.localId, stream.remoteId, payload)
         while (!cancelled) {
-            val header = readHeader(timeoutMs = 10_000) ?: run {
-                if (!cancelled) onLog("❌ ADB stream: no ACK for WRTE local=${stream.localId}, remote=${stream.remoteId}, bytes=${payload.size}, pending=${pendingByteCount(stream)}, generation=${dispatcherGeneration.get()}")
-                return false
-            }
+            val header = readHeader(timeoutMs = 10_000) ?: break
             when (header.command) {
                 A_OKAY -> {
                     if (header.dataLength > 0) readData(header.dataLength)
@@ -2829,7 +2971,7 @@ class AdbProtocol private constructor(
                     val buffered = pendingByteCount(stream)
                     val canInspect = allowBufferedEarlyClose && buffered > 0
                     val symbol = if (canInspect) "ℹ️" else "❌"
-                    onLog("$symbol ADB stream closed during write local=${stream.localId}, " +
+                    onDiagnostic("$symbol ADB stream closed during write local=${stream.localId}, " +
                         "expectedRemote=$expectedRemote, receivedRemote=${header.arg0}, " +
                         "payloadBytes=${payload.size}, bufferedResponseBytes=$buffered, " +
                         "dispatcherGeneration=${dispatcherGeneration.get()}, transportConnected=$isConnected")
@@ -2837,9 +2979,13 @@ class AdbProtocol private constructor(
                 }
                 else -> {
                     if (header.dataLength > 0) readData(header.dataLength)
-                    onLog("⚠️ ADB stream: unexpected packet cmd=0x${header.command.toString(16)}")
+                    onDiagnostic("⚠️ ADB stream: unexpected packet cmd=0x${header.command.toString(16)}")
                 }
             }
+        }
+        if (!stoppedByUser) {
+            noteReaderFailure()
+            onDiagnostic("❌ ADB stream: no ACK for WRTE local=${stream.localId}, remote=${stream.remoteId}, bytes=${payload.size}, pending=${pendingByteCount(stream)}, generation=${dispatcherGeneration.get()}")
         }
         return false
     }
@@ -2866,7 +3012,7 @@ class AdbProtocol private constructor(
             if (stream.closed || cancelled) return null
 
             val header = readCommandHeader(allowIdleBeforeFrame && written == 0) ?: run {
-                if (!cancelled && isConnected) onLog("❌ ADB stream: data read timeout")
+                if (!cancelled && isConnected) onDiagnostic("❌ ADB stream: data read timeout")
                 return null
             }
             when (header.command) {
@@ -2896,7 +3042,7 @@ class AdbProtocol private constructor(
                 }
                 else -> {
                     if (header.dataLength > 0) readData(header.dataLength)
-                    onLog("⚠️ ADB stream: unexpected packet cmd=0x${header.command.toString(16)}")
+                    onDiagnostic("⚠️ ADB stream: unexpected packet cmd=0x${header.command.toString(16)}")
                 }
             }
         }
@@ -2977,7 +3123,7 @@ class AdbProtocol private constructor(
         val id = raw[0].toInt() and 0xFF
         val length = ByteBuffer.wrap(raw, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
         if (length < 0 || length > MAX_PAYLOAD) {
-            onLog("❌ shell_v2: invalid length packet=$length")
+            onDiagnostic("❌ shell_v2: invalid length packet=$length")
             return null
         }
         return ShellPacketHeader(id, length)
@@ -3083,7 +3229,7 @@ class AdbProtocol private constructor(
             }
             return stat
         } catch (e: Exception) {
-            if (logMissing) onLog("❌ adb stat error: ${e.message ?: e.javaClass.simpleName}")
+            if (logMissing || e is WireFailure) operationError("❌ adb stat error: ${e.message ?: e.javaClass.simpleName}", e)
             return null
         } finally {
             closeAdbStream(stream)
@@ -3339,8 +3485,16 @@ class AdbProtocol private constructor(
         }
     }
 
-    fun cancel() {
+    fun cancel() = interruptTransfer(byUser = true)
+
+    /** Closing or replacing a transport must not publish incomplete shell redirects
+     * as if the user pressed Stop; an ensuing generic service cancel cannot override it. */
+    internal fun cancelForTransportShutdown() = interruptTransfer(byUser = false)
+
+    private fun interruptTransfer(byUser: Boolean) {
         synchronized(transferGate) {
+            if (!byUser) shuttingDown = true
+            if (byUser && !shuttingDown && !transferGate.cancelled && transportFailureCode == null) stoppedByUser = true
             cancelledThroughLocalId = maxOf(cancelledThroughLocalId, nextLocalId - 1)
             cancelled = true
         }
@@ -3373,24 +3527,32 @@ class AdbProtocol private constructor(
         putIntLe(header, 20, command.inv().toInt())
 
         wirelessTransport?.let {
-            it.write(header, data)
+            try {
+                it.write(header, data)
+            } catch (error: IOException) {
+                // A failed socket write is wire evidence, even when the reader has
+                // not yet delivered its EOF. Keep the original exception as cause.
+                throw WireFailure(AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED,
+                    "ADB wireless write failed: cmd=0x${command.toString(16)}, local=$arg0, remote=$arg1, " +
+                        "bytes=${data.size}, generation=${dispatcherGeneration.get()}", error)
+            }
             return@synchronized
         }
 
-        if (!bulkWriteFully(header)) throw Exception("ADB header transfer error")
+        if (!bulkWriteFully(header)) throw WireFailure(AdbPacketDispatcher.FailureCode.USB_OUT_FAILED, "ADB header transfer error")
         if (!finishAdbUsbOutTransfer(header.size)) {
-            throw Exception("ADB header USB ZLP transfer error (bytes=${header.size})")
+            throw WireFailure(AdbPacketDispatcher.FailureCode.USB_OUT_FAILED, "ADB header USB ZLP transfer error (bytes=${header.size})")
         }
 
         if (data.isNotEmpty()) {
             var offset = 0
             while (offset < data.size) {
                 val len = minOf(USB_BULK_CHUNK_BYTES, data.size - offset)
-                if (!bulkWriteFully(data, offset, len)) throw Exception("ADB data transfer error")
+                if (!bulkWriteFully(data, offset, len)) throw WireFailure(AdbPacketDispatcher.FailureCode.USB_OUT_FAILED, "ADB data transfer error")
                 offset += len
             }
             if (!finishAdbUsbOutTransfer(data.size)) {
-                throw Exception("ADB payload USB ZLP transfer error (bytes=${data.size})")
+                throw WireFailure(AdbPacketDispatcher.FailureCode.USB_OUT_FAILED, "ADB payload USB ZLP transfer error (bytes=${data.size})")
             }
         }
     }
@@ -3469,7 +3631,7 @@ class AdbProtocol private constructor(
                 } catch (error: IOException) {
                     AdbPacketDispatcher.ReadResult.Failed(
                         AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED,
-                        error.message ?: "ADB Wireless debugging connection closed"
+                        error.message ?: "ADB Wireless debugging connection closed", cause = error
                     )
                 }
             },
@@ -3493,7 +3655,8 @@ class AdbProtocol private constructor(
                         )
                         onExpectedRebootDisconnect?.invoke()
                     } else {
-                        onLog("❌ ADB reader stopped [${code.name}]: $message")
+                        onDiagnostic("❌ ADB reader stopped [${code.name}]: $message")
+                        dispatcher.failureCause?.let { onDiagnostic("ADB packet read failed:\n${it.stackTraceToString()}") }
                         cancelled = true
                         onTransportFailure?.invoke(code, message)
                     }
@@ -3563,11 +3726,14 @@ class AdbProtocol private constructor(
             // clear them only on the next consumer, never from Ctrl+C's thread.
             if (prior.arg1 in 2..cancelledThroughLocalId) dispatchedPayloadPacket = null
             else {
-                onLog("❌ ADB dispatcher protocol misuse: previous payload was not consumed")
+                onDiagnostic("❌ ADB dispatcher protocol misuse: previous payload was not consumed")
                 return null
             }
         }
-        val packet = takeSessionPacket(dispatcher, readTimeout) { cancelled } ?: return null
+        val packet = takeSessionPacket(dispatcher, readTimeout) { cancelled } ?: run {
+            noteReaderFailure()
+            return null
+        }
         if (packet.payload.isNotEmpty()) dispatchedPayloadPacket = packet
         return AdbHeader(packet.command, packet.arg0, packet.arg1, packet.payload.size, packet.checksum, packet.magic)
     }
@@ -3600,7 +3766,7 @@ class AdbProtocol private constructor(
         val packet = dispatchedPayloadPacket ?: return if (length == 0) EMPTY_PAYLOAD else null
         dispatchedPayloadPacket = null
         if (length != packet.payload.size) {
-            onLog("❌ ADB dispatched payload length mismatch: queued=${packet.payload.size}, requested=$length")
+            onDiagnostic("❌ ADB dispatched payload length mismatch: queued=${packet.payload.size}, requested=$length")
             return null
         }
         return packet.payload
@@ -3625,7 +3791,7 @@ class AdbProtocol private constructor(
                     directReadFailureCode = AdbPacketDispatcher.FailureCode.PARTIAL_HEADER_TIMEOUT
                     directReadFailureMessage =
                         "ADB header interrupted after $totalRead/${buffer.size} bytes (result=$read); stream synchronization is no longer trusted"
-                    onLog("❌ $directReadFailureMessage")
+                    onDiagnostic("❌ $directReadFailureMessage")
                 }
                 return null
             }
@@ -3646,13 +3812,13 @@ class AdbProtocol private constructor(
         if (magic != cmd.inv().toInt()) {
             directReadFailureCode = AdbPacketDispatcher.FailureCode.INVALID_HEADER
             directReadFailureMessage = "ADB header magic mismatch: cmd=0x${cmd.toString(16)}, magic=0x${magic.toUInt().toString(16)}"
-            onLog("❌ $directReadFailureMessage")
+            onDiagnostic("❌ $directReadFailureMessage")
             return null
         }
         if (len < 0 || len > MAX_PAYLOAD) {
             directReadFailureCode = AdbPacketDispatcher.FailureCode.INVALID_HEADER
             directReadFailureMessage = "ADB header payload length out of range: $len"
-            onLog("❌ $directReadFailureMessage")
+            onDiagnostic("❌ $directReadFailureMessage")
             return null
         }
 
@@ -3666,7 +3832,7 @@ class AdbProtocol private constructor(
             ) {
                 directReadFailureCode = AdbPacketDispatcher.FailureCode.CHECKSUM_MISMATCH
                 directReadFailureMessage = "ADB empty-payload checksum mismatch for cmd=0x${cmd.toString(16)}: expected=$chk, actual=0"
-                onLog("❌ $directReadFailureMessage")
+                onDiagnostic("❌ $directReadFailureMessage")
                 return null
             }
             clearPendingInboundPayload()
@@ -3694,7 +3860,7 @@ class AdbProtocol private constructor(
         if (length != expectedLength) {
             directReadFailureCode = AdbPacketDispatcher.FailureCode.INVALID_PAYLOAD
             directReadFailureMessage = "ADB payload length mismatch: header=$expectedLength, requested=$length"
-            onLog("❌ $directReadFailureMessage")
+            onDiagnostic("❌ $directReadFailureMessage")
             return null
         }
         if (length == 0) {
@@ -3708,7 +3874,7 @@ class AdbProtocol private constructor(
             ) {
                 directReadFailureCode = AdbPacketDispatcher.FailureCode.CHECKSUM_MISMATCH
                 directReadFailureMessage = "ADB payload checksum mismatch for cmd=0x${command.toString(16)}: expected=$expectedChecksum, actual=0"
-                onLog("❌ $directReadFailureMessage")
+                onDiagnostic("❌ $directReadFailureMessage")
                 return null
             }
             return empty
@@ -3743,7 +3909,7 @@ class AdbProtocol private constructor(
             val actual = AdbPacketChecksum.compute(buffer)
             directReadFailureCode = AdbPacketDispatcher.FailureCode.CHECKSUM_MISMATCH
             directReadFailureMessage = "ADB payload checksum mismatch for cmd=0x${command.toString(16)}: expected=$expectedChecksum, actual=$actual, bytes=$length"
-            onLog("❌ $directReadFailureMessage")
+            onDiagnostic("❌ $directReadFailureMessage")
             return null
         }
         return buffer
@@ -3755,7 +3921,7 @@ class AdbProtocol private constructor(
     }
 
     fun disconnect() {
-        cancelled = true
+        cancelForTransportShutdown()
         stopPacketDispatcher("disconnect")
         adbInterface?.let { iface -> runCatching { connection?.releaseInterface(iface) } }
         runCatching { connection?.close() }
