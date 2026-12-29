@@ -35,7 +35,7 @@ rev58_checkpointed_pull_adb_hash = 'cbca9c738c00950aeb899c3e3fd0150998e32c63'
 rev59_shell_redirect_adb_hash = '8f1a6a97c3eee6d7c58839722079d0a190496fa1'
 adb_source_blob = raw_source_git_sha(data)
 interactive_window_blob = 'b7524852a94f840570672a32f382a38daa2699d3'
-p1_transfer_blob = 'b78aa9f6579159d7b189a90ebabbf78ba73c9612'  # Verified staged push and cancel-before-publication pull; all unrelated paths pinned.
+p1_transfer_blob = '80b64cfa5e502b31cc91791659158987441fab9d'  # Reviewed P1 guarantees plus Stage 2 stream cancellation, 64-bit stat, Sideload and PM receipts; exact blob pinned.
 if adb_source_blob in (interactive_window_blob, p1_transfer_blob):
     assert 'writeShellPacket(stream, SHELL_ID_WINDOW_SIZE,' in adb
     assert 'session !== owner' in adb and '!session.shellV2' in adb
@@ -368,6 +368,20 @@ if adb_source_blob == p1_transfer_blob:
     assert 'transferGate.commit(checkCancelled) { FilePublication.replace(checkpoint, localFile) }' in adb
     assert 'AdbTransferIntegrity.sha256(checkpoint) { transferGate.check(checkCancelled) }' in adb
     assert (root/'app/src/test/java/ru/forum/adbfastboottool/AdbTransferIntegrityTest.kt').is_file()
+    # Stage 2 must preserve the previous byte/commit guards above, and additionally
+    # wake cancelled consumers without closing the reader, and retire shared stream IDs.
+    dispatch = (base/'AdbPacketDispatcher.kt').read_text()
+    assert 'fun wakeConsumer()' in dispatch and 'while (!stopWaiting())' in dispatch
+    assert 'packetDispatcher?.wakeConsumer()' in adb and 'fun takeSessionPacket(' in adb
+    assert 'val localId = allocateStreamId()' in adb and 'rememberUnacknowledgedOpen(localId)' in adb
+    assert 'if (!supportsStatV2 || !AdbCheckpointedPullPolicy.shouldUse(' in adb
+    assert 'if (supportsStatV2) "LST2" else "STAT"' in adb
+    assert 'transferGate.check(checkCancelled)' in adb and 'allowCommandSilence = true' in adb
+    assert 'AdbPmReceipt.accepts(result.stdout, result.stderr, marker)' in adb
+    assert 'minOf(bytes.size, offset + peerMaxPayloadSize)' in adb and 'SideloadPacketWait.await(' in adb
+    assert (root/'app/src/test/java/ru/forum/adbfastboottool/Stage2AdbWireTest.kt').is_file()
+    assert (root/'app/src/test/java/ru/forum/adbfastboottool/Stage2QaAdbWireTest.kt').is_file()
+
 assert 'fun sideloadZip(file: File): SideloadResult' in adb
 assert 'source.open(resolver)' in adb
 assert 'return opened.use { reader ->' in adb

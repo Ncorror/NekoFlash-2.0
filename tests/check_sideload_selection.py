@@ -13,7 +13,12 @@ setup = block('private fun setupButtons()', 'private fun registerDirectSideloadL
 
 assert 'selectedSideloadSource = source' in picker
 assert 'viewModel.runSideload(source)' not in picker, 'File picker must not start Sideload'
-assert 'takePersistableUriPermission(' in picker
+assert 'documentLoads.read("sideload", uri)' in picker
+assert 'if (persistentGrant)' in picker and 'putString(SIDELOAD_SELECTED_URI, uri.toString())' in picker
+reader = (root/'app/src/main/java/ru/forum/adbfastboottool/DocumentSelectionReader.kt').read_text()
+assert 'withContext(Dispatchers.IO)' in reader
+assert 'resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)' in reader
+assert 'pending[key] === current' in reader and 'current.signal.throwIfCanceled()' in reader
 assert 'startSelectedSideloadWithConfirmation()' in setup
 assert '.setPositiveButton(R.string.layout_sideload_start)' in send
 assert 'viewModel.runSideload(source)' in send
