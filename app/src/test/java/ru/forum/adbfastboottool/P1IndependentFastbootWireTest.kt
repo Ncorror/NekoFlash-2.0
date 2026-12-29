@@ -45,6 +45,7 @@ class P1IndependentFastbootWireTest {
         val ranges = mutableListOf<IntRange>()
         var failAfter: Int? = null
         var onCommand: (String) -> Unit = {}
+        val variables = mutableMapOf<String, String>()
         var maxDownload = 8192
         val transfers = mutableListOf<ByteArray>()
         private var remaining = 0
@@ -68,7 +69,7 @@ class P1IndependentFastbootWireTest {
                 cmd == "getvar:slot-count" -> text("OKAY2")
                 cmd == "getvar:current-slot" -> text("OKAYa")
                 cmd == "getvar:has-slot:boot" -> text("OKAYyes")
-                cmd.startsWith("getvar:") -> text("FAILunknown")
+                cmd.startsWith("getvar:") -> text(variables[cmd.removePrefix("getvar:")]?.let { "OKAY$it" } ?: "FAILunknown")
                 cmd.startsWith("erase:") -> text("OKAY")
                 cmd.startsWith("fetch:boot") -> {
                     val fields = cmd.split(':')
@@ -218,6 +219,46 @@ class P1IndependentFastbootWireTest {
             assertNotEquals(0, script(listOf("--sparse-limit=bad"), p).exitCode)
             assertTrue(peer.commands.isEmpty())
         } finally { DeviceSessionStore.viewModelStore.clear(); shadowOf(Looper.getMainLooper()).idle() }
+    }
+
+    @Test fun wipeScriptUsesSameBoundedDownloadsAsInteractivePlan() = withQueuePeer { vm, peer ->
+        val file = tmp.newFile("script.img").apply { writeBytes(ByteArray(64 * 1024) { (it * 17).toByte() }) }
+        peer.maxDownload = 128 * 1024
+        // Model a bootloader exposing erase-only raw userdata; no native mkfs is required.
+        peer.variables["partition-type:userdata"] = "raw"
+        execute(vm) { vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.Flash("boot_b", file)), sparseLimit = 9L * 1024) }
+        val interactive = peer.transfers.map { it.size }
+        assertTrue(interactive.size > 1)
+        assertTrue(interactive.all { it in 1..(9 * 1024) })
+        peer.transfers.clear()
+        peer.commands.clear()
+        val p = requireNotNull(ReflectionHelpers.getField<FastbootProtocol?>(vm, "fastbootProtocol"))
+        val exec = DeviceViewModel::class.java.declaredMethods.single { it.name == "executeScriptFastbootCommand" }
+            .apply { isAccessible = true }
+        val pool = Executors.newSingleThreadExecutor()
+        val lifetime = Job()
+        try {
+            val result = pool.submit<FastbootShellBridge.Result> {
+                exec.invoke(vm, listOf("-S9K", "-w", "flash", "boot_b", file.name), tmp.root, p, lifetime, { Unit })
+                    as FastbootShellBridge.Result
+            }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (vm.localScriptConfirmation.value == null && !result.isDone && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(2)
+            }
+            val confirmation = requireNotNull(vm.localScriptConfirmation.value)
+            assertFalse(peer.commands.any { it.startsWith("download:") || it.startsWith("erase:") })
+            vm.answerLocalScriptConfirmation(confirmation, true)
+            val actual = result.get(5, TimeUnit.SECONDS)
+            assertEquals(actual.lines.toString(), 0, actual.exitCode)
+            assertEquals(interactive, peer.transfers.map { it.size })
+            assertTrue("requested erase-only userdata", "erase:userdata" in peer.commands)
+        } finally {
+            lifetime.cancel()
+            vm.localScriptConfirmation.value?.let { vm.answerLocalScriptConfirmation(it, false) }
+            pool.shutdownNow()
+        }
     }
 
     private fun withQueuePeer(test: (DeviceViewModel, Peer) -> Unit) {
