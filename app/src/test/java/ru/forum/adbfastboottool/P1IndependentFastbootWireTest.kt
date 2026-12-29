@@ -45,6 +45,9 @@ class P1IndependentFastbootWireTest {
         val ranges = mutableListOf<IntRange>()
         var failAfter: Int? = null
         var onCommand: (String) -> Unit = {}
+        var nextCommandWriteResult: Int? = null
+        var liveReplyOverride: String? = null
+        var nextReadException: RuntimeException? = null
         val variables = mutableMapOf<String, String>()
         var maxDownload = 8192
         val transfers = mutableListOf<ByteArray>()
@@ -97,9 +100,21 @@ class P1IndependentFastbootWireTest {
                     if (remaining == 0) { transfers += data.toByteArray(); text("OKAY") }
                     return len
                 }
+                nextCommandWriteResult?.let {
+                    nextCommandWriteResult = null
+                    commands += String(buf, off, len, Charsets.US_ASCII)
+                    return it
+                }
+                liveReplyOverride?.let {
+                    liveReplyOverride = null
+                    commands += String(buf, off, len, Charsets.US_ASCII)
+                    text(it)
+                    return len
+                }
                 write(String(buf, off, len, Charsets.US_ASCII))
                 return len
             }
+            nextReadException?.let { nextReadException = null; throw it }
             val next = rx.removeFirst()
             val n = minOf(next.size, len)
             next.copyInto(buf, off, 0, n)
@@ -108,10 +123,14 @@ class P1IndependentFastbootWireTest {
         }
     }
 
-    private fun fixture(): Pair<FastbootProtocol, Peer> {
+    private fun fixture(
+        user: (String) -> Unit = {},
+        trace: (String) -> Unit = {},
+        failed: ((FastbootProtocol.SessionFailure) -> Unit)? = null
+    ): Pair<FastbootProtocol, Peer> {
         val c = Shadow.newInstanceOf(UsbDeviceConnection::class.java)
         val p = FastbootProtocol(RuntimeEnvironment.getApplication().getSystemService(UsbManager::class.java),
-            Shadow.newInstanceOf(UsbDevice::class.java), {})
+            Shadow.newInstanceOf(UsbDevice::class.java), user, onLogVerbose = trace, onSessionFailure = failed)
         fun ep(addr: Int): UsbEndpoint = ReflectionHelpers.callConstructor(UsbEndpoint::class.java,
             ClassParameter.from(Int::class.javaPrimitiveType, addr),
             ClassParameter.from(Int::class.javaPrimitiveType, UsbConstants.USB_ENDPOINT_XFER_BULK),
@@ -126,6 +145,61 @@ class P1IndependentFastbootWireTest {
             currentSlot="a", slotCount="2", isUserspace="yes", unlocked="yes", maxFetchSizeBytes=512))
         p.dataTransportMode = FastbootProtocol.DataTransportMode.SYNC_BULK
         return p to Shadow.extract<Peer>(c)
+    }
+
+    @Test fun ambiguousCommandSendPublishesOneIncidentAndKeepsTechnicalDetailOffTranscript() {
+        val user = mutableListOf<String>()
+        val trace = mutableListOf<String>()
+        val incidents = mutableListOf<FastbootProtocol.SessionFailure>()
+        val (p, peer) = fixture(user::add, trace::add, incidents::add)
+        peer.nextCommandWriteResult = -1
+        assertFalse(p.runTerminalCommand("getvar:product"))
+        assertFalse(p.runTerminalCommand("getvar:product"))
+        assertEquals(listOf("getvar:product"), peer.commands)
+        assertEquals(FastbootProtocol.BrokenReasonCode.SHORT_WRITE, incidents.single().code)
+        assertTrue(incidents.single().commandMayHaveRun)
+        assertEquals(incidents.single(), p.sessionFailure)
+        assertTrue("lower layer must not print its own user error: $user", user.isEmpty())
+        assertTrue(trace.any { it.contains("ambiguous: -1/") })
+        assertTrue(trace.any { it.contains("FASTBOOT SESSION BROKEN") })
+    }
+
+    @Test fun bootloaderFailRemainsVisibleAndDoesNotBreakTransport() {
+        val user = mutableListOf<String>()
+        val trace = mutableListOf<String>()
+        val incidents = mutableListOf<FastbootProtocol.SessionFailure>()
+        val (p, peer) = fixture(user::add, trace::add, incidents::add)
+        peer.liveReplyOverride = "FAILdata read timeout while reading property"
+        assertFalse(p.runTerminalCommand("getvar:product"))
+        assertEquals(listOf("❌ Fastboot FAIL: data read timeout while reading property"), user)
+        assertTrue(incidents.isEmpty())
+        assertNull(p.sessionFailure)
+        peer.liveReplyOverride = "OKAYvayu"
+        assertTrue(p.runTerminalCommand("getvar:product"))
+    }
+
+    @Test fun thrownUsbReadRetainsCauseInTraceWithoutMisreportingPhysicalDetachOrReplaying() {
+        val user = mutableListOf<String>()
+        val trace = mutableListOf<String>()
+        val incidents = mutableListOf<FastbootProtocol.SessionFailure>()
+        val (p, peer) = fixture(user::add, trace::add, incidents::add)
+        val fault = IllegalStateException("wire", IllegalArgumentException("driver detail"))
+        peer.nextReadException = fault
+        assertSame(fault, runCatching { p.runTerminalCommand("getvar:product") }.exceptionOrNull())
+        assertEquals(FastbootProtocol.BrokenReasonCode.USB_IO_ERROR, incidents.single().code)
+        assertTrue(incidents.single().commandMayHaveRun)
+        assertTrue(trace.any { it.contains("IllegalStateException: wire") && it.contains("driver detail") })
+        assertTrue(user.isEmpty())
+        assertEquals(listOf("getvar:product"), peer.commands)
+    }
+
+    @Test fun logicalInspectionCannotSucceedWithEmptyFieldsAfterSessionBreak() {
+        val incidents = mutableListOf<FastbootProtocol.SessionFailure>()
+        val (p, peer) = fixture(failed = incidents::add)
+        peer.nextCommandWriteResult = -1
+        assertNull(p.inspectLogicalPartition("boot"))
+        assertEquals(listOf("getvar:is-logical:boot"), peer.commands)
+        assertEquals(1, incidents.size)
     }
 
     @Test fun exactBackupFromNumericOnlyAndPrefixedHex() {

@@ -39,6 +39,19 @@ if rev41_replacement in fastboot:
     protected_fastboot = fastboot.replace(rev41_replacement, rev41_original, 1)
 else:
     protected_fastboot = fastboot
+# Stage 3 changes the destination of host-internal error text (not the deadline,
+# USB write, or requirement to leave an unanswered device state unconfirmed).
+# Keep the entire audited snapshot byte-pinned as well as the earlier checks.
+stage3_failure_blob = '669be2edf3e99498c32f61971a2e4560b3202089'
+stage3_fastboot = git_blob(fastboot_file) == stage3_failure_blob
+if stage3_fastboot:
+    old_sink = '                onLog("❌ $message. USB OUT completed; no final OKAY/FAIL was received. Device state is UNCONFIRMED; do not resend the command.")'
+    new_sink = old_sink.replace('onLog(', 'reportSessionDetail(', 1)
+    assert protected_fastboot.count(new_sink) == 1
+    protected_fastboot = protected_fastboot.replace(new_sink, old_sink, 1)
+    assert 'onSessionFailure?.invoke(incident)' in fastboot
+    assert (root/'app/src/test/java/ru/forum/adbfastboottool/P1IndependentFastbootWireTest.kt').is_file()
+
 # REV81 tight, exact reverse-transform for a diagnostics-only correction. The
 # terminal deadline, USB command writes and data path remain guarded by REV13.
 # Any unexpected edit to this classifier or message still fails byte hash.
@@ -72,7 +85,7 @@ mi_unlock_terminal_blob = 'd2a7a89c8a85863313aa4b45418621141374f4ed'
 reviewed_dead_parser_cleanup_blob = '830fc2b1dd1dbc9127a002f202e2c681b5351ec3'
 # Beta1 P1: reviewed exact targets, prepared descriptor use and complete-fetch verification.
 p1_fastboot_blob = 'e2590038ca7ada32189dd14ca0bdf832cfb911e4'
-if git_blob(fastboot_file) not in {p1_fastboot_blob, '2b824e0ae6df1ef6dea7f608d5c048dec17a70bf', mi_unlock_terminal_blob, reviewed_dead_parser_cleanup_blob}:
+if git_blob(fastboot_file) not in {stage3_failure_blob, p1_fastboot_blob, '2b824e0ae6df1ef6dea7f608d5c048dec17a70bf', mi_unlock_terminal_blob, reviewed_dead_parser_cleanup_blob}:
     rev29_block = "        // Driver read failures can return immediately. Use monotonic time\n        // for the 120-second deadline and a short cancellable backoff on empty\n        // responses; do not resend commands or alter raw response logging.\n        val startedNs = System.nanoTime()\n        var infoLines = 0\n        var lastWaitLogSec = 0L\n\n        while (!cancelled) {\n            val elapsedMs = FastbootTerminalWaitPolicy.elapsedMs(startedNs, System.nanoTime())\n            if (elapsedMs >= FastbootTerminalWaitPolicy.COMMAND_DEADLINE_MS) {\n                val message = \"Terminal Fastboot command timed out: $clean\"\n                onLog(\"❌ $message\")\n                markSessionBroken(message)\n                return@withLock false\n            }\n\n            val readStartedNs = System.nanoTime()\n            val packet = readPacket(2000)\n            if (packet == null) {\n                val readFinishedNs = System.nanoTime()\n                val afterReadMs = FastbootTerminalWaitPolicy.elapsedMs(startedNs, readFinishedNs)\n                val elapsedSec = afterReadMs / 1000\n                if (elapsedSec / 10 != lastWaitLogSec / 10) {\n                    onLog(\"⏳ Fastboot is waiting for a response... ${elapsedSec} sec\")\n                    lastWaitLogSec = elapsedSec\n                }\n                val remainingMs =\n                    (FastbootTerminalWaitPolicy.COMMAND_DEADLINE_MS - afterReadMs).coerceAtLeast(0L)\n                val backoffMs = FastbootTerminalWaitPolicy.retryDelayMs(\n                    readFinishedNs - readStartedNs, remainingMs\n                )\n                if (backoffMs > 0L && !cancelled) {\n                    try {\n                        Thread.sleep(backoffMs)\n                    } catch (_: InterruptedException) {\n                        Thread.currentThread().interrupt()\n                        onLog(\"⚠️ Fastboot terminal wait interrupted\")\n                        return@withLock false\n                    }\n                }\n                continue\n            }\n\n"
     rev13_block = "        val startedMs = System.currentTimeMillis()\n        var infoLines = 0\n        var lastWaitLogSec = 0L\n\n        while (!cancelled) {\n            val elapsedMs = System.currentTimeMillis() - startedMs\n            if (elapsedMs >= 120_000L) {\n                val message = \"Terminal Fastboot command timed out: $clean\"\n                onLog(\"❌ $message\")\n                markSessionBroken(message)\n                return@withLock false\n            }\n\n            val packet = readPacket(2000)\n            if (packet == null) {\n                val elapsedSec = elapsedMs / 1000\n                if (elapsedSec / 10 != lastWaitLogSec / 10) {\n                    onLog(\"⏳ Fastboot is waiting for a response... ${elapsedSec} sec\")\n                    lastWaitLogSec = elapsedSec\n                }\n                continue\n            }\n\n"
     assert protected_fastboot.count(rev29_block) == 1, "Unexpected Fastboot terminal patch"
@@ -83,7 +96,7 @@ if git_blob(fastboot_file) not in {p1_fastboot_blob, '2b824e0ae6df1ef6dea7f608d5
     assert protected_hash == '2b824e0ae6df1ef6dea7f608d5c048dec17a70bf', (
         "FastbootProtocol changed outside the audited REV29 terminal wait block"
     )
-if git_blob(fastboot_file) in {reviewed_dead_parser_cleanup_blob, p1_fastboot_blob}:
+if git_blob(fastboot_file) in {reviewed_dead_parser_cleanup_blob, p1_fastboot_blob, stage3_failure_blob}:
     assert 'parseFastbootDataSize' not in fastboot, 'Unused legacy DATA-size parser returned'
 
 assert git_blob(native_file) == 'fa4d1fc97e39c7ef598037281bae39fba0c48d97'
@@ -95,7 +108,7 @@ assert git_blob(backend_file) == '9cb1de4aebdf9a680f2a468c739d2324e4f59dfd'
 # File APIs remain valid for terminal, Mass Flash and Mi Unlock.
 assert 'fun flashPartitionDetailed(partition: String, file: File): FlashResult' in fastboot
 assert 'flashPartitionDetailedInternal(partition, file, file.name, file.length(), null)' in fastboot
-if git_blob(fastboot_file) == p1_fastboot_blob:
+if git_blob(fastboot_file) in {p1_fastboot_blob, stage3_failure_blob}:
     assert 'transferDownloadPayload(file, "flash:$normalizedPartition", imageSize, prepared, sourceFd)' in fastboot
     assert 'withPayloadChannel(file, prepared)' in fastboot
 else:
@@ -105,7 +118,7 @@ assert 'fun runFastbootDownloadAndRun(file: File, commandAfterDownload: String, 
 
 # Direct SAF requires native support and a read-only seekable descriptor, not a
 # silent fallback to a different USB DATA transport or a workspace copy.
-if git_blob(fastboot_file) == p1_fastboot_blob:
+if git_blob(fastboot_file) in {p1_fastboot_blob, stage3_failure_blob}:
     prepared = (jvm/'PreparedFlashSource.kt').read_text()
     assert 'source.open(resolver)' not in fastboot and 'source.open(app.contentResolver)' in vm
     assert 'open().use { source ->' in prepared
