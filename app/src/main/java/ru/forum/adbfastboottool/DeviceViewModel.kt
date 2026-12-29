@@ -664,7 +664,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         // on a slow volume. Only slow the producer off main and outside VM locks.
         if (diagnosticWriter.busy() && Looper.myLooper() != Looper.getMainLooper() &&
             !Thread.holdsLock(logLock) && !Thread.holdsLock(operationLaunchLock) && !Thread.holdsLock(checkpointLock)) {
-            diagnosticWriter.barrier()
+            diagnosticWriter.yieldToWrites()
         }
     }
 

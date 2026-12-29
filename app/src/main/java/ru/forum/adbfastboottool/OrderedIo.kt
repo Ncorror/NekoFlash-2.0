@@ -14,4 +14,13 @@ internal class OrderedIo(name: String) {
     fun <T> submit(action: () -> T) = worker.submit(Callable { action() })
     fun busy() = worker.queue.size >= 256
     fun barrier() { submit {}.get() }
+
+    /** Best-effort backpressure for transport/diagnostic producers. Interrupting
+     * a producer during ordinary transport teardown must not kill its thread;
+     * the queued writes remain ordered and the shutdown signal remains visible. */
+    fun yieldToWrites() {
+        try { barrier() } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
 }
