@@ -22,6 +22,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <zlib.h>
@@ -141,13 +142,38 @@ void verifyData(const uint8_t* p, size_t len, const uint8_t* expected) {
     verifyDigest(f, expected);
 }
 
+// Linear part of appending 2^i four-byte words to a CRC32. Derive the
+// one-word transition from ordinary zlib crc32 (available on every ABI),
+// then square it. No off_t / crc32_combine64 dependency on 32-bit Android.
+using CrcShift = array<uint32_t,32>;
+uint32_t shiftCrc(const CrcShift& shift,uint32_t value) {
+    uint32_t v = 0;
+    for (size_t i=0; value; value>>=1,++i)
+        if (value & 1) v ^= shift[i];
+    return v;
+}
+const auto& wordShifts() {
+    static const auto shifts = [] {
+        array<CrcShift,64> powers{};
+        const uint8_t zero[4]{};
+        const uint32_t base = crc32(0,zero,4);
+        for (unsigned j=0; j<32; ++j)
+            powers[0][j] = crc32(uint32_t(1)<<j,zero,4) ^ base;
+        for (size_t i=1; i<powers.size(); ++i)
+            for (unsigned j=0; j<32; ++j)
+                powers[i][j] = shiftCrc(powers[i-1],powers[i-1][j]);
+        return powers;
+    }();
+    return shifts;
+}
+
 // Forward reader over either a direct image or an Android sparse container.
 // Physical extents are read in source order and placed at their logical offsets.
 struct Input {
     int fd;
     bool sparse = false;
     U pos = 0, left = 0, block = 0, chunks = 0, chunkHeader = 0, length = 0;
-    uint32_t crc = 0;
+    uint32_t crc = 0, expectedCrc = 0;
     U kind = 0;
     uint8_t fill[4]{};
     Bytes buffer = Bytes(BUFSIZE);
@@ -160,6 +186,7 @@ struct Input {
         block = le(h+12);
         length = mul(block, le(h+16));
         chunks = le(h+20);
+        expectedCrc = le(h+24);
         chunkHeader = le(h+10,2);
         check(le(h+4,2) == 1 && le(h+8,2) >= 28 && chunkHeader >= 12 &&
               block && block%4 == 0 && length && chunks, "invalid sparse header");
@@ -173,7 +200,8 @@ struct Input {
         readExact(fd,buffer.data(),chunkHeader-12);
         kind = le(h,2);
         left = mul(le(h+4), block);
-        check(left <= length-pos && kind >= 0xcac1 && kind <= 0xcac4);
+        check(left <= length-pos, "chunk exceeds declared length");
+        check(kind >= 0xcac1 && kind <= 0xcac4, "unknown sparse chunk");
         U data = kind == 0xcac1 ? left : kind == 0xcac3 ? 0 : 4;
         check(le(h+8) == data + chunkHeader);
         if (kind == 0xcac2 || kind == 0xcac4) readExact(fd,fill,4);
@@ -191,10 +219,49 @@ struct Input {
             p += k; n -= k; left -= k; pos += k;
         }
     }
+    // A skipped FILL / DONT_CARE still contributes to every subsequent CRC.
+    // Combine doubling runs instead of expanding a potentially multi-TiB hole.
+    void skipWords(U n) {
+        uint8_t word[4]{};
+        if (kind == 0xcac2)
+            for (size_t i = 0; i < 4; ++i) word[i] = fill[(pos+i)%4];
+        uint32_t run = crc32(0,word,4);
+        U words = n/4;
+        for (size_t i=0; words; ++i) {
+            const auto& shift = wordShifts()[i];
+            if (words & 1) crc = shiftCrc(shift,crc) ^ run;
+            words >>= 1;
+            if (words) run ^= shiftCrc(shift,run);
+        }
+        crc = crc32(crc,word,n%4);
+        left -= n;
+        pos += n;
+    }
     void seek(U offset) {
         check(offset >= pos, "overlapping extents");
         if (!sparse && offset != pos && lseek(fd, offset, SEEK_SET) >= 0) pos = offset;
-        while (pos < offset) take(buffer.data(), min<U>(BUFSIZE, offset-pos));
+        if (sparse) check(offset <= length, "sparse length mismatch");
+        while (pos < offset) {
+            if (sparse) {
+                while (!left) next();
+                if (kind != 0xcac1) { skipWords(min(left,offset-pos)); continue; }
+            }
+            U n = min<U>(BUFSIZE,offset-pos);
+            take(buffer.data(),sparse ? min(n,left) : n);
+        }
+    }
+    // Listing is metadata-only. Extraction, even of a single early partition,
+    // validates this same input stream before any staged output is published.
+    void finishSparse() {
+        if (!sparse) return;
+        seek(length);
+        while (chunks) next(); // Includes CRC chunks *after* the final data block.
+        uint8_t extra;
+        check(!stopped);
+        ssize_t n = read(fd,&extra,1);
+        check(n >= 0,"input read error");
+        check(n == 0,"sparse length mismatch");
+        check(!expectedCrc || expectedCrc == crc,"header CRC32 mismatch");
     }
     Bytes bytes(U count) {
         check(count <= LIMIT);
@@ -415,11 +482,24 @@ struct Temp {
     ~Temp() { if (fd>=0) close(fd); if (!path.empty()) unlink(path.c_str()); }
 };
 
-void publish(const string& tmp,const string& dst) {
+void publish(const string& tmp,const string& dst,bool directory = false) {
     check(!stopped);
-    Fd reserve(open(dst.c_str(), O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600));
-    check(reserve.fd>=0,errno==EEXIST ? "destination already exists" : "output write failed");
-    if (rename(tmp.c_str(),dst.c_str())!=0) { unlink(dst.c_str()); throw "output write failed"; }
+#ifdef SYS_renameat2
+    if (syscall(SYS_renameat2,AT_FDCWD,tmp.c_str(),AT_FDCWD,dst.c_str(),1 /* RENAME_NOREPLACE */)==0) return;
+    if (errno!=ENOSYS && errno!=EINVAL && errno!=EOPNOTSUPP)
+        throw errno==EEXIST ? "destination already exists" : "output write failed";
+#endif
+    // Older Android shared storage lacks RENAME_NOREPLACE. Reserve the name
+    // only after verification, and undo the reservation on error/cancellation.
+    Fd reserve(directory ? -1 : open(dst.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600));
+    if (directory ? mkdir(dst.c_str(),0700)!=0 : reserve.fd<0)
+        throw errno==EEXIST ? "destination already exists" : "output write failed";
+    // Some shared filesystems refuse to unlink an open file on rollback.
+    if (reserve.fd>=0) { close(reserve.fd); reserve.fd=-1; }
+    if (stopped || rename(tmp.c_str(),dst.c_str())!=0) {
+        if (directory) rmdir(dst.c_str()); else unlink(dst.c_str());
+        check(false,"output write failed");
+    }
 }
 void number(int fd,U n,int width=4) {
     check(n<=UINT32_MAX);
@@ -496,7 +576,7 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
           "insufficient free space");
     map<Part*,string> files;
     string folder=dst+".part-XXXXXX";
-    if (directory) check(mkdtemp(folder.data())!=nullptr,"output write failed");
+    if (directory && !mkdtemp(folder.data())) throw "output write failed";
     try {
         vector<unique_ptr<Temp>> temps;
         for (auto p:chosen) {
@@ -562,6 +642,7 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
                 decoder->finish();
             }
         }
+        in.finishSparse();
         for (auto p:chosen) {
             auto& path=files.at(p);
             Fd f(open(path.c_str(),O_RDWR|O_CLOEXEC|O_NOFOLLOW));
@@ -575,8 +656,7 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
                 publish(temps[i]->path,name);
                 temps[i]->path=name;
             }
-            if (mkdir(dst.c_str(),0700)!=0) throw errno==EEXIST?"destination already exists":"output write failed";
-            if (rename(folder.c_str(),dst.c_str())!=0) { rmdir(dst.c_str()); throw "output write failed"; }
+            publish(folder,dst,true);
         } else publish(temps.front()->path,dst);
         for (auto& t:temps) t->path.clear();
     } catch (...) {
@@ -638,6 +718,7 @@ int main(int argc,char** argv) {
             auto parts=cmd=="lpunpack" ? readSuper(input,slot) : readPayload(input);
             validate(parts);
             if (list) {
+                if (cmd=="lpunpack") fprintf(stderr,"Metadata only; image data has not been verified.\n");
                 for (const auto& p:parts) printf("PART %llu %s\n",(unsigned long long)p.size,p.name.c_str());
                 return 0;
             }

@@ -90,14 +90,23 @@ internal data class ImageTask(
             cancellation.attachInputAbort {
                 try { process.destroy() } finally { try { abort() } finally { input.close() } }
             }
-            // Listing and selected partitions can legitimately finish before EOF.
-            // Only a successful tool exit can turn a closed write pipe into success.
+            // Listing and selected RAW/payload partitions may close the pipe early.
+            // A provider read failure is not a broken output pipe: close alone would
+            // turn that failure into an apparent clean EOF for sparse verification.
+            val extractingSuper = tool == ImageTool.SUPER && "--list" !in args
+            var inputFailure: Exception? = null
             val transfer = runCatching {
                 process.outputStream.use { pipe ->
                     val buffer = ByteArray(128 * 1024)
                     while (process.isAlive) {
                         cancellation.check()
-                        val n = input.read(buffer)
+                        val n = try { input.read(buffer) } catch (e: Exception) {
+                            if (extractingSuper) {
+                                inputFailure = e
+                                process.destroy()
+                            }
+                            throw e
+                        }
                         if (n < 0) break
                         if (n > 0) pipe.write(buffer, 0, n)
                     }
@@ -106,6 +115,7 @@ internal data class ImageTask(
             val code = process.waitFor()
             reader.join()
             cancellation.check()
+            inputFailure?.let { throw IOException("input read error", it) }
             if (code != 0 || failure != null) throw IOException(failure ?: "filter failed", transfer.exceptionOrNull())
             if (!tool.extract) transfer.getOrThrow()
         } finally {
