@@ -172,4 +172,139 @@ class Stage2QaAdbWireTest : WirelessDaemonFixture() {
             } finally { release.countDown(); client.disconnect() }
         }
     }
+
+    @Test fun legacyPmFailureWithNormallyClosedShellIsNotAnInstalledApk() {
+        val attempted = java.util.concurrent.atomic.AtomicBoolean()
+        val done = CountDownLatch(1)
+        val acknowledgement = CountDownLatch(1)
+        val apk = temporary.newFile("qa.apk").apply { writeBytes(byteArrayOf(1,2,3,4)) }
+        val logs = CopyOnWriteArrayList<String>()
+        withWirelessServer(serve = { input, out ->
+            var stage = 0
+            while (true) {
+                val p = input.readPacket()
+                if (p.command != "OPEN") continue
+                val id = ++stage
+                out.sendPacket("OKAY", id, p.arg0)
+                val cmd = p.payload.removePrefix("shell:").trimEnd('\u0000')
+                if (cmd == "sync:") {
+                    while (true) {
+                        val req = input.readPacket()
+                        if (req.command == "CLSE") break
+                        if (req.command != "WRTE") continue
+                        out.sendPacket("OKAY", id, p.arg0)
+                        when (String(req.rawPayload,0,4)) {
+                            "DONE" -> out.sendPacket("WRTE",id,p.arg0,"OKAY".toByteArray()+word(0))
+                            "SEND","DATA" -> Unit
+                            else -> error("unexpected staging request")
+                        }
+                    }
+                } else {
+                    val pm = "pm install" in cmd
+                    val text = if (pm) {
+                        attempted.set(true)
+                        "Failure [INSTALL_FAILED_INVALID_APK]\nAFT_PM_INSTALL_RC:1\n"
+                    } else {
+                        val receipt = cmd.substringAfterLast(" && echo ", "").trim()
+                        require(receipt.matches(Regex("NEKO_[A-Z_]+_[0-9a-f-]{36}"))) { cmd }
+                        receipt + "\n"
+                    }
+                    out.sendPacket("WRTE",id,p.arg0,text)
+                    assertEquals("OKAY",input.readPacket().command)
+                    out.sendPacket("CLSE",id,p.arg0)
+                    assertEquals("CLSE",input.readPacket().command)
+                    if (pm) { acknowledgement.countDown(); assertTrue(done.await(6,TimeUnit.SECONDS)); break }
+                }
+            }
+        }) { host,port ->
+            val client = protocol(host,port,logs)
+            try {
+                assertTrue(logs.toString(), client.connect())
+                val installed = client.installPackage(apk, emptyList())
+                assertTrue("fixture must reach remote PM", attempted.get())
+                assertTrue(acknowledgement.await(5, TimeUnit.SECONDS))
+                assertFalse("remote package manager explicitly rejected the APK", installed)
+            } finally { done.countDown(); client.disconnect() }
+        }
+    }
+
+    @Test fun cancelledLargePullDuringRemoteHashDoesNotOpenAnyFallbackSync() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean()
+        val wrappedSize = 17 * 1024 * 1024
+        val fullSize = (1L shl 32) + wrappedSize
+        val opensAfterCancel = CopyOnWriteArrayList<String>()
+        val requested64 = java.util.concurrent.atomic.AtomicBoolean()
+        val dest = temporary.newFile().also { it.writeText("previous") }
+        val logs = CopyOnWriteArrayList<String>()
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            withWirelessServer(banner = "device::features=shell_v2,stat_v2", serve = { input,out ->
+                var id = 0
+                var service = ""
+                var local = 0
+                try {
+                    while (release.count != 0L) {
+                        val p = input.readPacket()
+                        when (p.command) {
+                            "OPEN" -> {
+                                service = p.payload.trimEnd('\u0000')
+                                local = p.arg0
+                                if (cancelled.get()) opensAfterCancel.add(service)
+                                out.sendPacket("OKAY",++id,local)
+                            }
+                            "WRTE" -> {
+                                out.sendPacket("OKAY",id,local)
+                                if (service == "sync:") {
+                                    val req = String(p.rawPayload,0,4)
+                                    val bytes = when(req) {
+                                        "STAT" -> "STAT".toByteArray()+word(0x8124)+word(wrappedSize)+word(42)
+                                        "LST2","STA2" -> {
+                                            requested64.set(true)
+                                            ByteBuffer.allocate(72).order(ByteOrder.LITTLE_ENDIAN)
+                                                .put(req.toByteArray()).putInt(0).putLong(1).putLong(25).putInt(0x8124)
+                                                .putInt(1).putInt(0).putInt(0).putLong(fullSize)
+                                                .putLong(42).putLong(42).putLong(42).array()
+                                        }
+                                        else -> error("unexpected SYNC request " + req)
+                                    }
+                                    out.sendPacket("WRTE",id,local,bytes)
+                                } else {
+                                    require(service.startsWith("shell,v2,raw:")) { service }
+                                    when {
+                                        "sha256sum" in service -> entered.countDown() // intentionally withhold EXIT
+                                        "toybox dd" in service -> out.sendPacket("WRTE",id,local,frame(3,byteArrayOf(0)))
+                                        "stat " in service -> {
+                                            requested64.set(true)
+                                            out.sendPacket("WRTE",id,local,frame(1,(fullSize.toString()+"\n").toByteArray())+frame(3,byteArrayOf(0)))
+                                        }
+                                        else -> error("unexpected shell probe " + service)
+                                    }
+                                }
+                            }
+                            "OKAY" -> if (service.startsWith("shell,") && "sha256sum" !in service) out.sendPacket("CLSE",id,local)
+                            "CLSE" -> Unit
+                        }
+                    }
+                } catch(e: java.io.IOException) { if (release.count != 0L) throw e }
+            }) { host,port ->
+                val client = protocol(host,port,logs)
+                try {
+                    assertTrue(logs.toString(),client.connect())
+                    val task = executor.submit<Boolean> {
+                        try { client.pullFiles(listOf("/qa/large"),dest) } catch (_:java.util.concurrent.CancellationException) { false }
+                    }
+                    assertTrue("never reached remote SHA: "+logs,entered.await(8,TimeUnit.SECONDS))
+                    cancelled.set(true); client.cancel()
+                    assertFalse(task.get(2,TimeUnit.SECONDS))
+                    assertTrue("checkpoint must not rely on wrapped old STAT", requested64.get())
+                    assertTrue("fallback after Ctrl+C: "+opensAfterCancel, opensAfterCancel.isEmpty())
+                    assertFalse(logs.toString(),logs.any { it.contains("using standard SYNC",true) || it.contains("data read timeout",true) })
+                    assertTrue(client.isConnected)
+                    assertEquals("previous",dest.readText())
+                } finally { release.countDown(); client.disconnect() }
+            }
+        } finally { release.countDown(); executor.shutdownNow() }
+    }
 }

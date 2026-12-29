@@ -342,4 +342,41 @@ class P1IndependentFastbootWireTest {
 
     }
 
+
+    @Test fun nonWipeRomScriptHonoursExplicitSparseCapForEveryPhysicalDownload() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        val vm = DeviceSessionStore.get(RuntimeEnvironment.getApplication())
+        val exec = DeviceViewModel::class.java.declaredMethods.single { it.name == "executeScriptFastbootCommand" }
+            .apply { isAccessible = true }
+        val executor = Executors.newSingleThreadExecutor()
+        val (protocol, peer) = fixture()
+        peer.maxDownload = 128 * 1024
+        val image = tmp.newFile("system.img").also {
+            it.writeBytes(ByteArray(256 * 1024) { n -> (n * 7 + n / 111).toByte() })
+        }
+        try {
+            val result = executor.submit<FastbootShellBridge.Result> {
+                val lifetime = Job()
+                try {
+                    exec.invoke(vm, listOf("-S","32K","flash","system_a",image.name), tmp.root,
+                        protocol, lifetime, { Unit }) as FastbootShellBridge.Result
+                } finally { lifetime.cancel() }
+            }
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+            while (!result.isDone && System.nanoTime() < end) {
+                shadowOf(Looper.getMainLooper()).idle()
+                vm.localScriptConfirmation.value?.let { vm.answerLocalScriptConfirmation(it, true) }
+                Thread.sleep(5)
+            }
+            val actual = result.get(2, TimeUnit.SECONDS)
+            assertEquals(actual.toString(), 0, actual.exitCode)
+            assertTrue("fixture must exercise multiple downloads", peer.transfers.size > 1)
+            assertTrue(peer.transfers.map { it.size }.toString(), peer.transfers.all { it.size in 1..32*1024 })
+            assertFalse(peer.commands.any { it.startsWith("erase:") })
+        } finally {
+            vm.localScriptConfirmation.value?.let { vm.answerLocalScriptConfirmation(it, false) }
+            executor.shutdownNow()
+            DeviceSessionStore.viewModelStore.clear()
+        }
+    }
 }
