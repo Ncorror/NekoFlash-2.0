@@ -286,4 +286,65 @@ class Stage2AdbWireTest : WirelessDaemonFixture() {
         }
     }
 
+    @Test fun cancelBetweenDispatchedHeaderAndPayloadDoesNotPoisonNextStream() {
+        withWirelessServer(banner = "device::features=shell_v2", serve = { input,out ->
+            val old = input.readPacket()
+            out.sendPacket("OKAY",302,old.arg0)
+            out.sendPacket("WRTE",302,old.arg0,"retired payload")
+            assertEquals("CLSE",input.readPacket().command)
+            val fresh = v2Start(input,out,303,"echo fresh")
+            v2Finish(input,out,303,fresh.arg0,"fresh\n")
+            assertTrue(hold.await(5,TimeUnit.SECONDS))
+        }) { host,port ->
+            val logs = CopyOnWriteArrayList<String>()
+            val p = protocol(host,port,logs::add)
+            try {
+                assertTrue(p.connect())
+                // Intentional parser fault injection: receive a header and leave
+                // its buffered payload unconsumed before retiring the operation.
+                val methods = AdbProtocol::class.java.declaredMethods
+                val stream = methods.single { it.name == "openAdbStream" }.apply { isAccessible = true }
+                    .invoke(p,"sync:",false)
+                val header = methods.single { it.name == "readHeader" }.apply { isAccessible = true }.invoke(p,1000)
+                assertNotNull(header)
+                p.cancel()
+                methods.single { it.name == "closeAdbStream" }.apply { isAccessible = true }.invoke(p, stream)
+                assertEquals("fresh\n",p.captureShellCommand("echo fresh").stdout)
+                assertFalse(logs.any { "previous payload was not consumed" in it })
+            } finally { hold.countDown(); p.disconnect() }
+        }
+    }
+
+    @Test fun cancelledPendingOpenClosesOnlyTheAbandonedRemoteIdOnItsLateAck() {
+        val opening = CountDownLatch(1)
+        val logs = CopyOnWriteArrayList<String>()
+        withWirelessServer(banner="device::features=shell_v2",serve={ input,out ->
+            val abandoned = input.readPacket()
+            opening.countDown()
+            val fresh = input.readPacket()
+            assertTrue(fresh.payload.startsWith("shell,v2,raw:echo fresh"))
+            out.sendPacket("OKAY",400,abandoned.arg0)
+            out.sendPacket("OKAY",401,fresh.arg0)
+            val close = input.readPacket()
+            assertEquals("CLSE",close.command)
+            assertEquals(400,close.arg1)
+            assertEquals(abandoned.arg0,close.arg0)
+            assertEquals("WRTE",input.readPacket().command)
+            out.sendPacket("OKAY",401,fresh.arg0)
+            v2Finish(input,out,401,fresh.arg0,"fresh\n")
+            assertTrue(hold.await(5,TimeUnit.SECONDS))
+        }) {host,port ->
+            val p=protocol(host,port,logs::add)
+            val exec=Executors.newSingleThreadExecutor()
+            try {
+                assertTrue(p.connect())
+                val old=exec.submit<Boolean> { p.runShellCommand("abandoned") }
+                assertTrue(opening.await(5,TimeUnit.SECONDS)); p.cancel()
+                assertFalse(old.get(2,TimeUnit.SECONDS))
+                assertEquals("fresh\n",p.captureShellCommand("echo fresh").stdout)
+                assertFalse(logs.any { "did not respond" in it })
+            } finally { hold.countDown(); p.disconnect(); exec.shutdownNow() }
+        }
+    }
+
 }

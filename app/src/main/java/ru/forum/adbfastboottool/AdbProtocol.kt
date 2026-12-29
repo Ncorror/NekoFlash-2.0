@@ -2663,24 +2663,27 @@ class AdbProtocol private constructor(
         val manifestPackageName: String?
     )
 
-    private fun openAdbStream(service: String, logOpen: Boolean = true): AdbStream? {
-        // A non-responding peer must not let successive abandoned opens consume
-        // unbounded memory. At capacity there are no safe new streams on this session.
+    private fun allocateStreamId(): Int? = synchronized(transferGate) {
+        if (cancelled || !isConnected) return@synchronized null
+        // At capacity, no safe new streams on this non-responding session.
         if (openWithoutRemoteId.size >= 256) {
             onLog("❌ Too many unacknowledged ADB opens; reconnect this device")
-            return null
+            return@synchronized null
         }
+        nextLocalId++
+    }
+
+    private fun rememberUnacknowledgedOpen(localId: Int) { openWithoutRemoteId.add(localId) }
+
+    private fun openAdbStream(service: String, logOpen: Boolean = true): AdbStream? {
         clearExpectedRebootDisconnect()
-        val localId = synchronized(transferGate) {
-            if (cancelled || !isConnected) return null
-            nextLocalId++
-        }
+        val localId = allocateStreamId() ?: return null
         if (logOpen) onLog("-> adb open: $service")
         sendMessageInternal(A_OPEN, localId, 0, "$service\u0000".toByteArray(Charsets.UTF_8))
 
         while (!cancelled) {
             val header = readHeader(timeoutMs = 10_000) ?: run {
-                openWithoutRemoteId.add(localId)
+                rememberUnacknowledgedOpen(localId)
                 if (!cancelled) onLog("❌ ADB stream did not respond: $service")
                 return null
             }
@@ -2720,7 +2723,7 @@ class AdbProtocol private constructor(
                 }
             }
         }
-        openWithoutRemoteId.add(localId)
+        rememberUnacknowledgedOpen(localId)
         return null
     }
 
@@ -3193,7 +3196,7 @@ class AdbProtocol private constructor(
         }
 
         val oneWayReboot = AdbServiceCompletionPolicy.expectsOneWayDisconnect(normalizedService)
-        val localId = nextLocalId++
+        val localId = allocateStreamId() ?: return false
         var remoteId = 0
         var opened = false
         var idleTimeouts = 0
@@ -3540,26 +3543,40 @@ class AdbProtocol private constructor(
         } ?: timeoutMs
         val dispatcher = packetDispatcher
         if (dispatcher == null) return readHeaderDirect(readTimeout)
-        if (dispatchedPayloadPacket != null) {
-            onLog("❌ ADB dispatcher protocol misuse: previous payload was not consumed")
-            return null
+        dispatchedPayloadPacket?.let { prior ->
+            // A cancelled (or throwing) parser may have retrieved the header but
+            // not its payload. The complete bytes are owned by this old local ID;
+            // clear them only on the next consumer, never from Ctrl+C's thread.
+            if (prior.arg1 in 2..cancelledThroughLocalId) dispatchedPayloadPacket = null
+            else {
+                onLog("❌ ADB dispatcher protocol misuse: previous payload was not consumed")
+                return null
+            }
         }
-        val deadline = System.nanoTime() + readTimeout * 1_000_000L
+        val packet = takeSessionPacket(dispatcher, readTimeout) { cancelled } ?: return null
+        if (packet.payload.isNotEmpty()) dispatchedPayloadPacket = packet
+        return AdbHeader(packet.command, packet.arg0, packet.arg1, packet.payload.size, packet.checksum, packet.magic)
+    }
+
+    /** All ADB consumers, including Recovery sideload, retire stale channel packets
+     * here. Timeout slicing never extends the original positive deadline. A zero
+     * timeout drains at most one queue capacity without ever blocking. */
+    private fun takeSessionPacket(dispatcher: AdbPacketDispatcher, timeoutMs: Int,
+                                  stopWaiting: () -> Boolean): AdbPacketDispatcher.Packet? {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        var immediateBudget = 256
         do {
-            val remaining = ((deadline - System.nanoTime() + 999_999L) / 1_000_000L).coerceIn(0L, readTimeout.toLong())
-            val packet = dispatcher.take(remaining.toInt()) { cancelled } ?: return null
+            val remaining = ((deadline - System.nanoTime() + 999_999L) / 1_000_000L).coerceIn(0L, timeoutMs.toLong())
+            val packet = dispatcher.take(remaining.toInt(), stopWaiting) ?: return null
             if ((packet.arg1 in 2..cancelledThroughLocalId || packet.arg1 in openWithoutRemoteId) &&
                 (packet.command == A_WRTE || packet.command == A_OKAY || packet.command == A_CLSE)) {
-                // In particular, an OPEN cancelled before OKAY now has a remote ID.
-                // A late CLSE is already the peer's close; don't create a close loop.
                 if (openWithoutRemoteId.remove(packet.arg1) && packet.command != A_CLSE) {
                     acknowledgeRemoteClose(packet.arg1, packet.arg0)
                 }
                 continue
             }
-            if (packet.payload.isNotEmpty()) dispatchedPayloadPacket = packet
-            return AdbHeader(packet.command, packet.arg0, packet.arg1, packet.payload.size, packet.checksum, packet.magic)
-        } while (System.nanoTime() < deadline)
+            return packet
+        } while (if (timeoutMs == 0) --immediateBudget > 0 else System.nanoTime() < deadline)
         return null
     }
 
