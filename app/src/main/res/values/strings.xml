@@ -262,7 +262,7 @@
     <string name="image_raw_block">Select a nonempty RAW image aligned to 4096 bytes.</string>
     <string name="image_sparse_input">This image is already sparse.</string>
     <string name="image_super_bad">Select a complete super.img in RAW or Sparse format.</string>
-    <string name="super_set">super.img · %1$d parts</string>
+    <string name="super_set">super.img · Parts — %1$d</string>
     <string name="super_set_bad">Parts are damaged, incompatible or unsupported. Check the firmware archive.</string>
     <string name="image_super_part">Keep all numbered parts in one local folder and select the first part.</string>
     <string name="image_split">This super image uses multiple physical devices.</string>

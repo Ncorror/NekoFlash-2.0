@@ -344,7 +344,7 @@ class InterfacePolishAndroidTest {
                 scenario.onActivity { it.sparsePanel.select(android.net.Uri.fromFile(fragment)) }
                 waitUi(scenario) {
                     it.findViewById<View>(R.id.imagePartitions).isShown &&
-                        it.findViewById<TextView>(R.id.sparseSource).text == it.getString(R.string.super_set, 2)
+                        it.findViewById<TextView>(R.id.sparseSource).text.toString() == it.getString(R.string.super_set, 2)
                 }
                 AndroidUiCapture.save(scenario, "tools-super-parts.png")
                 for ((mode, file) in listOf(ImageTool.ENCODE to superFile, ImageTool.SUPER to superFile,

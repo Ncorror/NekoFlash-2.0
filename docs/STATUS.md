@@ -156,6 +156,8 @@ Reproduced the four failures by refusing early unlink of open scratch files on s
 
 Engine 1021 at 7c2362e passed 603 JVM tests, clean lint and 38 installed tests per emulator (API 26 and 34). On Android 14 ARM64 the device run confirmed collision-safe conversion, both folder shortcuts, two-partition extraction and two cancellations. Host verification of a manually indexed 54-piece set matched 11 GiB RAW and nine partition hashes.
 
+Host validation at 6e45ce3 passed automatic indexing of all 54 pieces, conversion to 11 GiB RAW, independent SHA-256 checks on all nine extracted partitions and rejection of the set without its last piece.
+
 Quick and Mass now share the Tools surface, headings, selectors and binary sizes. Quick shows the target for a selected image, explicit or non-default slot, or invalid name. Queue slot and execution stay accessible while scrolling.
 
 **RU** Для разделённого super положи все части в одну локальную папку и выбери super.img.0 в «Инструментах» для конвертации Sparse → RAW или извлечения разделов. Приложению нужен доступ к соседним файлам. Открывать ZIP не нужно, если части уже распакованы.
