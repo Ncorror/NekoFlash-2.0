@@ -81,16 +81,17 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
                             val empty = "$directory/empty.txt"
                             val old = byteArrayOf(91, 23)
                             val remote = mutableMapOf(photo to old)
-                            assertStat(input, output, 2, photo, old.size)
-                            val stage = assertSyncPush(input, output, 3, photo, data, staged = true)
+                            assertLegacyPublishProbe(input, output, 2)
+                            val stage = assertSyncPush(input, output, 3, photo, data)
                             remote[stage.destination] = stage.data
                             assertArrayEquals(old, remote[photo])
                             assertStagedRename(input, output, 4, stage.destination, photo, remote, acknowledge = true)
                             assertArrayEquals(data, remote[photo])
-                            assertStat(input, output, 5, empty, null)
-                            // Older SYNC-only Recovery can still create an absent file without shell mv.
-                            val sent = assertSyncPush(input, output, 6, empty, byteArrayOf(), staged = false)
+                            assertLegacyPublishProbe(input, output, 5)
+                            // Even an initially absent path is never targeted by SEND directly.
+                            val sent = assertSyncPush(input, output, 6, empty, byteArrayOf())
                             remote[sent.destination] = sent.data
+                            assertStagedRename(input, output, 7, sent.destination, empty, remote, acknowledge = true)
                             assertEquals(setOf(photo, empty), remote.keys)
                             assertArrayEquals(byteArrayOf(), remote[empty])
                         } finally {
@@ -134,41 +135,38 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
         assertEquals(remote, packet.arg1)
     }
 
-    private fun assertStat(
-        input: DataInputStream, output: OutputStream, streamId: Int, name: String, size: Int?
+    private fun assertLegacyPublishProbe(
+        input: DataInputStream, output: OutputStream, streamId: Int, acknowledge: Boolean = true
     ) {
-        val open = openSync(input, output, streamId)
-        val request = input.readPacket()
-        assertOwned(request, "WRTE", open.arg0, streamId)
-        val path = name.toByteArray()
-        assertArrayEquals(syncMessage("STAT", path.size, path), request.rawPayload)
-        output.sendPacket("OKAY", streamId, open.arg0)
-        val stat = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
-            .put("STAT".toByteArray()).putInt(if (size == null) 0 else 0x81A4)
-            .putInt(size ?: 0).putInt(if (size == null) 0 else 7).array()
-        output.sendPacket("WRTE", streamId, open.arg0, stat)
-        assertOwned(input.readPacket(), "OKAY", open.arg0, streamId)
-        assertOwned(input.readPacket(), "CLSE", open.arg0, streamId)
+        val open = input.readPacket()
+        assertEquals("OPEN", open.command)
+        val prefix = "shell:command -v mv >/dev/null 2>&1 && command -v rm >/dev/null 2>&1 && echo "
+        val receipt = assertReceiptCommand(open, prefix, "NEKO_PUSH_MV")
+        finishLegacyShell(input, output, streamId, open, if (acknowledge) "$receipt\n" else null)
+    }
+
+    private fun assertReceiptCommand(open: Packet, prefix: String, kind: String): String {
+        assertTrue(open.payload, open.payload.startsWith(prefix))
+        val receipt = open.payload.removePrefix(prefix).removeSuffix("\u0000")
+        assertTrue(receipt.matches(Regex("${kind}_[0-9a-f-]{36}")))
+        assertEquals("$prefix$receipt\u0000", open.payload)
+        return receipt
     }
 
     private data class ReceivedPush(val destination: String, val data: ByteArray)
 
     private fun assertSyncPush(
         input: DataInputStream, output: OutputStream, streamId: Int, name: String, data: ByteArray,
-        staged: Boolean, expectDone: Boolean = true
+        expectDone: Boolean = true
     ): ReceivedPush {
         val open = openSync(input, output, streamId)
         val send = input.readPacket()
         assertOwned(send, "WRTE", open.arg0, streamId)
         val destination = send.rawPayload.copyOfRange(8, send.rawPayload.size).toString(Charsets.UTF_8)
             .removeSuffix(",420")
-        if (staged) {
-            assertEquals(name.substringBeforeLast('/'), destination.substringBeforeLast('/'))
-            assertTrue(destination.substringAfterLast('/').matches(Regex("""\.nekoflash-push-[0-9a-f-]{36}\.part""")))
-            assertFalse(name == destination)
-        } else {
-            assertEquals(name, destination)
-        }
+        assertEquals(name.substringBeforeLast('/'), destination.substringBeforeLast('/'))
+        assertTrue(destination.substringAfterLast('/').matches(Regex("""\.nekoflash-push-[0-9a-f-]{36}\.part""")))
+        assertFalse(name == destination)
         val path = "$destination,420".toByteArray()
         assertArrayEquals(syncMessage("SEND", path.size, path), send.rawPayload)
         output.sendPacket("OKAY", streamId, open.arg0)
@@ -225,9 +223,9 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
     ) {
         val open = input.readPacket()
         assertEquals("OPEN", open.command)
-        assertEquals("shell:rm -f -- '$stage'\u0000", open.payload)
+        val receipt = assertReceiptCommand(open, "shell:rm -f -- '$stage' && echo ", "NEKO_REMOVED")
         remote.remove(stage)
-        finishLegacyShell(input, output, streamId, open, null)
+        finishLegacyShell(input, output, streamId, open, "$receipt\n")
     }
 
     @Test fun incompleteAndExcessPushStreamsNeverReachDoneOrReplaceAnExistingFile() {
@@ -237,15 +235,18 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
         val data = byteArrayOf(34, 56, 78, 90)
         val remote = mutableMapOf(target to old)
         withWirelessDaemon(serve = { input, output ->
-            assertStat(input, output, 1, target, old.size)
-            val shortStage = assertSyncPush(input, output, 2, target, data, staged = true, expectDone = false)
+            assertLegacyPublishProbe(input, output, 1)
+            val shortStage = assertSyncPush(input, output, 2, target, data, expectDone = false)
             remote[shortStage.destination] = shortStage.data
             assertStagedCleanup(input, output, 3, shortStage.destination, remote)
             assertArrayEquals(old, remote[target])
 
-            assertStat(input, output, 4, target, old.size)
-            val longStage = assertSyncPush(input, output, 5, target, byteArrayOf(), staged = true, expectDone = false)
+            remote.remove(target)
+            assertLegacyPublishProbe(input, output, 4)
+            val longStage = assertSyncPush(input, output, 5, target, byteArrayOf(), expectDone = false)
             remote[longStage.destination] = longStage.data
+            // A different writer creates the path while the upload is in flight.
+            remote[target] = old
             assertStagedCleanup(input, output, 6, longStage.destination, remote)
             assertEquals(setOf(target), remote.keys)
             assertArrayEquals(old, remote[target])
@@ -265,15 +266,15 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
         val data = byteArrayOf(11, 33, 55)
         val remote = mutableMapOf(target to old)
         withWirelessDaemon(serve = { input, output ->
-            assertStat(input, output, 1, target, old.size)
-            val failed = assertSyncPush(input, output, 2, target, data, staged = true)
+            assertLegacyPublishProbe(input, output, 1)
+            val failed = assertSyncPush(input, output, 2, target, data)
             remote[failed.destination] = failed.data
             assertStagedRename(input, output, 3, failed.destination, target, remote, acknowledge = false, move = false)
             assertStagedCleanup(input, output, 4, failed.destination, remote)
             assertArrayEquals(old, remote[target])
 
-            assertStat(input, output, 5, target, old.size)
-            val unacknowledged = assertSyncPush(input, output, 6, target, data, staged = true)
+            assertLegacyPublishProbe(input, output, 5)
+            val unacknowledged = assertSyncPush(input, output, 6, target, data)
             remote[unacknowledged.destination] = unacknowledged.data
             // The target may have committed; the lost receipt must not trigger another SEND, mv or deletion.
             assertStagedRename(input, output, 7, unacknowledged.destination, target, remote, acknowledge = false)
@@ -287,6 +288,22 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
         })
     }
 
+    @Test fun legacyWithoutConfirmedShellPublicationDoesNotSendEvenForAbsentDestination() {
+        var opened = false
+        withWirelessDaemon(serve = { input, output ->
+            // Some recovery builds close shell immediately, some just return no receipt.
+            // Neither is a safe exclusive-create/rename capability.
+            assertLegacyPublishProbe(input, output, 1, acknowledge = false)
+        }, exercise = { protocol ->
+            val file = AdbProtocol.PushSource("absent.bin", 1, 10) {
+                opened = true
+                ByteArrayInputStream(byteArrayOf(1))
+            }
+            assertFalse(protocol.pushDocuments(listOf(file), "/sdcard") {})
+            assertFalse("A SYNC-only peer must fail before reading/sending the source", opened)
+        })
+    }
+
     @Test fun shellV2PushPublishesKnownSizeOnlyAfterExitAndReceipt() {
         val directory = "/sdcard"
         val file = "test's file.bin"
@@ -297,7 +314,7 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
         val keys = AdbKeyStore(temporary.newFolder()) {}
         withWirelessServer(banner = "device::features=shell_v2,cmd", serve = { input, output ->
             // No STAT and no direct SEND on modern devices.
-            val uploaded = assertSyncPush(input, output, 1, target, data, staged = true)
+            val uploaded = assertSyncPush(input, output, 1, target, data)
             remote[uploaded.destination] = uploaded.data
             assertArrayEquals(old, remote[target])
             val open = input.readPacket()

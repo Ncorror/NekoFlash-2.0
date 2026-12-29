@@ -23,7 +23,7 @@ class AdbTransferIntegrityTest {
             val frames = mutableListOf<String>()
             val body = ByteArrayOutputStream()
             assertThrows(IOException::class.java) {
-                AdbTransferIntegrity.publishPush("/f", false, transfer = { stage ->
+                AdbTransferIntegrity.publishPush("/f", transfer = { stage ->
                     val sent = AdbTransferIntegrity.copyForSync(ByteArray(size).inputStream(), 4096L, 2048, {}, { data, n ->
                         frames += "DATA"; body.write(data, 0, n); remote[stage] = body.toByteArray(); true
                     }, {})
@@ -57,7 +57,7 @@ class AdbTransferIntegrityTest {
             var sends = 0
             var renames = 0
             var cleaned: String? = null
-            val result = AdbTransferIntegrity.publishPush("/save", false,
+            val result = AdbTransferIntegrity.publishPush("/save",
                 transfer = { name -> sends++; assertNotEquals("/save", name); if (failTransfer) null else 4096L },
                 publish = { _, _ -> renames++; false }, clean = { cleaned = it })
             assertNull(result)

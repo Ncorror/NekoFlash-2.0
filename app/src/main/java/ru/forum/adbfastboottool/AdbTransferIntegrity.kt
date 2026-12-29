@@ -47,9 +47,8 @@ internal object AdbTransferIntegrity {
 
     /** A replace uses only a private sibling until DATA, exact length, DONE and OKAY have
      * all succeeded. A missing shell receipt is not a reason to retry a possibly completed mv. */
-    fun publishPush(destination: String, directNew: Boolean, transfer: (String) -> Long?,
+    fun publishPush(destination: String, transfer: (String) -> Long?,
                     publish: (String, String) -> Boolean, clean: (String) -> Unit): Long? {
-        if (directNew) return transfer(destination)
         val stage = stagedSibling(destination)
         var published = false
         try {

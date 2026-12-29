@@ -863,10 +863,23 @@ class AdbProtocol private constructor(
         }
         try {
             checkTransfer()
-            // Modern devices always get an adjacent staging file. SYNC-only recovery can
-            // still create a new destination; never use direct SEND for a known replacement.
-            val directNew = !supportsShellV2 && statRemotePath(remotePath, logMissing = false)?.exists == false
-            val bytes = AdbTransferIntegrity.publishPush(remotePath, directNew, transfer = { destination ->
+            // SYNC SEND may unlink the target *before* opening its output. A legacy STAT=0 is
+            // both ambiguous and subject to a race, not an exclusive-create guarantee. Never
+            // SEND to the final name. Old Recovery peers may support legacy shell and still
+            // publish via mv; a true SYNC-only peer cannot safely publish ordinary files.
+            if (!supportsShellV2) {
+                val receipt = "NEKO_PUSH_MV_" + java.util.UUID.randomUUID()
+                val probe = runShellCommandForResult(
+                    "command -v mv >/dev/null 2>&1 && command -v rm >/dev/null 2>&1 && echo $receipt",
+                    logOutput = false, captureOutput = true
+                )
+                if (!probe.success || probe.stdout.trim() != receipt) {
+                    onLog("❌ adb push: this peer cannot confirm shell commands required for safe file publication; destination unchanged")
+                    return false
+                }
+            }
+            checkTransfer()
+            val bytes = AdbTransferIntegrity.publishPush(remotePath, transfer = { destination ->
                 source.openInput().use { input ->
                     checkTransfer()
                     val sync = openAdbStream("sync:") ?: return@use null
@@ -903,7 +916,11 @@ class AdbProtocol private constructor(
             }, clean = { sibling ->
                 // Never clear cancellation or reconnect just to clean a staging file.
                 if (cancelled || !isConnected || !runCatching {
-                        runShellCommandForResult("rm -f -- ${shellQuote(sibling)}", logOutput = false).success
+                        val receipt = "NEKO_REMOVED_" + java.util.UUID.randomUUID()
+                        val result = runShellCommandForResult(
+                            "rm -f -- ${shellQuote(sibling)} && echo $receipt", logOutput = false, captureOutput = true
+                        )
+                        result.success && result.stdout.trim() == receipt
                     }.getOrDefault(false)) onLog("ℹ️ adb push: staging file may remain at $sibling")
             }) ?: return false
             onLog("✅ adb push completed: $remotePath ($bytes bytes)")
