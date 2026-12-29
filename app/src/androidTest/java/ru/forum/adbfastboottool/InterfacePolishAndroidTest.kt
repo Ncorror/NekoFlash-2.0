@@ -416,6 +416,7 @@ class InterfacePolishAndroidTest {
         val other = link.copy(name = "adb-OTHER-PHONE-Qx03aB", host = "192.0.2.8")
         val calls = mutableListOf<Pair<String, Int>>()
         var pairCount = 0
+        var refusePort: Int? = null
         var closed = 0
         lateinit var emit: (List<Endpoint>, Boolean) -> Unit
         lateinit var wifi: androidx.appcompat.app.AlertDialog
@@ -432,11 +433,13 @@ class InterfacePolishAndroidTest {
                 assertEquals(target.port, port)
                 assertEquals("012345", pin)
                 pairCount++
-                id
+                if (pairCount == 1) throw WifiPairFailure.beforeExchange(java.net.ConnectException())
+                AdbWifiEndpointMatch.Paired(id, host, port)
             },
             connectDevice = { host, port, done ->
                 calls.add(host to port)
-                done(true)
+                vm().wirelessDialTransient = port == refusePort
+                done(port != refusePort)
                 null
             }
         ).show()
@@ -459,10 +462,12 @@ class InterfacePolishAndroidTest {
                     assertFalse(submit.isEnabled)
                     code.setText("012345")
                     submit.performClick()
-                    assertEquals("", code.text.toString())
+                    assertEquals("012345", code.text.toString()) // retry window, no second entry
+                    assertFalse(code.isEnabled)
                 }
-                waitUi(scenario) { pairCount == 1 }
+                waitUi(scenario) { pairCount == 2 }
                 scenario.onActivity {
+                    assertEquals("", wifi.findViewById<EditText>(R.id.wifiPairingCode)!!.text.toString())
                     // A stale PAIR or a different device cannot finish this request.
                     emit(listOf(target, other), false)
                     assertTrue(calls.isEmpty())
@@ -482,9 +487,15 @@ class InterfacePolishAndroidTest {
                     assertFalse(wifi.findViewById<View>(R.id.wifiPairingCode)!!.isShown)
                     val reconnect = wifi.findViewById<TextView>(R.id.wifiReconnect)!!
                     assertEquals(activity.getString(R.string.adb_wifi_reconnect), reconnect.text.toString())
+                    refusePort = moved.port
                     reconnect.performClick()
                     assertEquals(listOf(link.host to link.port, moved.host to moved.port), calls)
-                    assertEquals(1, pairCount)
+                    val fresh = moved.copy(port = 45011)
+                    emit(listOf(other, fresh.copy(host = "192.0.2.99")), false)
+                    assertEquals(2, calls.size) // no port-following across devices/addresses
+                    emit(listOf(other, fresh), false)
+                    assertEquals(listOf(link.host to link.port, moved.host to moved.port, fresh.host to fresh.port), calls)
+                    assertEquals(2, pairCount)
                 }
                 waitUi(scenario) { closed == 2 }
             }
