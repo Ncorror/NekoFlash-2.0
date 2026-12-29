@@ -1,0 +1,273 @@
+package ru.forum.adbfastboottool
+
+import android.app.Application
+import android.hardware.usb.*
+import android.os.Looper
+import java.io.File
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.CRC32
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+
+/** Uses only a scripted USB shadow; no manager.openDevice or real device. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], shadows = [P1IndependentFastbootWireTest.Peer::class])
+class P1IndependentFastbootWireTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Implements(UsbDeviceConnection::class)
+    class Peer {
+        var size = "00001000"
+        val source = ByteArray(4096) { ((it * 31 + it / 257) and 255).toByte() }
+        val commands = CopyOnWriteArrayList<String>()
+        val ranges = mutableListOf<IntRange>()
+        var failAfter: Int? = null
+        var onCommand: (String) -> Unit = {}
+        var maxDownload = 8192
+        val transfers = mutableListOf<ByteArray>()
+        private var remaining = 0
+        private val data = ByteArrayOutputStream()
+        private val rx = ArrayDeque<ByteArray>()
+        private fun text(s: String) { rx.addLast(s.toByteArray(Charsets.US_ASCII)) }
+        private fun number(s: String) = if (s.startsWith("0x", true)) s.drop(2).toInt(16) else s.toInt()
+        private fun write(cmd: String) {
+            commands += cmd
+            onCommand(cmd)
+            when {
+                cmd == "getvar:partition-size:boot" -> text("OKAY" + size)
+                cmd.startsWith("download:") -> {
+                    remaining = cmd.substringAfter(':').toInt(16)
+                    check(remaining in 1..maxDownload)
+                    data.reset()
+                    text("DATA%08x".format(remaining))
+                }
+                cmd.startsWith("flash:") -> text("OKAY")
+                cmd == "getvar:max-download-size" -> text("OKAY0x" + maxDownload.toString(16))
+                cmd == "getvar:slot-count" -> text("OKAY2")
+                cmd == "getvar:current-slot" -> text("OKAYa")
+                cmd == "getvar:has-slot:boot" -> text("OKAYyes")
+                cmd.startsWith("getvar:") -> text("FAILunknown")
+                cmd.startsWith("erase:") -> text("OKAY")
+                cmd.startsWith("fetch:boot") -> {
+                    val fields = cmd.split(':')
+                    val off = fields.getOrNull(2)?.let(::number) ?: 0
+                    val len = fields.getOrNull(3)?.let(::number) ?: source.size
+                    check(off >= 0 && len > 0 && off + len <= source.size)
+                    ranges += off until off + len
+                    if (failAfter?.let { off >= it } == true) { text("FAILread"); return }
+                    text("DATA%08x".format(len))
+                    rx.addLast(source.copyOfRange(off, off+len))
+                    text("OKAY")
+                }
+                else -> error("unexpected mutation or command: " + cmd)
+            }
+        }
+        @Implementation protected fun bulkTransfer(ep: UsbEndpoint, buf: ByteArray, len: Int, timeout: Int): Int =
+            bulkTransfer(ep, buf, 0, len, timeout)
+        @Implementation protected fun bulkTransfer(ep: UsbEndpoint, buf: ByteArray, off: Int, len: Int, timeout: Int): Int {
+            if (ep.direction == UsbConstants.USB_DIR_OUT) {
+                check(rx.isEmpty())
+                if (remaining > 0) {
+                    check(len <= remaining)
+                    data.write(buf,off,len)
+                    remaining -= len
+                    if (remaining == 0) { transfers += data.toByteArray(); text("OKAY") }
+                    return len
+                }
+                write(String(buf, off, len, Charsets.US_ASCII))
+                return len
+            }
+            val next = rx.removeFirst()
+            val n = minOf(next.size, len)
+            next.copyInto(buf, off, 0, n)
+            if (n < next.size) rx.addFirst(next.copyOfRange(n, next.size))
+            return n
+        }
+    }
+
+    private fun fixture(): Pair<FastbootProtocol, Peer> {
+        val c = Shadow.newInstanceOf(UsbDeviceConnection::class.java)
+        val p = FastbootProtocol(RuntimeEnvironment.getApplication().getSystemService(UsbManager::class.java),
+            Shadow.newInstanceOf(UsbDevice::class.java), {})
+        fun ep(addr: Int): UsbEndpoint = ReflectionHelpers.callConstructor(UsbEndpoint::class.java,
+            ClassParameter.from(Int::class.javaPrimitiveType, addr),
+            ClassParameter.from(Int::class.javaPrimitiveType, UsbConstants.USB_ENDPOINT_XFER_BULK),
+            ClassParameter.from(Int::class.javaPrimitiveType, 64),
+            ClassParameter.from(Int::class.javaPrimitiveType, 0))
+        ReflectionHelpers.setField(p, "connection", c)
+        ReflectionHelpers.setField(p, "endpointIn", ep(0x81))
+        ReflectionHelpers.setField(p, "endpointOut", ep(0x01))
+        ReflectionHelpers.setField(p, "fastbootInterface", Shadow.newInstanceOf(UsbInterface::class.java))
+        ReflectionHelpers.setField(p, "sessionState", FastbootProtocol.SessionState.IDLE)
+        ReflectionHelpers.setField(p, "cachedDiagnostics", FastbootProtocol.DeviceDiagnostics(
+            currentSlot="a", slotCount="2", isUserspace="yes", unlocked="yes", maxFetchSizeBytes=512))
+        p.dataTransportMode = FastbootProtocol.DataTransportMode.SYNC_BULK
+        return p to Shadow.extract<Peer>(c)
+    }
+
+    @Test fun exactBackupFromNumericOnlyAndPrefixedHex() {
+        for (size in listOf("00001000", "0x00001000")) {
+            val (p, peer) = fixture()
+            peer.size = size
+            val dest = File(tmp.root, size).also { it.writeText("previous") }
+            assertTrue(size, p.fetchPartition("boot", dest))
+            assertArrayEquals(size, peer.source, dest.readBytes())
+            assertEquals((0 until peer.source.size).toList(), peer.ranges.flatMap { it.toList() })
+        }
+    }
+    @Test fun malformedSizeOrPeerFailureLeavesOldBackupUntouched() {
+        for (malformed in listOf(true, false)) {
+            val (p, peer) = fixture()
+            if (malformed) peer.size = "not-a-size" else peer.failAfter = 512
+            val dest = File(tmp.root, "old").also { it.writeText("previous") }
+            assertFalse(p.fetchPartition("boot", dest))
+            assertEquals("previous", dest.readText())
+        }
+    }
+
+    @Test fun scriptEraseConfirmationListsExactlyWhatIsSentIncludingAllAndSuffix() {
+        val app: Application = RuntimeEnvironment.getApplication()
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        val vm = DeviceSessionStore.get(app)
+        val exec = DeviceViewModel::class.java.declaredMethods.single { it.name == "executeScriptFastbootCommand" }
+            .apply { isAccessible = true }
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            for ((slot, part, expected) in listOf(
+                Triple("b", "boot", listOf("boot_b")), Triple("all", "boot", listOf("boot_a","boot_b")),
+                Triple("all", "boot_b", listOf("boot_b"))
+            )) for (approve in listOf(false, true)) {
+                val (p, peer) = fixture()
+                shadowOf(Looper.getMainLooper()).idle()
+                val future = executor.submit<FastbootShellBridge.Result> {
+                    val lifetime = Job()
+                    try {
+                        exec.invoke(vm, listOf("--slot=" + slot, "erase", part), tmp.root, p, lifetime, { Unit }) as FastbootShellBridge.Result
+                    } finally { lifetime.cancel() }
+                }
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                while (vm.localScriptConfirmation.value == null && !future.isDone && System.nanoTime() < deadline) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    Thread.sleep(2)
+                }
+                val request = requireNotNull(vm.localScriptConfirmation.value) { "Script did not request approval" }
+                val before = peer.commands.filter { it.startsWith("erase:") }
+                vm.answerLocalScriptConfirmation(request, approve)
+                val result = future.get(5, TimeUnit.SECONDS)
+                assertTrue(before.isEmpty())
+                assertEquals(approve, result.exitCode == 0)
+                assertEquals(if (approve) expected.map { "erase:" + it } else emptyList(),
+                             peer.commands.filter { it.startsWith("erase:") })
+                assertEquals("Dialog: " + request.message, expected,
+                    Regex("""\bboot(?:_[a-z])?\b""").findAll(request.message).map { it.value }.distinct().toList())
+            }
+        } finally {
+            vm.localScriptConfirmation.value?.let { vm.answerLocalScriptConfirmation(it, false) }
+            executor.shutdownNow()
+            DeviceSessionStore.viewModelStore.clear()
+        }
+    }
+    private fun withQueuePeer(test: (DeviceViewModel, Peer) -> Unit) {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        val vm = DeviceSessionStore.get(RuntimeEnvironment.getApplication())
+        val (p, peer) = fixture()
+        ReflectionHelpers.setField(vm, "fastbootProtocol", p)
+        try { test(vm, peer) } finally {
+            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+            DeviceSessionStore.viewModelStore.clear()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    private fun execute(vm: DeviceViewModel, launch: () -> Unit): ServiceOwnedOperation {
+        launch()
+        val task = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm,"activeServiceOperation"))
+        assertTrue("fake transport operation was not admitted", task.acknowledgeForeground())
+        runBlocking { withTimeout(8000) { task.finished.await() } }
+        shadowOf(Looper.getMainLooper()).idle()
+        return task
+    }
+
+    @Test fun replacementOfCheckedWorkspaceNameCannotChangeWireBytes() = withQueuePeer { vm, peer ->
+        val checked = ByteArray(4096) { (it * 17).toByte() }
+        val relinked = ByteArray(checked.size) { (it * 17 + 1).toByte() }
+        val path = tmp.newFile("boot.img").apply { writeBytes(checked) }
+        val different = tmp.newFile("replacement.img").apply { writeBytes(relinked) }
+        peer.onCommand = { cmd ->
+            if (cmd.startsWith("download:")) Files.move(different.toPath(), path.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        }
+        execute(vm) { vm.runFlash("boot_b", path) }
+        // Rejecting a change is OK but sending unverified bytes is not.
+        assertTrue("Did not reach controlled replacement", !different.exists())
+        assertFalse(peer.transfers.any { it.contentEquals(relinked) })
+        if (peer.commands.any { it.startsWith("flash:") }) {
+            assertEquals(1, peer.transfers.size)
+            assertArrayEquals(checked, peer.transfers.single())
+        }
+    }
+
+    private fun invalidSparse(): ByteArray {
+        val raw = ByteArray(4096) { (it * 29).toByte() }
+        val crc = CRC32().apply { update(raw) }.value.toInt()
+        return ByteBuffer.allocate(28+12+raw.size+16).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0xed26ff3a.toInt()).putShort(1).putShort(0).putShort(28).putShort(12)
+            .putInt(4096).putInt(1).putInt(2).putInt(0)
+            .putShort(0xcac1.toShort()).putShort(0).putInt(1).putInt(12+raw.size).put(raw)
+            .putShort(0xcac4.toShort()).putShort(0).putInt(0).putInt(16).putInt(crc xor 1).array()
+    }
+
+    @Test fun lateBadSparseInQueueEmitsNoDownloadOrFlashAtAll() = withQueuePeer { vm, peer ->
+        vm.addFlashQueueFile("boot_b", tmp.newFile().apply { writeBytes(ByteArray(4096) { 0x31 }) })
+        vm.addFlashQueueFile("dtbo_b", tmp.newFile().apply { writeBytes(invalidSparse()) })
+        val task = execute(vm, vm::executeFlashQueueDraft)
+        assertNull(task.confirmedSuccessMessage)
+        assertTrue("wire=" + peer.commands, peer.commands.none { it.startsWith("flash:") || it.startsWith("download:") })
+        assertTrue(peer.transfers.isEmpty())
+    }
+
+    @Test fun cancellationDuringSecondSparseFlashPreservesEvidenceAndUntouchedSiblings() = withQueuePeer { vm, peer ->
+        val first = ByteArray(4096) { (it * 53).toByte() }
+        val split = ByteArray(4096*8) { (it * 37 + (it ushr 13)).toByte() }
+        vm.addFlashQueueFile("boot_b",tmp.newFile().apply { writeBytes(first) })
+        vm.addFlashQueueFile("vendor_b",tmp.newFile().apply { writeBytes(split) })
+        vm.addFlashQueueFile("dtbo_b",tmp.newFile().apply { writeBytes(first) })
+        var packets = 0
+        peer.onCommand = { cmd -> if (cmd == "flash:vendor_b" && ++packets == 2) vm.cancelActiveOperation() }
+        execute(vm, vm::executeFlashQueueDraft)
+        assertEquals(2, packets)
+        assertTrue(peer.commands.none { it == "flash:dtbo_b" })
+        val steps = requireNotNull(vm.operationSteps.value)
+        assertEquals(3,steps.size)
+        assertEquals("OK", steps[0].status.name)
+        assertTrue("in-flight: " + steps[1], steps[1].status.name in setOf("INTERRUPTED","UNCONFIRMED"))
+        assertEquals("SKIPPED", steps[2].status.name)
+        // A confirmed packet survives queue finalization, not merely in a debug log.
+        assertEquals(1, steps[1].confirmedParts)
+        assertTrue(steps[1].totalParts >= 2)
+
+    }
+
+}
