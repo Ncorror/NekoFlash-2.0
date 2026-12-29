@@ -11,9 +11,8 @@ DATA = bytes(range(256)) * (2 * 1024 * 1024 // 256)
 
 def check_encoder(exe, work, interrupt):
     destination = work / "qa.img"
-    # This file must survive *all* failed attempts: ignore another user's data.
-    previous = work / "previous.img"
-    previous.write_bytes(b"untouched")
+    # An earlier result under the exact requested name must not be truncated or replaced.
+    destination.write_bytes(b"untouched")
     with subprocess.Popen([exe, "img2simg", "-", destination], stdin=subprocess.PIPE,
                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as p:
         p.stdin.write(DATA)
@@ -27,10 +26,9 @@ def check_encoder(exe, work, interrupt):
                 p.stdin.write(b"!")
             p.stdin.close()
             assert p.wait(8) == (130 if interrupt else 1), p.stderr.read()
-            assert not destination.exists() and not partial.exists()
+            assert destination.read_bytes() == b"untouched" and not partial.exists()
             st = os.fstat(held.fileno())
             assert st.st_size == 0 and st.st_blocks == 0, (interrupt, st.st_size, st.st_blocks)
-    assert previous.read_bytes() == b"untouched"
 
 
 def main():
