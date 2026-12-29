@@ -89,6 +89,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val recoveryStore = OperationRecoveryStore(File(application.filesDir, "execution-state"))
     private val checkpointLock = Any()
+    private val checkpointWriter = OrderedIo("NekoFlash-operation-journal")
+    private val diagnosticWriter = OrderedIo("NekoFlash-diagnostic-journal")
     @Volatile private var persistedOperation: PersistedOperation? = null
     private var lastCheckpointAtMs = 0L
     @Volatile private var activeServiceOperation: ServiceOwnedOperation? = null
@@ -186,8 +188,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     val updated = current.copy(detail = progress.detail, percent = progress.percent.coerceIn(-1, 100),
                         phase = PersistedOperationPhase.valueOf(progress.outcome.name))
                     persistedOperation = updated
-                    if (updated != current) runCatching { recoveryStore.writeOperation(updated) }
-                        .onFailure { logFileOnly("Recovery verdict checkpoint failed: ${it.message}") }
+                    if (updated != current) checkpointWriter.submit {
+                        runCatching { recoveryStore.writeOperation(updated) }
+                            .onFailure { logFileOnly("Recovery verdict checkpoint failed: ${it.message}") }
+                    }
                 }
             }
             return
@@ -201,8 +205,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val now = SystemClock.elapsedRealtime()
             if (now - lastCheckpointAtMs >= 1000L) {
                 lastCheckpointAtMs = now
-                runCatching { recoveryStore.writeOperation(updated) }
-                    .onFailure { logFileOnly("Operation progress checkpoint failed: ${it.message}") }
+                checkpointWriter.submit {
+                    runCatching { recoveryStore.writeOperation(updated) }
+                        .onFailure { logFileOnly("Operation progress checkpoint failed: ${it.message}") }
+                }
             }
         }
     }
@@ -449,11 +455,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val logTimestamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
     private val operationStepLock = Any()
     private var operationStepSnapshot: List<OperationStep> = emptyList()
-    private var logFile: File? = null
-    private var traceLogFile: File? = null
-    private var logStore: DiagnosticLogStore? = null
+    @Volatile private var logFile: File? = null
+    @Volatile private var traceLogFile: File? = null
+    @Volatile private var logStore: DiagnosticLogStore? = null
     private var logStorageFailureNotified = false
-    private var sessionSummaryFile: File? = null
+    @Volatile private var sessionSummaryFile: File? = null
     private var logFileConfigured = false
     private var configuredWorkspacePath: String? = null
     private var lastSummaryPersistAtMs: Long = 0L
@@ -584,7 +590,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             // A write failure adds an in-memory warning. Never iterate the live list
             // while writing the initial journal or seed it twice after rotation.
             val initial = if (logFileConfigured) emptyList() else lines.toList()
-            logFile = null
+            logFile = store.currentCompactFile()
             traceLogFile = null
             sessionSummaryFile = null
             logStorageFailureNotified = false
@@ -672,22 +678,30 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun appendRawToLogFile(text: String) {
-        try {
-            logStore?.appendCompact(text)
-            logFile = logStore?.currentCompactFile() ?: logFile
-        } catch (error: Exception) {
-            android.util.Log.w("NekoFlash", "Unable to append compact diagnostic log", error)
-            notifyLogStorageFailure(error)
+        val store = logStore ?: return
+        diagnosticWriter.submit {
+            try {
+                store.appendCompact(text)
+                val latest = store.currentCompactFile()
+                synchronized(logLock) { if (logStore === store && latest != null) logFile = latest }
+            } catch (error: Exception) {
+                android.util.Log.w("NekoFlash", "Unable to append compact diagnostic log", error)
+                synchronized(logLock) { if (logStore === store) notifyLogStorageFailure(error) }
+            }
         }
     }
 
     private fun appendRawToTraceFile(text: String) {
-        try {
-            logStore?.appendTrace(text)
-            traceLogFile = logStore?.currentTraceFile() ?: traceLogFile
-        } catch (error: Exception) {
-            android.util.Log.w("NekoFlash", "Unable to append protocol trace", error)
-            notifyLogStorageFailure(error)
+        val store = logStore ?: return
+        diagnosticWriter.submit {
+            try {
+                store.appendTrace(text)
+                val latest = store.currentTraceFile()
+                synchronized(logLock) { if (logStore === store && latest != null) traceLogFile = latest }
+            } catch (error: Exception) {
+                android.util.Log.w("NekoFlash", "Unable to append protocol trace", error)
+                synchronized(logLock) { if (logStore === store) notifyLogStorageFailure(error) }
+            }
         }
     }
 
@@ -702,16 +716,24 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         scheduleCompactPublishLocked()
     }
 
-    private fun persistSessionSummary(): File? = try {
-        val file = logStore?.writeSessionSummary(
-            DiagnosticSessionTracker.toJson(diagnosticSessionTracker.snapshot())
-        )
-        sessionSummaryFile = file
-        file
-    } catch (error: Exception) {
-        android.util.Log.w("NekoFlash", "Unable to persist diagnostic session summary", error)
-        sessionSummaryFile
+    private fun persistSessionSummary() {
+        synchronized(logLock) {
+            val store = logStore ?: return
+            val snapshot = diagnosticSessionTracker.snapshot()
+            diagnosticWriter.submit {
+                try {
+                    val file = store.writeSessionSummary(DiagnosticSessionTracker.toJson(snapshot))
+                    synchronized(logLock) { if (logStore === store) sessionSummaryFile = file }
+                } catch (error: Exception) {
+                    android.util.Log.w("NekoFlash", "Unable to persist diagnostic session summary", error)
+                    synchronized(logLock) { if (logStore === store) notifyLogStorageFailure(error) }
+                }
+            }
+        }
     }
+
+    /** IO-only export barrier: the explicit flush and all preceding journal events are durable. */
+    suspend fun awaitDiagnosticWrites() = withContext(Dispatchers.IO) { diagnosticWriter.barrier() }
 
     fun flushDiagnostics(reason: String, terminal: Boolean = false) {
         synchronized(logLock) {
@@ -1302,12 +1324,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         log(text(R.string.log_auto_saved, logFile?.absolutePath ?: text(R.string.log_folder_not_ready)))
     }
 
-    fun currentLogFile(): File? = logStore?.currentCompactFile() ?: logFile
+    fun currentLogFile(): File? = logFile
     fun currentLogFiles(): List<File> = logStore?.compactFiles().orEmpty()
     fun currentTraceLogFiles(): List<File> = logStore?.traceFiles().orEmpty()
-    fun currentSessionSummaryFile(): File? = synchronized(logLock) {
-        persistSessionSummary()
-    }
+    fun currentSessionSummaryFile(): File? = sessionSummaryFile
     fun currentDiagnosticSessionSummary(): DiagnosticSessionTracker.Snapshot = synchronized(logLock) {
         diagnosticSessionTracker.snapshot()
     }
@@ -3532,6 +3552,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             sideloadGuiAttemptId = null
             val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING)
             val result = AtomicReference<OperationOutcome>(OperationOutcome.Success)
+            val preparation = checkpointWriter.submit { recoveryStore.writeOperation(pending) }
             lateinit var task: ServiceOwnedOperation
             task = ServiceOwnedOperation(
                 id, title, text, heavy,
@@ -3545,14 +3566,17 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 onFinished = { completed, cause ->
                     finishServiceOperation(completed, gen, result.get(), cause)
-                }
+                },
+                finishDispatcher = Dispatchers.IO
             ) {
                 val context = OperationContext { message -> confirmOperationSuccess(task, message) }
                 try {
                     // This body can start only after the service acknowledges startForeground.
+                    preparation.get()
+                    coroutineContext.ensureActive()
+                    val running = pending.copy(phase = PersistedOperationPhase.RUNNING)
+                    checkpointWriter.submit { recoveryStore.writeOperation(running) }.get()
                     synchronized(checkpointLock) {
-                        val running = pending.copy(phase = PersistedOperationPhase.RUNNING)
-                        recoveryStore.writeOperation(running)
                         persistedOperation = running
                         lastCheckpointAtMs = SystemClock.elapsedRealtime()
                     }
@@ -3599,7 +3623,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             diagnosticSessionTracker.recordOperationStarted(title)
             persistSessionSummary()
             try {
-                recoveryStore.writeOperation(pending)
                 FlashOperationService.submit(getApplication(), task)
             } catch (error: Exception) {
                 task.rejectStartup(text(R.string.rev20_state_save_failed, error.message ?: error.javaClass.simpleName))
@@ -3611,13 +3634,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     /** Persist the received terminal result before transport shutdown can cancel the Job. */
     internal fun confirmOperationSuccess(task: ServiceOwnedOperation, message: String) {
         check(task.confirmSuccess(message)) { "Operation cannot accept a terminal success receipt" }
-        synchronized(checkpointLock) {
+        val durable = synchronized(checkpointLock) {
             val current = persistedOperation?.takeIf { it.id == task.id } ?: return
             val confirmed = current.copy(detail = message, percent = 100, phase = PersistedOperationPhase.SUCCESS)
             persistedOperation = confirmed
-            runCatching { recoveryStore.writeOperation(confirmed) }
-                .onFailure { logFileOnly("Confirmed operation checkpoint failed: ${it.message}") }
+            checkpointWriter.submit { recoveryStore.writeOperation(confirmed) }
         }
+        // Transport callback runs on IO and retains its real terminal receipt before returning.
+        runCatching { durable.get() }
+            .onFailure { logFileOnly("Confirmed operation checkpoint failed: ${it.message}") }
     }
 
     private fun finishServiceOperation(
@@ -3626,6 +3651,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         reported: OperationOutcome,
         cause: Throwable?
     ) {
+        var durable: java.util.concurrent.Future<*>? = null
         synchronized(operationLaunchLock) {
             if (generation != operationGeneration.get()) {
                 FlashOperationService.complete(task.id)
@@ -3667,8 +3693,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 if (record != null) {
                     val finished = record.copy(detail = message, percent = percent, phase = PersistedOperationPhase.valueOf(kind.name))
                     persistedOperation = finished
-                    runCatching { recoveryStore.writeOperation(finished) }
-                        .onFailure { log(text(R.string.rev20_state_save_failed, it.message ?: it.javaClass.simpleName)) }
+                    durable = checkpointWriter.submit { recoveryStore.writeOperation(finished) }
                 }
             }
             val finishedTab = transportTab
@@ -3697,6 +3722,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             localScriptServiceOwned = false
             activeServiceOperation = null
             operationJob = null
+        }
+        // Keep task.finished behind journal finalization, but never block the UI or admission lock.
+        runCatching { durable?.get() }.onFailure {
+            log(text(R.string.rev20_state_save_failed, it.message ?: it.javaClass.simpleName))
         }
     }
 

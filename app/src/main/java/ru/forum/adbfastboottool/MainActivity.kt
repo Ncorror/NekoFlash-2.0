@@ -3063,6 +3063,7 @@ class MainActivity : AppCompatActivity() {
                 // Include the latest operation counters and an explicit export
                 // boundary in the evidence before enumerating diagnostic files.
                 viewModel.flushDiagnostics("manual-zip-export")
+                viewModel.awaitDiagnosticWrites()
                 val exported = withContext(Dispatchers.IO) {
                     val directories = diagnosticEvidenceDirectories()
                     val output = contentResolver.openOutputStream(uri, "w")
