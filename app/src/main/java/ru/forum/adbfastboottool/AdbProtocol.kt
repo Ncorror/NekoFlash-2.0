@@ -72,12 +72,16 @@ class AdbProtocol private constructor(
     /** Application-owned protocol evidence, never bytes printed by an executed command. */
     @Volatile internal var onDiagnostic: (String) -> Unit = onLog
 
+    /** A logical ADB stream can fail while the physical session is still healthy. */
+    internal enum class StreamIssue { NO_ACK, PEER_CLOSED, READ_TIMEOUT }
+
     internal data class OperationOutcome(
         val success: Boolean,
         val transportFailure: AdbPacketDispatcher.FailureCode?,
         val completedSources: Int? = null,
         val totalSources: Int? = null,
-        val publicationUnconfirmed: Boolean = false
+        val publicationUnconfirmed: Boolean = false,
+        val streamIssue: StreamIssue? = null
     )
 
     private class OperationReceipt {
@@ -85,6 +89,7 @@ class AdbProtocol private constructor(
         var completed: Int? = null
         var total: Int? = null
         var publicationUnconfirmed = false
+        var streamIssue: StreamIssue? = null
     }
     private val operationReceipt = ThreadLocal<OperationReceipt>()
     private class WireFailure(val kind: AdbPacketDispatcher.FailureCode?, message: String, cause: Throwable? = null) :
@@ -107,7 +112,7 @@ class AdbProtocol private constructor(
                 false
             }
             return OperationOutcome(success, receipt.failure.takeUnless { success }, receipt.completed, receipt.total,
-                receipt.publicationUnconfirmed)
+                receipt.publicationUnconfirmed, receipt.streamIssue.takeUnless { success || receipt.failure != null })
         } finally {
             if (prior == null) operationReceipt.remove() else operationReceipt.set(prior)
         }
@@ -128,6 +133,12 @@ class AdbProtocol private constructor(
         if (stoppedByUser) return false
         operationReceipt.get()?.failure = kind
         return true
+    }
+
+    private fun noteStreamIssue(issue: StreamIssue) {
+        if (!stoppedByUser && !shuttingDown && !Thread.currentThread().isInterrupted && !noteReaderFailure()) {
+            operationReceipt.get()?.streamIssue = issue
+        }
     }
 
     private fun recordWireFailure(error: WireFailure) {
@@ -151,6 +162,7 @@ class AdbProtocol private constructor(
         } else {
             // A coincident disconnect is not proof that local I/O, evidence storage,
             // source validation or a peer's explicit rejection failed because of it.
+            operationReceipt.get()?.streamIssue = null
             onDiagnostic(error.stackTraceToString())
             onLog(detail)
         }
@@ -335,6 +347,7 @@ class AdbProtocol private constructor(
     // ─── ПОДКЛЮЧЕНИЕ ─────────────────────────────────────────────────────────
 
     fun connect(): Boolean {
+        shuttingDown = false
         cancelled = false
         dispatcherTransportFailed = false
         lastDispatcherSnapshot = null
@@ -1027,7 +1040,7 @@ class AdbProtocol private constructor(
                     if (!ok) {
                         val detail = "⚠️ adb push: atomic publication was not confirmed; inspect $target before retrying"
                         val observed = operationReceipt.get()
-                        if (observed != null && (observed.failure != null || noteReaderFailure())) {
+                        if (observed != null && (observed.failure != null || observed.streamIssue != null || noteReaderFailure())) {
                             observed.publicationUnconfirmed = true
                             onDiagnostic(detail)
                         } else onLog(detail)
@@ -2583,7 +2596,7 @@ class AdbProtocol private constructor(
             // OPEN carries the command itself. An absent ACK does not prove it never ran.
             if (logOutput && !stoppedByUser) {
                 val detail = "❌ ADB shell outcome unknown. Command was not retried."
-                if (noteReaderFailure()) onDiagnostic(detail) else onLog(detail)
+                if (operationReceipt.get()?.streamIssue != null || noteReaderFailure()) onDiagnostic(detail) else onLog(detail)
             }
             return ShellResult("", "", null, false)
         }
@@ -2607,7 +2620,10 @@ class AdbProtocol private constructor(
             // Emit the exit line after the final unterminated stdout/stderr
             // fragment, never ahead of text still buffered in the decoder.
             if (logOutput && exitCode != null) {
-                if (exitCode != 0) operationReceipt.get()?.failure = null
+                if (exitCode != 0) operationReceipt.get()?.let {
+                    it.failure = null
+                    it.streamIssue = null
+                }
                 onLog("=== ADB SHELL EXIT: $exitCode ===")
             }
             val (stdout, stderr) = record.finish(exitCode, success, captureOutput)
@@ -2835,13 +2851,15 @@ class AdbProtocol private constructor(
 
     private fun openAdbStream(service: String, logOpen: Boolean = true): AdbStream? {
         clearExpectedRebootDisconnect()
+        // Discard the result of earlier optional probes as a new service begins.
+        operationReceipt.get()?.streamIssue = null
         val localId = allocateStreamId() ?: return null
         if (logOpen) onLog("-> adb open: $service")
         sendMessageInternal(A_OPEN, localId, 0, "$service\u0000".toByteArray(Charsets.UTF_8))
 
         while (!cancelled) {
             val header = readHeader(timeoutMs = 10_000) ?: run {
-                noteReaderFailure()
+                noteStreamIssue(StreamIssue.NO_ACK)
                 rememberUnacknowledgedOpen(localId)
                 if (!cancelled) onDiagnostic("❌ ADB stream did not respond: $service")
                 return null
@@ -2863,6 +2881,7 @@ class AdbProtocol private constructor(
                         continue
                     }
                     acknowledgeRemoteClose(localId, header.arg0)
+                    noteStreamIssue(StreamIssue.PEER_CLOSED)
                     onDiagnostic("❌ ADB stream closed by the device: $service")
                     return null
                 }
@@ -2971,6 +2990,7 @@ class AdbProtocol private constructor(
                     val buffered = pendingByteCount(stream)
                     val canInspect = allowBufferedEarlyClose && buffered > 0
                     val symbol = if (canInspect) "ℹ️" else "❌"
+                    if (!canInspect) noteStreamIssue(StreamIssue.PEER_CLOSED)
                     onDiagnostic("$symbol ADB stream closed during write local=${stream.localId}, " +
                         "expectedRemote=$expectedRemote, receivedRemote=${header.arg0}, " +
                         "payloadBytes=${payload.size}, bufferedResponseBytes=$buffered, " +
@@ -2984,7 +3004,7 @@ class AdbProtocol private constructor(
             }
         }
         if (!stoppedByUser) {
-            noteReaderFailure()
+            noteStreamIssue(StreamIssue.NO_ACK)
             onDiagnostic("❌ ADB stream: no ACK for WRTE local=${stream.localId}, remote=${stream.remoteId}, bytes=${payload.size}, pending=${pendingByteCount(stream)}, generation=${dispatcherGeneration.get()}")
         }
         return false
@@ -3012,7 +3032,10 @@ class AdbProtocol private constructor(
             if (stream.closed || cancelled) return null
 
             val header = readCommandHeader(allowIdleBeforeFrame && written == 0) ?: run {
-                if (!cancelled && isConnected) onDiagnostic("❌ ADB stream: data read timeout")
+                if (!cancelled && isConnected) {
+                    noteStreamIssue(StreamIssue.READ_TIMEOUT)
+                    onDiagnostic("❌ ADB stream: data read timeout")
+                }
                 return null
             }
             when (header.command) {
