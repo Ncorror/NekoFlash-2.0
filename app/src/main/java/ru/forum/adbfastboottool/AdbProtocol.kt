@@ -527,6 +527,9 @@ class AdbProtocol private constructor(
             return SideloadResult.NotInSideloadMode(peerMode)
         }
 
+        // Set the operation boundary before a potentially slow SAF open, not after:
+        // a Ctrl+C arriving while the provider opens must not be erased.
+        cancelled = false
         // SAF permissions and seekability must be verified before USB writes.
         val opened = try {
             source.open(resolver)
@@ -542,7 +545,10 @@ class AdbProtocol private constructor(
             return SideloadResult.Failed(SideloadFailureKind.FILE, "ZIP is empty or has unknown length")
         }
 
-        cancelled = false
+        if (cancelled) return opened.use {
+            if (isConnected) SideloadResult.Cancelled
+            else SideloadResult.Failed(SideloadFailureKind.TRANSPORT, "ADB transport disconnected before sideload OPEN")
+        }
         onLog("Starting ADB Sideload: ${source.displayName} ($fileSize bytes)")
         onProgress(0, "ADB Sideload · waiting for recovery requests")
 
