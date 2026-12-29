@@ -60,6 +60,11 @@ def certificates(work):
 
     self_signed("root")
     self_signed("other")
+    # Matching name, server EKU and validity: distrust is the only issue.
+    openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+            "-subj", "/CN=localhost", "-keyout", "self.key", "-out", "self.pem",
+            "-addext", "basicConstraints=critical,CA:false",
+            "-addext", "extendedKeyUsage=serverAuth", "-addext", "subjectAltName=IP:127.0.0.1")
     for ca in ("root", "other"):
         (work / (ca + ".index")).touch()
         (work / (ca + ".serial")).write_text("01\n")
@@ -168,11 +173,12 @@ def run(binary):
                 with serving(work, "valid", ipv6=True) as (_, port):
                     probe(f"https://[::1]:{port}/", True)
 
-        for cert in ("wrong", "expired", "unknown", "other"):
+        for cert in ("wrong", "expired", "unknown", "self"):
             with serving(work, cert) as (server, port):
                 url = f"https://127.0.0.1:{port}/"
                 probe(url, False, marker=b"tls handshake failed")
                 if cert == "wrong":
+                    probe(f"https://localhost:{port}/", False, marker=b"tls handshake failed")
                     with serving(work, None) as (redirect, other_port):
                         redirect.redirect = url
                         probe(f"http://127.0.0.1:{other_port}/redirect", False)
