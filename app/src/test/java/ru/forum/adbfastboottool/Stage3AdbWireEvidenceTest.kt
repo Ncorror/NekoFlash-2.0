@@ -20,7 +20,8 @@ class Stage3AdbWireEvidenceTest : WirelessDaemonFixture() {
         AdbKeyStore(temporary.newFolder()) {}, host, port, user::add, rawShellLogsDir = temporary.newFolder()
     ).apply {
         onDiagnostic = evidence::add
-        assertTrue(user.toString(), connect())
+        val connected = connect()
+        assertTrue(user.toString(), connected)
     }
 
     private fun startShell(input: DataInputStream, out: OutputStream): Packet {
@@ -61,6 +62,102 @@ class Stage3AdbWireEvidenceTest : WirelessDaemonFixture() {
                 assertFalse(user.toString(), user.any {
                     "no ACK for WRTE" in it || "SYNC DATA transfer failed" in it || "ADB reader stopped" in it
                 })
+            } finally { proto.disconnect() }
+        }
+    }
+
+    @Test fun peerClosesOnlyTheShellStreamNotTheTransport() {
+        val hold = CountDownLatch(1)
+        withWirelessServer(serve = { input, out ->
+            val refused = input.readPacket()
+            assertEquals("OPEN", refused.command)
+            out.sendPacket("CLSE", 3, refused.arg0)
+            assertEquals("CLSE", input.readPacket().command)
+            val ok = startShell(input, out)
+            out.sendPacket("WRTE", 2, ok.arg0, byteArrayOf(3, 1, 0, 0, 0, 0))
+            assertEquals("OKAY", input.readPacket().command)
+            out.sendPacket("CLSE", 2, ok.arg0)
+            assertEquals("CLSE", input.readPacket().command)
+            assertTrue(hold.await(10, TimeUnit.SECONDS))
+        }, banner = "device::features=shell_v2;") { host, port ->
+            val proto = protocol(host, port)
+            try {
+                val refused = proto.observeOperation { proto.runShellCommand("first") }
+                assertFalse(refused.success)
+                assertNull(refused.transportFailure)
+                assertEquals(AdbProtocol.StreamIssue.PEER_CLOSED, refused.streamIssue)
+                assertTrue(proto.isConnected)
+                val next = proto.observeOperation { proto.runShellCommand("second") }
+                assertTrue(next.success)
+                assertNull(next.streamIssue)
+                assertNull(next.transportFailure)
+                assertTrue(evidence.any { "ADB shell outcome unknown. Command was not retried." in it })
+            } finally { hold.countDown(); proto.disconnect() }
+        }
+    }
+
+    @Test fun noOpenReceiptIsDistinctFromLosingWifiAndNeverReplaysTheCommand() {
+        val finished = CountDownLatch(1)
+        withWirelessServer(serve = { input, _ ->
+            val open = input.readPacket()
+            assertEquals("shell,v2,raw:one-time-operation\u0000", open.payload)
+            assertTrue(finished.await(20, TimeUnit.SECONDS))
+            // The caller has returned from the positive ten-second OPEN deadline while TLS is live.
+        }, banner = "device::features=shell_v2;") { host, port ->
+            val proto = protocol(host, port)
+            try {
+                val result = proto.observeOperation { proto.runShellCommand("one-time-operation") }
+                assertFalse(result.success)
+                assertNull(result.transportFailure)
+                assertEquals(AdbProtocol.StreamIssue.NO_ACK, result.streamIssue)
+                assertTrue(proto.isConnected)
+                assertTrue(evidence.any { "ADB stream did not respond" in it })
+                assertFalse(user.any { "ADB stream did not respond" in it })
+            } finally { finished.countDown(); proto.disconnect() }
+        }
+    }
+
+    private fun emptyFileWithFullSyncReceipt(input: DataInputStream, out: OutputStream, id: Int) {
+        val open = input.readPacket()
+        assertEquals("sync:\u0000", open.payload)
+        out.sendPacket("OKAY", id, open.arg0)
+        assertTrue(input.readPacket().payload.startsWith("SEND"))
+        out.sendPacket("OKAY", id, open.arg0)
+        assertTrue(input.readPacket().payload.startsWith("DONE"))
+        out.sendPacket("OKAY", id, open.arg0)
+        out.sendPacket("WRTE", id, open.arg0, "OKAY\u0000\u0000\u0000\u0000")
+        assertEquals("OKAY", input.readPacket().command)
+        assertEquals("CLSE", input.readPacket().command)
+    }
+
+    @Test fun lostRenameReceiptRetainsTheConfirmedFirstFileAndRequiresTargetInspection() {
+        fun source(name: String) = AdbProtocol.PushSource(name, 0, 0) { ByteArray(0).inputStream() }
+        withWirelessServer(serve = { input, out ->
+            emptyFileWithFullSyncReceipt(input, out, 9)
+            val first = startShell(input, out)
+            assertTrue(first.payload.contains("mv -fT --"))
+            val receipt = (first.payload.trimEnd('\u0000').substringAfterLast("echo ") + "\n").toByteArray()
+            val frames = ByteBuffer.allocate(5 + receipt.size + 6).order(ByteOrder.LITTLE_ENDIAN)
+                .put(1).putInt(receipt.size).put(receipt).put(3).putInt(1).put(0).array()
+            out.sendPacket("WRTE", 2, first.arg0, frames)
+            assertEquals("OKAY", input.readPacket().command)
+            out.sendPacket("CLSE", 2, first.arg0)
+            assertEquals("CLSE", input.readPacket().command)
+            emptyFileWithFullSyncReceipt(input, out, 10)
+            val rename = input.readPacket()
+            assertTrue(rename.payload.contains("mv -fT --") && rename.payload.contains("second"))
+            // Peer may already have renamed the file. Do not retry or pretend it was untouched.
+        }, banner = "device::features=shell_v2;") { host, port ->
+            val proto = protocol(host, port)
+            try {
+                val result = proto.observeOperation { proto.pushDocuments(listOf(source("first"), source("second")), "/tmp") {} }
+                assertFalse(result.success)
+                assertEquals(AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED, result.transportFailure)
+                assertTrue(result.publicationUnconfirmed)
+                assertEquals(1, result.completedSources)
+                assertEquals(2, result.totalSources)
+                assertTrue(evidence.any { "publication was not confirmed" in it })
+                assertFalse(user.any { "publication was not confirmed" in it })
             } finally { proto.disconnect() }
         }
     }
