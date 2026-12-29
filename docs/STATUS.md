@@ -95,6 +95,26 @@ Second-stage implementations and automated regression scope (not a second physic
 
 Independent QA baseline reproduced seven failures on the exact 1029 tree (including cold competing stores, silent shell, stalled DATA cancellation, 4KiB maxdata, live Recovery pause, fsync descriptor leak and literal brace expansion); candidate host scenarios pass. New installed-app Binder/provider cases raise the unchanged strict test-count gate from 40 to 42 per emulator. Retest on hardware: first cold pairing with recorded category, Wi-Fi reconnect port rotation, 256 MiB pull cancellation during DATA/SHA/publication and subsequent resume, >4 GiB pull with SHA-256, quiet one-shot shell, quoted ADB/local Bash, full P1 smoke regression, slow provider/file selection/diagnostic export. Verify Recovery and Fastboot only on a designated safe test setup; no actual destructive phone operations performed by this development stage.
 
+## Beta 1 third stabilization stage · 30 December 2026
+
+[Draft #126](https://github.com/Ncorror/NekoFlash-2.0/pull/126) continues on `fix/beta1-p1-stabilization` from Engine 1035 / `0d29982350285b75e8b71894f6db3cf2adb46e58`. The [1035 CI run](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52617071048) passed all four jobs, including 703 JVM tests, strict Android Lint and 42 installed tests each on API 26 and 34. This commit remains the comparison and rollback point. Control branch `feature/terminal-engine-v3`, draft #125, `main` and signed release are unchanged. No merge or release publication is authorized.
+
+### Engine 1035 physical-device evidence
+
+User and Reina report Android 14/API 34 arm64-v8a host with POCO X3 Pro M2102J20SG (vayu, Android 12) target. These results belong to **1035**, not a later APK:
+
+- **Local terminal / USB ADB shell:** bundled Bash 5.2.37, brace expansion, loops, variables and sleep pass. Quoted ADB script with escaped variables works over USB; prior exit 127 does not reproduce. A 35-second silent command completes.
+- **Wi-Fi:** first pairing succeeds quickly; after disabling wireless debugging, reconnect succeeds without a new code. Both phones locked: all WIFI_BG_1 through WIFI_BG_120, WIFI_BG_DONE and exit 0 received; WakeLock acquired and released, no recorded reconnect during that test. WIFI_SLEEP_OK (exit 0) after idle.
+- **256 MiB pull / Ctrl+C:** three cancellations, approximately 0.15 s visible response on video, no earlier data-read timeout, connection remains usable. Checkpoints 42,467,328 / 49,020,928 / 60,817,408 bytes; final background transfer 268,435,456 bytes and independent SHA-256 match. Successful publication removes .part.
+- **Interrupted Wi-Fi push:** disabling debugging during 256 MiB send produces failure, never false success. Status becomes disconnected; terminal remains responsive, shell works after reconnect, no incomplete final file or staging remnants in the inspected folder. The user-facing duplicate diagnostics remain a usability defect.
+- **TLS / native images:** trusted example.com accepted; self-signed.badssl.com rejected with certificate verification failure and exit 1. check.sh 10/10 including lpunpack, simg2img, img2simg, integrity/round-trip and corrupt CRC rejection.
+- **Tools converter:** both directions, generated name, Open folder, reverse byte comparison, corrupt CRC rejection with Russian error and no invalid output. 44-byte Sparse FILL (NEKO) expands to exactly 5,368,709,120 bytes, SHA-256 `4b960ad3237a101ed12359177df4f61e91f1d372d10893f39402b68bb4148caf`; converting back yields byte-identical 44-byte Sparse. Background conversion succeeds (BACKGROUND_OK); collision produces -1. Cancelling a repeated 5 GiB conversion preserves previous outputs, creates no incomplete final file and leaves the .nekoflash-import-* directory empty.
+- **Remaining observations:** free-space readout temporarily shows 191.03 GiB after cancel despite filesystem reporting 194G and eventually returns to 193.8 GiB; RAW → Sparse progress describes processed input as written bytes; one Wi-Fi loss emits several internal and generic messages. The filesystem readings use different display units/rounding; the exact cause of the physical transient is not established by those readings alone.
+
+### Remaining hardware gate
+
+ADB transfer larger than 4 GiB (including verified length/SHA-256 and resume) and physical Fastboot are deferred until an intact USB cable is available. Reported earlier USB detach was due to faulty cable, not established application defect. The local 5 GiB image conversion is **not** evidence of >4 GiB ADB transfer. Other unaudited physical P1/P2 scenarios are not marked passed. Retest the changed converter space/progress and ADB/Fastboot error presentation, preserving actual stderr, partial-operation evidence and reconnect; verify USB detach with reliable hardware and read-only Fastboot queries first. Do not imply destructive operations were tested.
+
 ## Development snapshot
 
 ### DEV 968 and main · 20 December 2026
