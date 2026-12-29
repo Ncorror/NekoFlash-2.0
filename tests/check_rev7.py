@@ -80,7 +80,7 @@ reviewed_script_stabilization_vm_blob = '3292fcf7217904e8cab7250b29edda389451486
 native_device_shell_vm_blob = '3365c6ef56bcc35e2e3b67c300f7376757904856'
 # Includes the wireless result callback and session-bound browser navigation.
 # Beta1 P1: reviewed queue preflight, exact source pinning, service lifetime and transfer commit.
-p1_stabilized_vm_blob = 'cd69d23d540e1a35ab85902815a472dc87296726'
+p1_stabilized_vm_blob = '8dab452bb6e7a1bbaff0d5b401925fd315e03e2a'
 terminal_shell_local_workspace_vm_blobs = (p1_stabilized_vm_blob, 'c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
     # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
     '28fdb36c55273d63bd1426e663e9d4f60dcd7098',
@@ -326,6 +326,7 @@ if vm_blob == p1_stabilized_vm_blob:
     batch = (root/'app/src/main/java/ru/forum/adbfastboottool/PreparedFlashBatch.kt').read_text()
     assert batch.index('sources.getOrPut(key(step)) { prepare(index, step) }') < batch.index('preflight(i, step, sources.getValue(key(step)))') < batch.index('write(i, step, sources.getValue(key(step)))')
     assert 'batch.execute(resolved' in vm and 'prepared.sizeBytes != item.source.expectedSizeBytes' in vm
+    assert 'val nativeFormatter by lazy {' in vm and 'nativeFormatter.generate(spec, destination, cancel)' in vm
 else:
     assert 'ordered.forEachIndexed' in vm
 if vm_blob in workflow_followups_vm_blobs or vm_blob in terminal_shell_local_workspace_vm_blobs:

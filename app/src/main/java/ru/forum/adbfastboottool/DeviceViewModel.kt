@@ -2252,9 +2252,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     if (proto.inspectLogicalPartition(partition) == null) fail(text(R.string.rev11_fastboot_logical_info_failed, partition))
                 }
             }
-            val formatter = FastbootFilesystemFormatter(
-                BundledFilesystemTools.fromDirectory(File(getApplication<Application>().applicationInfo.nativeLibraryDir)),
-                nextData = AndroidImageExtents::nextData, log = ::log)
+            // Pure getvar/erase/flash plans do not require a filesystem formatter.
+            // Construct it only if preparation actually needs a generated image.
+            val nativeFormatter by lazy {
+                FastbootFilesystemFormatter(
+                    BundledFilesystemTools.fromDirectory(File(getApplication<Application>().applicationInfo.nativeLibraryDir)),
+                    nextData = AndroidImageExtents::nextData, log = ::log)
+            }
+            val formatter = FilesystemFormatter { spec, destination, cancel ->
+                nativeFormatter.generate(spec, destination, cancel)
+            }
             FastbootPlanExecutor(port, formatter, directory, { checkCancelled() }, ::log, sparseLimit) { detail ->
                 postOperationProgress(OperationProgress(text(R.string.notif_fastboot_command), -1, detail))
             }.run(steps)
