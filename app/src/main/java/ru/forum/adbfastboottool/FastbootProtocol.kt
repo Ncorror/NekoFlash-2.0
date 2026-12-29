@@ -22,6 +22,8 @@ class FastbootProtocol(
     private val onLogVerbose: (String) -> Unit = onLog,
     private val onProgress: (Int, String) -> Unit = { _, _ -> },
     private val preferredInterfaceIndex: Int? = null,
+    // Called on the protocol worker under transactionLock. The observer may only
+    // post/capture the event; transport teardown and operation locks belong to its owner.
     private val onSessionFailure: ((SessionFailure) -> Unit)? = null
 ) {
     private var connection: UsbDeviceConnection? = null
@@ -53,7 +55,11 @@ class FastbootProtocol(
 
     /** A broken session is not proof of physical detach. No receipt means the
      * command may have run; callers must not automatically repeat it. */
-    data class SessionFailure(val code: BrokenReasonCode, val commandMayHaveRun: Boolean)
+    data class SessionFailure(
+        val code: BrokenReasonCode,
+        val commandMayHaveRun: Boolean,
+        internal val cause: Throwable? = null
+    )
     @Volatile var sessionFailure: SessionFailure? = null
         private set
 
@@ -1080,10 +1086,12 @@ class FastbootProtocol(
             }
         } catch (e: Exception) {
             onLogVerbose("Fastboot fetch: ${e.stackTraceToString()}")
-            if (sessionFailure == null) {
+            // Output stream close/fsync/publication can itself fail, even after
+            // an earlier USB read failed. Never absorb this independent error.
+            if (sessionFailure?.cause !== e) {
                 onLog("❌ ERROR fastboot fetch: ${e.message ?: e.javaClass.simpleName}")
                 if (sessionState != SessionState.IDLE) markSessionBroken(
-                    "Local fetch output unavailable", causedByLocalInput = true)
+                    "Local fetch output unavailable", reportTransportIncident = false)
             }
             false
         } finally {
@@ -1342,7 +1350,7 @@ class FastbootProtocol(
 
                         if (result.cancelled) {
                             val message = result.message.ifBlank { "DATA transfer cancelled at offset=$absoluteOffset" }
-                            markSessionBroken(message)
+                            markSessionBroken(message, BrokenReasonCode.USER_CANCELLED_DURING_DATA)
                             return TransferResult(false, cancelled = true, message = message, bytesTransferred = totalSent)
                         }
                         if (result.bytesSent <= 0) {
@@ -1398,9 +1406,9 @@ class FastbootProtocol(
                 }
             }
         } catch (e: Exception) {
-            val message = "Read error during UsbRequest file transfer: ${e.message ?: e.javaClass.simpleName}"
+            val message = "Fastboot DATA transfer failed: ${e.message ?: e.javaClass.simpleName}"
             onLogVerbose(e.stackTraceToString())
-            markSessionBroken(message, causedByLocalInput = true)
+            markSessionBroken(message, reportTransportIncident = false)
             return TransferResult(false, message = message, bytesTransferred = totalSent)
         } finally {
             activeDataRequest = null
@@ -1409,7 +1417,7 @@ class FastbootProtocol(
 
         if (totalSent != totalBytes) {
             val message = "Transfer ended before the end of the file (${formatBytes(totalSent)}/${formatBytes(totalBytes)})"
-            markSessionBroken(message, causedByLocalInput = true)
+            markSessionBroken(message, reportTransportIncident = false)
             return TransferResult(false, message = message, bytesTransferred = totalSent)
         }
         return TransferResult(true, bytesTransferred = totalBytes)
@@ -1532,9 +1540,9 @@ class FastbootProtocol(
                 result.stage == NativeUsbfsBackend.STAGE_OPEN
             val aborted = result.stage == NativeUsbfsBackend.STAGE_CANCELLED
             markSessionBroken(message, if (aborted) BrokenReasonCode.USER_CANCELLED_DURING_DATA
-                else BrokenReasonCode.NATIVE_USBFS_FAILURE, causedByLocalInput = localInputFailure)
+                else BrokenReasonCode.NATIVE_USBFS_FAILURE, reportTransportIncident = !localInputFailure)
             attemptEndpointResetRecovery("Native USBFS wedge (${NativeUsbfsBackend.stageLabel(result.stage)})")
-            return TransferResult(false, message = message, bytesTransferred = result.bytesTransferred)
+            return TransferResult(false, cancelled = aborted, message = message, bytesTransferred = result.bytesTransferred)
         }
         if (result.bytesTransferred != totalBytes) {
             val message = "Native USBFS transferred an unexpected size: ${formatBytes(result.bytesTransferred)}/${formatBytes(totalBytes)}"
@@ -1603,7 +1611,7 @@ class FastbootProtocol(
                         } catch (error: RuntimeException) {
                             onLogVerbose("Fastboot USB DATA OUT at ${totalSent + offset}: ${error.stackTraceToString()}")
                             val message = "Fastboot USB DATA OUT failed at ${totalSent + offset}/$totalBytes bytes"
-                            markSessionBroken(message, BrokenReasonCode.USB_IO_ERROR)
+                            markSessionBroken(message, BrokenReasonCode.USB_IO_ERROR, cause = error)
                             return TransferResult(false, message = message, bytesTransferred = totalSent + offset)
                         }
                         val elapsedUs = (System.nanoTime() - callStartedNs) / 1_000L
@@ -1668,15 +1676,15 @@ class FastbootProtocol(
                 }
             }
         } catch (e: Exception) {
-            val message = "Sync file-transfer error: ${e.message ?: e.javaClass.simpleName}"
+            val message = "Fastboot sync DATA transfer failed: ${e.message ?: e.javaClass.simpleName}"
             onLogVerbose(e.stackTraceToString())
-            markSessionBroken(message, causedByLocalInput = true)
+            markSessionBroken(message, reportTransportIncident = false)
             return TransferResult(false, message = message, bytesTransferred = totalSent)
         }
 
         if (totalSent != totalBytes) {
             val message = "Sync transfer ended before the end of the file (${formatBytes(totalSent)}/${formatBytes(totalBytes)})"
-            markSessionBroken(message, causedByLocalInput = true)
+            markSessionBroken(message, reportTransportIncident = false)
             return TransferResult(false, message = message, bytesTransferred = totalSent)
         }
         onLog("✅ Sync-transfer completed: ${formatBytes(totalSent)}")
@@ -1698,7 +1706,9 @@ class FastbootProtocol(
         val queued = try {
             request.queue(buffer)
         } catch (e: Exception) {
+            onLogVerbose("UsbRequest.queue: ${e.stackTraceToString()}")
             return DataOutResult(
+                cancelled = cancelled,
                 message = "UsbRequest.queue exception: ${throwableSummary(e)}, offset=$absoluteOffset, " +
                     "requested=$requested, $endpointInfo"
             )
@@ -1712,9 +1722,11 @@ class FastbootProtocol(
         val completed = try {
             conn.requestWait(DATA_REQUEST_WATCHDOG_MS)
         } catch (e: Exception) {
+            onLogVerbose("UsbRequest.requestWait: ${e.stackTraceToString()}")
             request.cancel()
             val elapsedUs = (System.nanoTime() - queuedAt) / 1_000L
             return DataOutResult(
+                cancelled = cancelled,
                 message = "UsbRequest.requestWait exception: ${throwableSummary(e)}, offset=$absoluteOffset, " +
                     "requested=$requested, elapsed=${formatMicros(elapsedUs)}, watchdog=${DATA_REQUEST_WATCHDOG_MS}ms, $endpointInfo"
             )
@@ -1912,14 +1924,16 @@ class FastbootProtocol(
         code: BrokenReasonCode = classifyBrokenReason(reason),
         commandMayHaveRun: Boolean = sessionState == SessionState.COMMAND_SENT ||
             sessionState == SessionState.AWAITING_COMMAND_FINAL,
-        causedByLocalInput: Boolean = false
+        reportTransportIncident: Boolean = true,
+        cause: Throwable? = null
     ) {
         if (sessionState == SessionState.CLOSED) return
         if (sessionState != SessionState.BROKEN) {
             lastBrokenReasonCode = code
             // Publish before finishing the operation so a concurrent owner can
             // correlate the failure even if its completion races the callback.
-            val incident = if (causedByLocalInput) null else SessionFailure(code, commandMayHaveRun)
+            val incident = if (!reportTransportIncident || code == BrokenReasonCode.USER_CANCELLED_DURING_DATA) null
+                else SessionFailure(code, commandMayHaveRun, cause)
             sessionFailure = incident
             lastBrokenReason = reason.take(700)
             sessionState = SessionState.BROKEN
@@ -1982,7 +1996,8 @@ class FastbootProtocol(
             bulkWrite(cmdBytes, 0, cmdBytes.size, timeout)
         } catch (error: RuntimeException) {
             onLogVerbose("Fastboot USB command OUT: ${error.stackTraceToString()}")
-            markSessionBroken("Fastboot USB command OUT failed", BrokenReasonCode.USB_IO_ERROR, commandMayHaveRun = true)
+            markSessionBroken("Fastboot USB command OUT failed", BrokenReasonCode.USB_IO_ERROR,
+                commandMayHaveRun = true, cause = error)
             return false
         }
         val completedNs = System.nanoTime()
@@ -2025,7 +2040,7 @@ class FastbootProtocol(
             conn.bulkTransfer(input, buffer, buffer.size, timeoutMs)
         } catch (error: RuntimeException) {
             onLogVerbose("Fastboot USB response IN: ${error.stackTraceToString()}")
-            markSessionBroken("Fastboot USB response IN failed", BrokenReasonCode.USB_IO_ERROR)
+            markSessionBroken("Fastboot USB response IN failed", BrokenReasonCode.USB_IO_ERROR, cause = error)
             throw error
         }
         val completedNs = System.nanoTime()
@@ -2390,7 +2405,7 @@ class FastbootProtocol(
             } catch (error: RuntimeException) {
                 onLogVerbose("Fastboot USB fetch IN at $received: ${error.stackTraceToString()}")
                 markSessionBroken("Fastboot fetch IN failed ($received/$expectedBytes bytes)",
-                    BrokenReasonCode.USB_IO_ERROR, commandMayHaveRun = false)
+                    BrokenReasonCode.USB_IO_ERROR, commandMayHaveRun = false, cause = error)
                 return false
             }
             if (bytesRead <= 0) {

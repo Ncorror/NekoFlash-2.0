@@ -45,6 +45,7 @@ class P1IndependentFastbootWireTest {
         val ranges = mutableListOf<IntRange>()
         var failAfter: Int? = null
         var onCommand: (String) -> Unit = {}
+        var onData: () -> Unit = {}
         var nextCommandWriteResult: Int? = null
         var liveReplyOverride: String? = null
         var nextReadException: RuntimeException? = null
@@ -96,6 +97,7 @@ class P1IndependentFastbootWireTest {
                 if (remaining > 0) {
                     check(len <= remaining)
                     data.write(buf,off,len)
+                    onData()
                     remaining -= len
                     if (remaining == 0) { transfers += data.toByteArray(); text("OKAY") }
                     return len
@@ -200,6 +202,36 @@ class P1IndependentFastbootWireTest {
         assertNull(p.inspectLogicalPartition("boot"))
         assertEquals(listOf("getvar:is-logical:boot"), peer.commands)
         assertEquals(1, incidents.size)
+    }
+
+    @Test fun actualCancellationDuringFakeDataIsNotAReportedUsbFault() {
+        val incidents = mutableListOf<FastbootProtocol.SessionFailure>()
+        val (p, peer) = fixture(failed = incidents::add)
+        peer.maxDownload = 128 * 1024
+        peer.onData = { p.cancel() }
+        val payload = tmp.newFile().also { it.writeBytes(ByteArray(64 * 1024)) }
+        val result = p.flashPartitionDetailed("boot", payload)
+        assertFalse(result.success)
+        assertEquals(FastbootProtocol.FlashFailureKind.CANCELLED, result.failureKind)
+        assertTrue("accepted fake bytes stay visible", result.dataBytesTransferred > 0)
+        assertTrue(incidents.isEmpty())
+        assertNull(p.sessionFailure)
+        assertFalse(peer.commands.any { it.startsWith("flash:") })
+    }
+
+    @Test fun independentLocalFileFailureIsNotReportedAsDisconnect() {
+        val trace = mutableListOf<String>()
+        val incidents = mutableListOf<FastbootProtocol.SessionFailure>()
+        val (p, peer) = fixture(trace = trace::add, failed = incidents::add)
+        val payload = tmp.newFile().also { it.writeBytes(ByteArray(4096)) }
+        peer.onCommand = { if (it.startsWith("download:")) check(payload.delete()) }
+        val result = p.flashPartitionDetailed("boot", payload)
+        assertFalse(result.success)
+        assertTrue(result.message, result.message.contains(payload.name))
+        assertTrue(trace.any { it.contains("FileNotFoundException") || it.contains("NoSuchFileException") })
+        assertTrue(incidents.isEmpty())
+        assertNull(p.sessionFailure)
+        assertFalse(peer.commands.any { it.startsWith("flash:") })
     }
 
     @Test fun exactBackupFromNumericOnlyAndPrefixedHex() {
