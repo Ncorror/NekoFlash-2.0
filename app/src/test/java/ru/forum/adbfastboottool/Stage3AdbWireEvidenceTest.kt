@@ -162,6 +162,38 @@ class Stage3AdbWireEvidenceTest : WirelessDaemonFixture() {
         }
     }
 
+    @Test fun laterSocketEofCannotRewriteAnAlreadyDecodedShellExitReceipt() {
+        for ((code, invalidTail) in listOf(0 to false, 17 to false, 0 to true)) {
+            val caller = Thread.currentThread()
+            withWirelessServer(serve = { input, out ->
+                val open = startShell(input, out)
+                val exit = byteArrayOf(3, 1, 0, 0, 0, code.toByte())
+                out.sendPacket("WRTE", 2, open.arg0, if (invalidTail) exit + byteArrayOf(1, 7) else exit)
+                assertEquals("OKAY", input.readPacket().command)
+                // No sleeps standing in for protocol ordering: after the ACK, waiting
+                // for a *new* frame is proof the entire previous EXIT was decoded.
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                while (caller.stackTrace.none { it.className == AdbPacketDispatcher::class.java.name && it.methodName == "take" }) {
+                    assertTrue("consumer did not await stream close after EXIT", System.nanoTime() < deadline)
+                    Thread.yield()
+                }
+            }, banner = "device::features=shell_v2;") { host, port ->
+                val proto = protocol(host, port)
+                try {
+                    val result = proto.observeOperation { proto.runShellCommand("exit $code") }
+                    assertEquals(code == 0 && !invalidTail, result.success)
+                    if (invalidTail) {
+                        assertEquals(AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED, result.transportFailure)
+                        assertTrue(evidence.any { "incomplete buffered frame" in it })
+                    } else assertNull(result.transportFailure)
+                    assertNull(result.streamIssue)
+                    assertTrue(user.any { "ADB SHELL EXIT: $code" in it })
+                    assertEquals(AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED, proto.transportFailureCode)
+                } finally { proto.disconnect() }
+            }
+        }
+    }
+
     @Test fun shellStderrThatLooksLikeProtocolEvidenceRemainsUserOutput() {
         val text = "ADB stream: no ACK for WRTE local=1051, remote=1361"
         val hold = CountDownLatch(1)

@@ -135,6 +135,18 @@ class AdbProtocol private constructor(
         return true
     }
 
+    /** A fully decoded shell/v2 EXIT precedes the final stream CLSE. A later
+     * independent socket EOF must not erase the exit receipt. Neither truncation,
+     * a protocol fault nor a user stop becomes a successful command this way. */
+    private fun confirmedShellSuccess(exitCode: Int?): Boolean {
+        val lostAfterExit = !stoppedByUser && !shuttingDown && exitCode != null &&
+            when (transportFailureCode) {
+                AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED, AdbPacketDispatcher.FailureCode.USB_IN_FAILED -> true
+                else -> false
+            }
+        return ShellV2EarlyClosePolicy.succeeded(exitCode, cancelled && !lostAfterExit)
+    }
+
     private fun noteStreamIssue(issue: StreamIssue) {
         if (!stoppedByUser && !shuttingDown && !Thread.currentThread().isInterrupted && !noteReaderFailure()) {
             operationReceipt.get()?.streamIssue = issue
@@ -2312,7 +2324,7 @@ class AdbProtocol private constructor(
             onLog("=== ADB INTERACTIVE SHELL EXIT: $it ===")
         }
         if (exitCode == null && !noteReaderFailure() && !cancelled) onDiagnostic("❌ Interactive shell closed without a valid EXIT")
-        return ShellV2EarlyClosePolicy.succeeded(exitCode, cancelled)
+        return confirmedShellSuccess(exitCode)
         } finally {
             stdoutDisplay.finish()
             stderrDisplay.finish()
@@ -2649,7 +2661,7 @@ class AdbProtocol private constructor(
             while (!cancelled && (!stream.closed || pendingByteCount(stream) > 0)) {
                 val header = readShellPacketHeader(stream, allowIdle = allowCommandSilence)
                 if (header == null) {
-                    if (stream.closed && pendingByteCount(stream) > 0) {
+                    if (stream.partialFrame || (stream.closed && pendingByteCount(stream) > 0)) {
                         onDiagnostic("❌ shell_v2: incomplete buffered frame after peer close")
                         return result(false)
                     }
@@ -2693,7 +2705,7 @@ class AdbProtocol private constructor(
                 noteReaderFailure()
                 onDiagnostic("⚠️ shell_v2 finished without an exit packet")
             }
-            return result(ShellV2EarlyClosePolicy.succeeded(exitCode, cancelled))
+            return result(confirmedShellSuccess(exitCode))
         } catch (error: Exception) {
             operationError("❌ ADB shell/v2 failure or evidence storage error: ${error.message ?: error.javaClass.simpleName}", error)
             return try {
@@ -2800,7 +2812,8 @@ class AdbProtocol private constructor(
         val pending: ArrayDeque<ByteArray> = ArrayDeque(),
         var pendingOffset: Int = 0,
         var closed: Boolean = false,
-        var closeSent: Boolean = false
+        var closeSent: Boolean = false,
+        var partialFrame: Boolean = false
     )
 
     private data class ShellPacketHeader(val id: Int, val length: Int)
@@ -3015,6 +3028,10 @@ class AdbProtocol private constructor(
         val out = ByteArray(length)
         var written = 0
 
+        fun incomplete(): ByteArray? {
+            if (written != 0) stream.partialFrame = true
+            return null
+        }
         while (written < length) {
             while (stream.pending.isNotEmpty() && written < length) {
                 val first = stream.pending.first()
@@ -3029,18 +3046,18 @@ class AdbProtocol private constructor(
                 }
             }
             if (written >= length) break
-            if (stream.closed || cancelled) return null
+            if (stream.closed || cancelled) return incomplete()
 
             val header = readCommandHeader(allowIdleBeforeFrame && written == 0) ?: run {
                 if (!cancelled && isConnected) {
                     noteStreamIssue(StreamIssue.READ_TIMEOUT)
                     onDiagnostic("❌ ADB stream: data read timeout")
                 }
-                return null
+                return incomplete()
             }
             when (header.command) {
                 A_WRTE -> {
-                    val data = readData(header.dataLength) ?: return null
+                    val data = readData(header.dataLength) ?: return incomplete()
                     if (!packetTargetsLocalStream(header, stream.localId)) {
                         acknowledgeRemoteClose(header.arg1, header.arg0)
                         continue
@@ -3061,7 +3078,7 @@ class AdbProtocol private constructor(
                     }
                     stream.remoteId = header.arg0
                     closeAdbStream(stream)
-                    return null
+                    return incomplete()
                 }
                 else -> {
                     if (header.dataLength > 0) readData(header.dataLength)
@@ -3146,6 +3163,7 @@ class AdbProtocol private constructor(
         val id = raw[0].toInt() and 0xFF
         val length = ByteBuffer.wrap(raw, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
         if (length < 0 || length > MAX_PAYLOAD) {
+            stream.partialFrame = true
             onDiagnostic("❌ shell_v2: invalid length packet=$length")
             return null
         }
