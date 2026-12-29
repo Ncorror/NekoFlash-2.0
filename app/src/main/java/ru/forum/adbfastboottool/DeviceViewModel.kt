@@ -1152,9 +1152,17 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         failOperation(withTransferReceipt(detail, result.completedSources, result.totalSources, result.publicationUnconfirmed))
     }
 
-    private fun OperationContext.failFastbootResult(proto: FastbootProtocol, fallback: String): Nothing {
-        val failure = proto.sessionFailure ?: failOperation(fallback)
-        failTransport(fallback, TransportFailureNotices.Evidence(fastbootCause(failure)))
+    private fun OperationContext.failFastbootResult(proto: FastbootProtocol, fallback: String,
+                                                   summary: String? = null,
+                                                   failure: FastbootProtocol.SessionFailure? = proto.sessionFailure): Nothing {
+        if (failure == null) failOperation(summary?.let { text(R.string.link_detail, fallback, it) } ?: fallback)
+        failTransport(fallback, TransportFailureNotices.Evidence(fastbootCause(failure), stepSummary = summary))
+    }
+
+    private fun planStopSummary(completed: List<String>, current: String, skipped: List<String>): String {
+        val none = text(R.string.link_no_steps)
+        return text(R.string.link_plan_receipt, completed.joinToString(" → ").ifBlank { none }, current,
+            skipped.joinToString(" → ").ifBlank { none })
     }
 
     private fun postAdbProgress(percent: Int, detail: String) {
@@ -1506,12 +1514,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
                 if (proto.isSessionBroken) {
                     _connectionState.postValue(ConnectionState.ERROR)
-                    failOperation(text(R.string.notice_fastboot_lost))
+                    failFastbootResult(proto, text(R.string.notice_fastboot_lost))
                 }
             } else {
-                val message = text(R.string.error_no_fastboot)
-                log(message)
-                failOperation(message)
+                failOperation(text(R.string.error_no_fastboot))
             }
         }
     }
@@ -2386,8 +2392,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
 
-    private class FastbootWireFailure(val causeOfLoss: TransportFailureNotices.Cause, fallback: String) :
-        IOException(fallback) {
+    private class FastbootWireFailure(val causeOfLoss: TransportFailureNotices.Cause, fallback: String,
+                                      original: Throwable? = null) : IOException(fallback, original) {
         var summary: String? = null
         val evidence get() = TransportFailureNotices.Evidence(causeOfLoss, stepSummary = summary)
     }
@@ -2443,19 +2449,26 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val formatter = FilesystemFormatter { spec, destination, cancel ->
                 nativeFormatter.generate(spec, destination, cancel)
             }
-            FastbootPlanExecutor(port, formatter, directory, { checkCancelled() }, ::log, sparseLimit,
+            var stopSummary: String? = null
+            val executor = FastbootPlanExecutor(port, formatter, directory, { checkCancelled() }, ::log, sparseLimit,
                 onWireStop = { error, stop, detail ->
-                    if (error !is FastbootWireFailure) false else {
+                    if (error !is FastbootWireFailure && proto.sessionFailureFor(error) == null) false else {
                         logFileOnly(detail)
-                        val none = text(R.string.link_no_steps)
-                        error.summary = text(R.string.link_plan_receipt,
-                            stop.completed.joinToString(" → ").ifBlank { none }, stop.current,
-                            stop.skipped.joinToString(" → ").ifBlank { none })
+                        stopSummary = planStopSummary(stop.completed, stop.current, stop.skipped)
                         true
                     }
                 }) { detail ->
                 postOperationProgress(OperationProgress(text(R.string.notif_fastboot_command), -1, detail))
-            }.run(steps)
+            }
+            try {
+                executor.run(steps)
+            } catch (error: Exception) {
+                val wire = error as? FastbootWireFailure ?: proto.sessionFailureFor(error)?.let {
+                    FastbootWireFailure(fastbootCause(it), error.message ?: error.javaClass.simpleName, error)
+                } ?: throw error
+                wire.summary = stopSummary
+                throw wire
+            }
         } finally {
             if (needsImages && !directory.deleteRecursively()) log("Could not remove temporary Fastboot images: ${directory.name}")
         }
@@ -2472,11 +2485,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         ) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
-            if (!proto.sendCommand("set_active:$slot")) failOperation(text(R.string.rev11_slot_switch_failed, slot))
+            if (!proto.sendCommand("set_active:$slot")) failFastbootResult(proto, text(R.string.rev11_slot_switch_failed, slot))
             val actual = proto.getVar("current-slot")?.trim()?.removePrefix("_")
                 ?.lowercase(Locale.US)
             if (actual != slot) {
-                failOperation(text(R.string.rev11_slot_switch_unverified, slot, actual ?: text(R.string.device_bool_unknown)))
+                val message = text(R.string.rev11_slot_switch_unverified, slot, actual ?: text(R.string.device_bool_unknown))
+                if (actual == null && proto.sessionFailure != null) {
+                    failFastbootResult(proto, message, planStopSummary(listOf("set_active:$slot"), "getvar:current-slot", emptyList()))
+                }
+                failOperation(message)
             }
             proto.currentDiagnostics()?.let { _fastbootDiagnostics.postValue(it) }
             log("✅ " + text(R.string.rev11_slot_switch_verified, slot))
@@ -2487,7 +2504,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, commandAfterDownload), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.downloadAndRun(file, commandAfterDownload)) {
-                failOperation(text(R.string.rev11_fastboot_download_failed, commandAfterDownload))
+                failFastbootResult(proto, text(R.string.rev11_fastboot_download_failed, commandAfterDownload))
             }
         }
     }
@@ -2496,7 +2513,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (proto.inspectLogicalPartition(partition) == null) {
-                failOperation(text(R.string.rev11_fastboot_logical_info_failed, partition))
+                failFastbootResult(proto, text(R.string.rev11_fastboot_logical_info_failed, partition))
             }
         }
     }
@@ -2507,10 +2524,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val targets = proto.resolveSlotPartitionTargets(partition, slot)
-                ?: failOperation(text(R.string.notice_apply_slot, partition))
-            targets.forEach { target ->
+                ?: failFastbootResult(proto, text(R.string.notice_apply_slot, partition))
+            targets.forEachIndexed { index, target ->
                 val wire = "$wirePrefix:$target"
-                if (!proto.sendCommand(wire)) failOperation(text(R.string.notice_fastboot_command, wirePrefix, target))
+                val summary = { planStopSummary(targets.take(index), wire, targets.drop(index + 1)) }
+                val accepted = try { proto.sendCommand(wire) } catch (error: Exception) {
+                    val incident = proto.sessionFailureFor(error) ?: throw error
+                    failFastbootResult(proto, text(R.string.notice_fastboot_command, wirePrefix, target), summary(), incident)
+                }
+                if (!accepted) failFastbootResult(proto, text(R.string.notice_fastboot_command, wirePrefix, target), summary())
             }
         }
     }
@@ -2809,13 +2831,25 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 listOf(partition)
             } else {
                 proto.resolveSlotPartitionTargets(partition, slot)
-                    ?: failOperation(text(R.string.rev13_fastboot_slot_error, partition))
+                    ?: failFastbootResult(proto, text(R.string.rev13_fastboot_slot_error, partition))
             }
             val context = kotlinx.coroutines.currentCoroutineContext()
             prepareFlashSource(proto, source, expectedSizeBytes = expectedSizeBytes) { context.ensureActive() }.use { prepared ->
-                targets.forEach { target ->
-                    val result = flashPreparedImage(proto, target, prepared) { context.ensureActive() }
-                    if (!result.success) failOperation(formatFlashFailure(target, result))
+                targets.forEachIndexed { index, target ->
+                    var confirmed = 0
+                    fun summary() = text(R.string.link_detail,
+                        planStopSummary(targets.take(index), target, targets.drop(index + 1)),
+                        text(R.string.mass_flash_parts_confirmed, confirmed, prepared.image.partCount))
+                    val result = try {
+                        flashPreparedImage(proto, target, prepared, onPartConfirmed = { done, _ -> confirmed = done }) {
+                            context.ensureActive()
+                        }
+                    } catch (error: Exception) {
+                        val incident = proto.sessionFailureFor(error) ?: throw error
+                        failFastbootResult(proto, error.message ?: error.javaClass.simpleName, summary(), incident)
+                    }
+                    if (!result.success) failFastbootResult(proto, formatFlashFailure(target, result), summary(),
+                        failure = proto.sessionFailure.takeUnless { result.failureKind == FastbootProtocol.FlashFailureKind.VALIDATION })
                 }
             }
         }
@@ -3105,7 +3139,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
         val slotLabel = draft.slot?.let { " --slot=$it" }.orEmpty()
         startOperation(text(R.string.notif_flash_img), "Flash queue: ${ordered.size} item(s)$slotLabel. Do not disconnect the cable.", requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            fun failStep(index: Int, reason: String): Nothing {
+            fun failStep(index: Int, reason: String, incident: FastbootProtocol.SessionFailure? = null): Nothing {
                 val previous = synchronized(operationStepLock) { operationStepSnapshot.getOrNull(index) }
                 // A local cleanup error cannot retract a bootloader ACK. Preserve a completely
                 // confirmed row, or show the exact confirmed prefix beside a later failure.
@@ -3116,6 +3150,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     markOperationStep(index + 1, OperationStepStatus.FAILED, detail)
                 }
                 val summary = completeFlashQueueSteps(R.string.mass_flash_step_not_run)
+                if (incident != null) failTransport(reason, TransportFailureNotices.Evidence(fastbootCause(incident),
+                    stepSummary = summary))
                 failOperation("$reason\n$summary")
             }
 
@@ -3132,7 +3168,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 if (resolved != requested) publishQueueSteps(resolved)
                 val unresolved = resolved.indexOfFirst { it.target == null }
                 if (unresolved >= 0) {
-                    failStep(unresolved, text(R.string.rev13_fastboot_slot_error, resolved[unresolved].source.partition))
+                    failStep(unresolved, text(R.string.rev13_fastboot_slot_error, resolved[unresolved].source.partition),
+                        proto.sessionFailure)
                 }
                 val repeated = MassFlashPlan.repeatedTargets(resolved)
                 if (repeated.isNotEmpty()) log(text(R.string.mass_flash_repeated_targets, repeated.joinToString()))
@@ -3148,7 +3185,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             throw cancelled
                         } catch (error: Exception) {
                             failStep(index, text(R.string.rev24_source_unavailable, item.source.displayName,
-                                error.message ?: error.javaClass.simpleName))
+                                error.message ?: error.javaClass.simpleName), proto.sessionFailureFor(error))
                         }
                     }, preflight = { index, item, prepared ->
                         context.ensureActive()
@@ -3177,7 +3214,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             throw cancelled
                         } catch (error: Exception) {
                             context.ensureActive()
-                            failStep(index, text(R.string.mass_flash_step_error, target, error.message ?: error.javaClass.simpleName))
+                            val incident = proto.sessionFailureFor(error)
+                            if (incident?.commandMayHaveRun == true) {
+                                failFastbootResult(proto, error.message ?: error.javaClass.simpleName,
+                                    completeFlashQueueSteps(R.string.mass_flash_step_not_run), incident)
+                            }
+                            failStep(index, text(R.string.mass_flash_step_error, target, error.message ?: error.javaClass.simpleName),
+                                incident)
                         }
                         if (!result.success) {
                             context.ensureActive()
@@ -3187,9 +3230,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             }
                             if (result.stage in setOf(FastbootProtocol.FlashStage.SEND_FLASH, FastbootProtocol.FlashStage.WAIT_FLASH_FINAL)
                                 && result.failureKind in setOf(FastbootProtocol.FlashFailureKind.TRANSPORT, FastbootProtocol.FlashFailureKind.SESSION_BROKEN)) {
-                                failOperation("${formatFlashFailure(target, result)}\n${completeFlashQueueSteps(R.string.mass_flash_step_not_run)}")
+                                failFastbootResult(proto, formatFlashFailure(target, result),
+                                    completeFlashQueueSteps(R.string.mass_flash_step_not_run))
                             }
-                            failStep(index, formatFlashFailure(target, result))
+                            failStep(index, formatFlashFailure(target, result), proto.sessionFailure.takeUnless {
+                                result.failureKind == FastbootProtocol.FlashFailureKind.VALIDATION
+                            })
                         }
                         val diagnostics = proto.currentDiagnostics()
                         if (diagnostics != null) _fastbootDiagnostics.postValue(diagnostics)
@@ -3705,6 +3751,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val gen = operationGeneration.incrementAndGet()
             val id = UUID.randomUUID().toString()
             val admittedAdb = adbProtocol
+            val admittedFastboot = fastbootProtocol
             transportNotices.start(connectionGeneration.get(), id, failureAction)
             sideloadGuiAttemptId = null
             val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING)
@@ -3763,6 +3810,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     throw cancelled
                 } catch (error: Exception) {
                     val message = error.message ?: error.javaClass.simpleName
+                    admittedFastboot?.sessionFailureFor(error)?.let {
+                        transportNotices.failed(id, TransportFailureNotices.Evidence(fastbootCause(it)))
+                    }
                     result.set(OperationOutcome.Failed(message))
                     logFileOnly("Operation $id failed: ${error.stackTraceToString()}")
                 }
