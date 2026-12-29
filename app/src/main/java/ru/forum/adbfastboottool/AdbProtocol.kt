@@ -130,7 +130,7 @@ class AdbProtocol private constructor(
 
     private fun noteReaderFailure(): Boolean {
         val kind = transportFailureCode ?: return false
-        if (stoppedByUser) return false
+        if (stoppedByUser || shuttingDown) return false
         operationReceipt.get()?.failure = kind
         return true
     }
@@ -154,7 +154,7 @@ class AdbProtocol private constructor(
     }
 
     private fun recordWireFailure(error: WireFailure) {
-        if (!stoppedByUser) operationReceipt.get()?.failure = error.kind ?: transportFailureCode
+        if (!stoppedByUser && !shuttingDown) operationReceipt.get()?.failure = error.kind ?: transportFailureCode
         onDiagnostic(error.stackTraceToString())
     }
 
@@ -1187,7 +1187,7 @@ class AdbProtocol private constructor(
             }
             return completed == sources.size
         } catch (error: WireFailure) {
-            if (!stoppedByUser) operationReceipt.get()?.failure = error.kind ?: transportFailureCode
+            if (!stoppedByUser && !shuttingDown) operationReceipt.get()?.failure = error.kind ?: transportFailureCode
             throw error
         } finally {
             operationReceipt.get()?.let {

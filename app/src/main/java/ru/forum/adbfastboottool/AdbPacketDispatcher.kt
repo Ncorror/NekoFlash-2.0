@@ -31,7 +31,7 @@ class AdbPacketDispatcher(
     sealed class ReadResult {
         data class PacketReady(val packet: Packet) : ReadResult()
         object Timeout : ReadResult()
-        data class Failed(val code: FailureCode, val message: String, val cause: Throwable? = null) : ReadResult()
+        data class Failed @JvmOverloads constructor(val code: FailureCode, val message: String, val cause: Throwable? = null) : ReadResult()
         object Closed : ReadResult()
     }
 

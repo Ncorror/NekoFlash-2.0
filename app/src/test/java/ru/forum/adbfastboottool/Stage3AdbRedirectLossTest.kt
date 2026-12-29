@@ -16,8 +16,11 @@ import org.robolectric.shadows.ShadowStatFs
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class Stage3AdbRedirectLossTest : WirelessDaemonFixture() {
+    private enum class End { PEER_EOF, USER_STOP, TRANSPORT_SHUTDOWN }
+
     @Test fun interruptedCaptureKeepsPreviousTargetButUserStopCanPublishWithNoReplay() {
-        for (explicitStop in listOf(false, true)) {
+        for (end in End.entries) {
+            val explicitStop = end == End.USER_STOP
             val folder = temporary.newFolder()
             val target = folder.resolve("existing.txt").apply { writeText("old") }
             ShadowStatFs.registerStats(folder, 4096, 4096, 4096)
@@ -38,7 +41,7 @@ class Stage3AdbRedirectLossTest : WirelessDaemonFixture() {
                 out.sendPacket("WRTE", 2, open.arg0, frame(2, "err\n".toByteArray()))
                 assertEquals("OKAY", input.readPacket().command)
                 wroteOutput.countDown()
-                if (explicitStop) assertTrue(keepAlive.await(10, TimeUnit.SECONDS))
+                if (end != End.PEER_EOF) assertTrue(keepAlive.await(10, TimeUnit.SECONDS))
             }, banner = "device::features=shell_v2;") { host, port ->
                 val protocol = AdbProtocol(AdbKeyStore(temporary.newFolder()) {}, host, port, {}, rawShellLogsDir = temporary.newFolder())
                 val worker = Executors.newSingleThreadExecutor()
@@ -50,7 +53,14 @@ class Stage3AdbRedirectLossTest : WirelessDaemonFixture() {
                         }
                     }
                     assertTrue(wroteOutput.await(5, TimeUnit.SECONDS))
-                    if (explicitStop) protocol.cancel()
+                    when (end) {
+                        End.USER_STOP -> protocol.cancel()
+                        End.TRANSPORT_SHUTDOWN -> {
+                            protocol.cancelForTransportShutdown()
+                            protocol.cancel() // later generic service hook is not a user decision
+                        }
+                        End.PEER_EOF -> Unit
+                    }
                     val outcome = task.get(10, TimeUnit.SECONDS)
                     assertEquals(explicitStop, outcome.success)
                     if (explicitStop) {
@@ -58,7 +68,9 @@ class Stage3AdbRedirectLossTest : WirelessDaemonFixture() {
                         assertArrayEquals(bytes, target.readBytes())
                         assertTrue(folder.listFiles().orEmpty().none { it.name.endsWith(".partial") })
                     } else {
-                        assertEquals(AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED, outcome.transportFailure)
+                        if (end == End.PEER_EOF) {
+                            assertEquals(AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED, outcome.transportFailure)
+                        } else assertNull(outcome.transportFailure)
                         assertEquals("old", target.readText())
                         val partial = folder.listFiles().orEmpty().single { it.name.endsWith(".partial") }
                         assertArrayEquals(bytes, partial.readBytes())
