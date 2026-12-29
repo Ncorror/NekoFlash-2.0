@@ -11,19 +11,21 @@ image = (java / 'FastbootFlashImage.kt').read_text()
 executor = (java / 'FastbootPlanExecutor.kt').read_text()
 # Four entry points share one transfer/preflight function after script support:
 # interactive Fastboot, Quick, queue, and the script Fastboot bridge.
-assert vm.count('flashImage(proto,') == 4, 'Terminal, Quick, queue and script bridge must share resparse preparation'
-assert 'flashImage(proto, targetPartition, FirmwareSource.WorkspaceFile' in vm
+assert vm.count('flashPreparedImage(proto,') == 4, 'Terminal, Quick, queue and script bridge must share resparse preparation'
+assert 'prepareFlashSource(proto, FirmwareSource.WorkspaceFile(patchedVbmeta ?: image),' in vm
 assert 'proto.flashPartitionDetailed(partition, part)' in vm
-assert 'proto.flashPartitionDetailed(partition, source, app.contentResolver)' in vm
+assert 'proto.flashPartitionDetailed(partition, prepared)' in vm
+assert 'PreparedFlashSource.prepare(' in executor and 'PreparedFlashSource.prepare(' in vm
 # REV45 extracts the same conservative check into a shared helper so the
 # lint exception applies only at the actual host-space preflight.
 preflight = (java / 'StoragePreflight.kt').read_text()
 assert 'require(hasImmediateSparseSpace(directory, image.largestPartBytes))' in vm
-assert 'hasImmediateSparseSpace(directory, image.largestPartBytes)' in executor
+assert 'hasImmediateSparseSpace(directory, packetPeak)' in executor
 assert 'directory.usableSpace >= requiredBytes' in preflight
 assert 'StorageManager' in preflight and 'guaranteed allocation' in preflight
 assert 'sparseProgress = null' in vm and 'rev23_image_part' in vm
-assert 'FastbootFlashImage.prepare(it, max, sparseLimit, checkCancelled)' in executor
+assert 'FastbootFlashImage.prepare(opened, deviceMax, sparseLimit, checkCancelled)' in (java/'PreparedFlashSource.kt').read_text()
+assert executor.index('PreparedFlashSource.prepare(') < executor.index('prepared.forEachIndexed')
 assert 'prepared.filter { it.payload != null }.distinctBy { it.payload to it.flash }' in executor
 assert 'ByteArray(COPY_BYTES)' not in image  # buffers shrink for small extents
 assert 'private const val COPY_BYTES = 1024 * 1024' in image

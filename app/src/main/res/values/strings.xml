@@ -716,7 +716,7 @@ This cannot be undone.</string>
     <string name="rev12_sideload_failed">ADB Sideload error (%1$s): %2$s.</string>
     <string name="rev12_sideload_saf_unsupported">The document cannot be read directly. Use Settings → Import file to workspace, then select the copied ZIP for Sideload.</string>
     <string name="rev13_fastboot_slot_error">Cannot resolve the Fastboot slot for partition %1$s.</string>
-    <string name="rev13_direct_saf_failed">Cannot flash the selected document directly. The provider may not support random access or Native USBFS may be unavailable. Choose an image from the NekoFlash workspace instead.</string>
+    <string name="rev13_direct_saf_failed">Cannot prepare the selected document for flashing: %1$s. Check document access and free private storage, or choose another image.</string>
     <string name="rev13_picker_no_document">Android did not return a selected image.</string>
     <string name="rev13_unnamed_image">selected-image.img</string>
     <string name="rev13_image_selected">Fastboot image selected: %1$s (direct Android document source).</string>

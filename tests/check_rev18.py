@@ -28,7 +28,11 @@ assert any(marker in vm for marker in (
     "expectedSizeBytes = item.selection.expectedSizeBytes",
     "expectedSizeBytes = item.source.expectedSizeBytes",
 ))
-assert "requireSize(opened.sizeBytes)" in vm
+prepared = (java / "PreparedFlashSource.kt").read_text()
+assert "PreparedFlashSource.prepare(" in vm
+assert "require(size > 0 && (expectedSizeBytes == null || size == expectedSizeBytes))" in prepared
+assert prepared.index("snapshot.write(block)") < prepared.index("FastbootFlashImage.prepare(opened,")
+assert "FastbootFetchPolicy.saveVerified(" in fastboot
 a = "{http://schemas.android.com/apk/res/android}"
 layout = ET.parse(root / "app/src/main/res/layout/activity_main.xml").getroot()
 for name in ("usbHeader", "bottomNavigation", "consoleHeader", "consoleInputBar"):

@@ -720,7 +720,7 @@
     <string name="rev12_sideload_failed">Ошибка ADB Sideload (%1$s): %2$s.</string>
     <string name="rev12_sideload_saf_unsupported">Документ нельзя прочитать напрямую. Откройте Настройки → Импорт в рабочую папку, затем выберите скопированный ZIP для Sideload.</string>
     <string name="rev13_fastboot_slot_error">Не удалось определить слот Fastboot для раздела %1$s.</string>
-    <string name="rev13_direct_saf_failed">Нельзя прошить выбранный документ напрямую. Провайдер может не поддерживать произвольное чтение или недоступен Native USBFS. Выбери образ из рабочей папки NekoFlash.</string>
+    <string name="rev13_direct_saf_failed">Не удалось подготовить выбранный документ к прошивке: %1$s. Проверь доступ к документу и свободное место во внутреннем хранилище или выбери другой образ.</string>
     <string name="rev13_picker_no_document">Android не вернул выбранный образ.</string>
     <string name="rev13_unnamed_image">selected-image.img</string>
     <string name="rev13_image_selected">Выбран образ Fastboot: %1$s (напрямую из документов Android).</string>

@@ -79,7 +79,9 @@ reviewed_kotlin_warning_cleanup_vm_blob = '928a7fc2118ac8962fbd7d8700cc56d61c4b4
 reviewed_script_stabilization_vm_blob = '3292fcf7217904e8cab7250b29edda389451486f'
 native_device_shell_vm_blob = '3365c6ef56bcc35e2e3b67c300f7376757904856'
 # Includes the wireless result callback and session-bound browser navigation.
-terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
+# Beta1 P1: reviewed queue preflight, exact source pinning, service lifetime and transfer commit.
+p1_stabilized_vm_blob = 'cd69d23d540e1a35ab85902815a472dc87296726'
+terminal_shell_local_workspace_vm_blobs = (p1_stabilized_vm_blob, 'c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
     # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
     '28fdb36c55273d63bd1426e663e9d4f60dcd7098',
     # App-localized terminal clear notice on Android 8–12. Verify the one-line delta too.
@@ -223,7 +225,12 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         assert 'internal fun submitLocalTerminalScriptCommand(' in vm
         assert 'prepareFastbootSession = false' in vm
         assert 'requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT' in vm
-        assert 'localScriptExecutionActive' in vm and 'cancelActiveOperation()' in vm
+        if vm_blob == p1_stabilized_vm_blob:
+            assert 'callbackLifetime: Job' in vm and 'lifetime.ensureActive()' in vm
+            assert 'cancelUiOwnedTerminalJobs()' in vm and 'cancelActiveOperation()' in vm
+            assert 'localScriptExecutionActive' not in vm
+        else:
+            assert 'localScriptExecutionActive' in vm and 'cancelActiveOperation()' in vm
         assert 'private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)' in vm
         assert 'confirmDelete = ::requestLocalDelete' in vm
         assert 'FastbootVbmeta.createPatchedCopy(' in vm
@@ -314,10 +321,16 @@ elif vm_blob != expected_blob:
     assert git_blob_sha(protected_vm) == expected_blob, (
         'DeviceViewModel changed outside the reviewed REV31 evidence path'
     )
-assert 'queue.sortedBy' not in vm and 'ordered.forEachIndexed' in vm
+assert 'queue.sortedBy' not in vm
+if vm_blob == p1_stabilized_vm_blob:
+    batch = (root/'app/src/main/java/ru/forum/adbfastboottool/PreparedFlashBatch.kt').read_text()
+    assert batch.index('sources.getOrPut(key(step)) { prepare(index, step) }') < batch.index('preflight(i, step, sources.getValue(key(step)))') < batch.index('write(i, step, sources.getValue(key(step)))')
+    assert 'batch.execute(resolved' in vm and 'prepared.sizeBytes != item.source.expectedSizeBytes' in vm
+else:
+    assert 'ordered.forEachIndexed' in vm
 if vm_blob in workflow_followups_vm_blobs or vm_blob in terminal_shell_local_workspace_vm_blobs:
     assert 'val ordered = draft.items' in vm and 'MassFlashPlan.resolve(draft)' in vm
-    assert 'resolved.forEachIndexed' in vm and 'publishQueueSteps(resolved)' in vm
+    assert ('batch.execute(resolved' in vm if vm_blob == p1_stabilized_vm_blob else 'resolved.forEachIndexed' in vm) and 'publishQueueSteps(resolved)' in vm
     assert 'proto.resolveSlotPartitionTargets(partition, slot)' in vm
 elif vm_blob in mass_flash_slots_vm_blobs:
     assert 'val ordered = items.filter' in vm and 'ordered.flatMapIndexed' in vm

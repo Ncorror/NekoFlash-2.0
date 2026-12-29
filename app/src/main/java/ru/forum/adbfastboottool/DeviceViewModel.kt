@@ -2607,8 +2607,18 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         sparseLimit: Long = 0, expectedSizeBytes: Long? = null, checkCancelled: () -> Unit): PreparedFlashSource {
         val app = getApplication<Application>()
         postOperationProgress(OperationProgress(text(R.string.notif_flash_img), -1, text(R.string.rev23_preparing_image, source.displayName)))
-        return PreparedFlashSource.prepare(source.displayName, app.cacheDir, proto.hostDownloadLimitBytes(),
-            sparseLimit, expectedSizeBytes, checkCancelled) { source.open(app.contentResolver) }
+        return try {
+            PreparedFlashSource.prepare(source.displayName, app.cacheDir, proto.hostDownloadLimitBytes(),
+                sparseLimit, expectedSizeBytes, checkCancelled) { source.open(app.contentResolver) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (source is FirmwareSource.SafDocument) {
+                throw java.io.IOException(text(R.string.rev13_direct_saf_failed,
+                    error.message ?: error.javaClass.simpleName), error)
+            }
+            throw error
+        }
     }
 
     /** Every entry point transfers from the same prepared image. */
