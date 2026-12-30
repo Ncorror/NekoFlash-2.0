@@ -20,7 +20,7 @@ args = parser.parse_args()
 if args.mib <= 0 or args.repeats <= 0:
     parser.error("mib and repeats must be positive")
 total = args.mib * 1024**2
-modes = ("legacy", "wifi_no_cursor_control", "wifi", "usb")
+modes = ("legacy", "wifi_no_cursor_control", "wifi_cursor_each_control", "wifi", "usb")
 samples = {name: [] for name in modes}
 
 
@@ -51,7 +51,8 @@ with tempfile.TemporaryDirectory(prefix="neko-pull-bench-", dir=args.directory) 
 
     def run(mode):
         pos = data_syncs = cursor_syncs = 0
-        journaled = mode in ("usb", "wifi")
+        journaled = mode in ("usb", "wifi", "wifi_cursor_each_control")
+        last_cursor = 0
         started = time.monotonic_ns()
         with dst.open("xb") as out:
             if journaled:
@@ -75,8 +76,9 @@ with tempfile.TemporaryDirectory(prefix="neko-pull-bench-", dir=args.directory) 
                 os.fsync(out.fileno())
                 data_syncs += 1
                 pos += length
-                if journaled:
+                if journaled and (mode != "wifi" or last_cursor == 0 or pos == total or pos - last_cursor >= 15 * 256 * 1024):
                     commit(pos)
+                    last_cursor = pos
                     cursor_syncs += 1
         if journaled:
             cursor.unlink()
@@ -87,9 +89,10 @@ with tempfile.TemporaryDirectory(prefix="neko-pull-bench-", dir=args.directory) 
         print(f"{mode}: {elapsed:.3f}s {args.mib/elapsed:.2f} MiB/s dataSync={data_syncs} cursorSync={cursor_syncs}", flush=True)
         return elapsed
 
-    # Alternate forward/reverse order to limit cache warmup order effects.
+    # Rotate first position; a complete five-round cycle covers every ordinal position.
     for i in range(args.repeats):
-        for mode in (modes if i % 2 == 0 else modes[::-1]):
+        offset = i % len(modes)
+        for mode in modes[offset:] + modes[:offset]:
             samples[mode].append(run(mode))
     for mode, times in samples.items():
         median = statistics.median(times)

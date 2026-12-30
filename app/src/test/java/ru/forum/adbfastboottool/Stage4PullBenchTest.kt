@@ -154,7 +154,7 @@ class Stage4PullBenchTest : Stage4PullWireFixture() {
                 assertEquals(256 * 1024, resumedAt)
                 assertArrayEquals(source, dst.readBytes())
                 assertEquals(2, diag.count { it.startsWith("ADB Pull profile:") })
-                assertTrue(diag.any { "result=success" in it && "helpers=63 " in it && "dataFsyncs=63 " in it && "cursorFsyncs=63 " in it })
+                assertTrue(diag.any { "result=success" in it && "helpers=63 " in it && "dataFsyncs=63 " in it && "cursorFsyncs=5 " in it })
                 assertFalse(diag.any { "read timeout" in it })
             } finally { release.countDown(); p.disconnect(); exec.shutdownNow() }
         }

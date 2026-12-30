@@ -1499,42 +1499,52 @@ class AdbProtocol private constructor(
                     transferProgress("pull", "transfer", bytes, stableStat.size)
                     onProgress(percent, "Pull $bytes/${stableStat.size} bytes")
                 }
-                while (!cancelled) {
-                    transferGate.check(checkCancelled)
-                    val range = AdbCheckpointedPullPolicy.nextRange(stableStat.size, committed, wireless = isWireless) ?: break
-                    raf.seek(range.offset)
-                    var durable = false
-                    try {
-                        if (!pullShellV2Range(remotePath, writer, range, checkCancelled, probe, ::meter)) return false
+                val recovery = AdbPullCommitWindow(committed, stableStat.size, isWireless, ::cursorAt)
+                try {
+                    while (!cancelled) {
                         transferGate.check(checkCancelled)
-                        writer.flush()
-                        val syncStarted = System.nanoTime()
-                        try { raf.fd.sync() } finally { probe.syncNs += System.nanoTime() - syncStarted }
-                        probe.syncs++
-                        cursorAt(range.offset + range.length)
-                        probe.durable = range.offset + range.length
-                        durable = true
-                    } finally {
-                        // Includes thrown IO/cancel, not just a false return. A partial
-                        // last range must never invalidate earlier durable checkpoints.
-                        if (!durable) {
-                            try {
-                                raf.setLength(range.offset)
-                                raf.fd.sync()
-                                if (range.offset > 0) onLog("ℹ️ adb pull: durable checkpoint retained at ${range.offset} bytes")
-                            } catch (rollback: IOException) {
-                                onLog("❌ adb pull: could not roll back incomplete checkpoint range: ${rollback.message}")
+                        val range = AdbCheckpointedPullPolicy.nextRange(stableStat.size, committed, wireless = isWireless) ?: break
+                        raf.seek(range.offset)
+                        var durable = false
+                        try {
+                            if (!pullShellV2Range(remotePath, writer, range, checkCancelled, probe, ::meter)) return false
+                            transferGate.check(checkCancelled)
+                            writer.flush()
+                            recovery.accept(range.offset + range.length) {
+                                val syncStarted = System.nanoTime()
+                                try { raf.fd.sync() } finally { probe.syncNs += System.nanoTime() - syncStarted }
+                                probe.syncs++
+                            }
+                            durable = true
+                        } finally {
+                            // Includes thrown IO/cancel, not just a false return. A partial
+                            // last range must never invalidate earlier durable checkpoints.
+                            if (!durable) {
+                                try {
+                                    raf.setLength(range.offset)
+                                    raf.fd.sync()
+                                    if (range.offset > 0) onLog("ℹ️ adb pull: durable checkpoint retained at ${range.offset} bytes")
+                                } catch (rollback: IOException) {
+                                    onLog("❌ adb pull: could not roll back incomplete checkpoint range: ${rollback.message}")
+                                }
                             }
                         }
-                    }
 
-                    val previous = committed
-                    committed = range.offset + range.length.toLong()
-                    val previousProgress = ((previous * 100L) / stableStat.size).toInt().coerceAtMost(100)
-                    val progress = ((committed * 100L) / stableStat.size).toInt().coerceAtMost(100)
-                    if (onTransferProgress == null && (progress >= 100 || progress / 10 != previousProgress / 10)) {
-                        onLog("adb pull: " + progress + "% (" + committed + "/" + stableStat.size + " bytes)")
+                        val previous = committed
+                        committed = range.offset + range.length.toLong()
+                        val previousProgress = ((previous * 100L) / stableStat.size).toInt().coerceAtMost(100)
+                        val progress = ((committed * 100L) / stableStat.size).toInt().coerceAtMost(100)
+                        if (onTransferProgress == null && (progress >= 100 || progress / 10 != previousProgress / 10)) {
+                            onLog("adb pull: " + progress + "% (" + committed + "/" + stableStat.size + " bytes)")
+                        }
                     }
+                } finally {
+                    try { recovery.retainOnStop() } catch (meta: IOException) {
+                        // Keep the original operation/cancel error. On retry the older cursor
+                        // trims this tail; never infer resumability from the visible file length.
+                        onDiagnostic("ADB pull: retained earlier checkpoint after metadata failure: ${meta.message}")
+                    }
+                    probe.durable = recovery.saved
                 }
 
                 if (cancelled) {

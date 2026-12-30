@@ -35,4 +35,19 @@ class AdbPullCursorTest {
         c.clear()
         assertEquals(0, cursor(f).recover(7 * unit + 12)) // initial invalid legacy checkpoint
     }
+
+    @Test fun failedRealAtomicCursorUpdateKeepsPreviousRecordAndUnownedEntry() {
+        val f = folder.newFile()
+        val c = cursor(f)
+        assertEquals(unit, c.recover(unit))
+        val stage = File(f.parentFile, f.name + ".cursor-new")
+        assertTrue(stage.mkdir()) // deterministic CREATE_NEW failure even as root
+        try {
+            c.persist(2 * unit)
+            fail("must not replace pre-existing staging path")
+        } catch (_: java.io.IOException) { /* expected */ }
+        assertTrue(stage.isDirectory)
+        assertTrue(stage.delete())
+        assertEquals(unit, cursor(f).recover(2 * unit))
+    }
 }

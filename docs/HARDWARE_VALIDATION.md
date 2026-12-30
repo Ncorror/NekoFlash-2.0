@@ -43,7 +43,7 @@ On POCO F7/onyx host, long inbound ADB traffic can intermittently fail with a re
 
 Production robustness:
 - large normal-Android Pull starts with a 256 KiB durable range, then uses ranges up to 4 MiB on USB; Wi-Fi retains 256 KiB verified ranges; legacy aligned checkpoints remain readable;
-- only complete ranges advance the cursor: verify shell EXIT and byte count, sync data, then atomically replace a synced 16-byte cursor; process interruptions cannot promote an in-flight aligned tail;
+- verify each shell EXIT and exact byte count before syncing data. An atomic, synced 16-byte cursor marks the first range, periodic durable positions, the final range and the last confirmed range on an orderly interruption. On Wi-Fi, group up to 15 verified 256 KiB ranges per metadata sync: an abrupt process death can replay at most 3.75 MiB, never promote an unconfirmed tail;
 - a failed packet/range is not replayed blindly;
 - after manual reconnect, the same Pull can resume from the durable checkpoint;
 - final file publication requires source recheck and SHA-256 equality.
