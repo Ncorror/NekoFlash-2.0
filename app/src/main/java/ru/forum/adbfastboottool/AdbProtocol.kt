@@ -183,6 +183,7 @@ class AdbProtocol private constructor(
     @Volatile private var stoppedByUser = false
     @Volatile private var shuttingDown = false
     private val transferGate = AdbTransferGate()
+    @Volatile private var activePullProbe: AdbPullProbe? = null
     private var cancelled: Boolean
         get() = transferGate.cancelled
         set(value) {
@@ -1228,6 +1229,25 @@ class AdbProtocol private constructor(
     }
 
     private fun pullFileSingle(remotePath: String, localFile: File, expectedSize: Long?, checkCancelled: () -> Unit): Boolean {
+        val probe = AdbPullProbe()
+        activePullProbe = probe
+        var succeeded = false
+        try {
+            succeeded = pullFileMeasured(remotePath, localFile, expectedSize, checkCancelled, probe)
+            return succeeded
+        } finally {
+            activePullProbe = null
+            val result = when {
+                succeeded -> "success"
+                stoppedByUser -> "cancelled"
+                else -> "incomplete"
+            }
+            onDiagnostic(probe.summary(if (isWireless) "wifi" else "usb", peerMaxPayloadSize, MAX_PAYLOAD, result))
+        }
+    }
+
+    private fun pullFileMeasured(remotePath: String, localFile: File, expectedSize: Long?,
+                                 checkCancelled: () -> Unit, probe: AdbPullProbe): Boolean {
         val size = expectedSize ?: return pullFileSingleSync(remotePath, localFile, expectedSize, checkCancelled)
         // A v1 lstat is uint32. Never schedule ranges/checkpoints from its
         // low bits (e.g. 4 GiB + 16 MiB would look exactly like 16 MiB).
@@ -1261,7 +1281,10 @@ class AdbProtocol private constructor(
 
         transferGate.check(checkCancelled)
         transferProgress("pull", "remote_sha256", 0, size)
-        val remoteSha256 = remoteSha256(remotePath, size)
+        probe.path = "checkpoint"
+        val hashStarted = System.nanoTime()
+        val remoteSha256 = try { remoteSha256(remotePath, size) }
+            finally { probe.remoteHashNs += System.nanoTime() - hashStarted }
         transferGate.check(checkCancelled)
         if (remoteSha256 == null) {
             if (!isConnected) return false
@@ -1269,7 +1292,7 @@ class AdbProtocol private constructor(
             return pullFileSingleSync(remotePath, localFile, expectedSize, checkCancelled)
         }
 
-        return pullFileCheckpointed(remotePath, localFile, stableStat, remoteSha256, checkCancelled)
+        return pullFileCheckpointed(remotePath, localFile, stableStat, remoteSha256, checkCancelled, probe)
     }
 
     private fun pullFileSingleSync(remotePath: String, localFile: File, expectedSize: Long?, checkCancelled: () -> Unit): Boolean {
@@ -1287,10 +1310,16 @@ class AdbProtocol private constructor(
             onLog("Remote file size: $expectedSize bytes")
         }
 
-        val stream = openAdbStream("sync:") ?: return false
+        val probe = checkNotNull(activePullProbe)
+        probe.path = "sync"
+        val openStarted = System.nanoTime()
+        val stream = try { openAdbStream("sync:") } finally { probe.openNs += System.nanoTime() - openStarted }
+        if (stream == null) return false
+        probe.localId = stream.localId
         val tempFile = try {
             FilePublication.temporarySibling(localFile)
         } catch (error: Exception) {
+            probe.localId = -1
             closeAdbStream(stream)
             onLog("❌ adb pull: cannot create temporary file: ${error.message}")
             return false
@@ -1303,6 +1332,7 @@ class AdbProtocol private constructor(
 
             RandomAccessFile(tempFile, "rw").use { raf ->
                 raf.setLength(0)
+                val writer = AdbPullWriter(raf, probe)
                 while (!cancelled) {
                     val header = readSyncHeader(stream) ?: return false
                     when (header.id) {
@@ -1311,19 +1341,22 @@ class AdbProtocol private constructor(
                                 onLog("❌ adb pull: invalid size DATA=${header.value}")
                                 return false
                             }
-                            val data = readAdbStreamExact(stream, header.value) ?: return false
-                            transferGate.check(checkCancelled)
-                            raf.write(data)
+                            if (!readAdbStreamSegments(stream, header.value) { data, off, len ->
+                                transferGate.check(checkCancelled)
+                                writer.write(data, off, len)
+                            }) return false
                             val previousBytes = receivedBytes
-                            receivedBytes += data.size.toLong()
-                            transferProgress("pull", "transfer", receivedBytes, progressTotal)
+                            receivedBytes += header.value.toLong()
+                            if (probe.meterDue(receivedBytes, progressTotal)) {
+                                transferProgress("pull", "transfer", receivedBytes, progressTotal)
+                            }
                             if (expectedSize != null && expectedSize > 0L) {
                                 val previousProgress = ((previousBytes * 100L) / expectedSize).toInt().coerceAtMost(100)
                                 val progress = ((receivedBytes * 100L) / expectedSize).toInt().coerceAtMost(100)
                                 if (onTransferProgress == null && (progress >= 100 || progress / 10 != previousProgress / 10)) {
                                     onLog("adb pull: $progress% ($receivedBytes/$expectedSize bytes)")
                                 }
-                            } else if (onTransferProgress == null && (receivedBytes == data.size.toLong() || receivedBytes % (1024L * 1024L) < data.size)) {
+                            } else if (onTransferProgress == null && (receivedBytes == header.value.toLong() || receivedBytes % (1024L * 1024L) < header.value)) {
                                 onLog("adb pull: received $receivedBytes bytes")
                             }
                         }
@@ -1338,7 +1371,11 @@ class AdbProtocol private constructor(
                             }
                             transferProgress("pull", "publish", receivedBytes, progressTotal)
                             transferGate.check(checkCancelled)
-                            raf.fd.sync()
+                            writer.flush()
+                            val syncStarted = System.nanoTime()
+                            try { raf.fd.sync() } finally { probe.syncNs += System.nanoTime() - syncStarted }
+                            probe.syncs++
+                            probe.durable = receivedBytes
                             transferGate.commit(checkCancelled) { FilePublication.replace(tempFile, localFile) }
                             onLog("✅ adb pull completed: ${localFile.absolutePath} ($receivedBytes bytes)")
                             return true
@@ -1370,6 +1407,7 @@ class AdbProtocol private constructor(
             }.onFailure { error ->
                 onLog("ℹ️ adb pull: temporary file cleanup skipped (${error.javaClass.simpleName})")
             }
+            probe.localId = -1
             closeAdbStream(stream)
         }
     }
@@ -1406,7 +1444,8 @@ class AdbProtocol private constructor(
         localFile: File,
         stableStat: SyncStat,
         remoteSha256: String,
-        checkCancelled: () -> Unit
+        checkCancelled: () -> Unit,
+        probe: AdbPullProbe
     ): Boolean {
         val parent = localFile.absoluteFile.parentFile
         if (parent == null || (!parent.exists() && !parent.mkdirs())) {
@@ -1426,31 +1465,54 @@ class AdbProtocol private constructor(
         )
         onLog("-> adb pull " + remotePath + " " + localFile.absolutePath)
         onLog("Remote file size: " + stableStat.size + " bytes")
-        onLog("ℹ️ Large-file Pull: 256 KiB durable ranges, manual-reconnect resume enabled")
+        onDiagnostic("ℹ️ Large-file Pull: up to 4 MiB per verified range, manual-reconnect resume enabled")
         onLog("ℹ️ Remote SHA-256: " + remoteSha256)
 
+        val cursor = AdbPullCursor(checkpoint, stableStat.size) { probe.cursorFsyncs++ }
+        fun cursorAt(bytes: Long) {
+            val started = System.nanoTime()
+            try { cursor.persist(bytes) }
+            finally { probe.cursorNs += System.nanoTime() - started }
+        }
         return try {
             RandomAccessFile(checkpoint, "rw").use { raf ->
-                var committed = raf.length()
-                if (!AdbCheckpointedPullPolicy.isValidCheckpointLength(stableStat.size, committed)) {
-                    onLog("⚠️ adb pull: invalid old checkpoint; restarting from byte 0")
-                    transferGate.commit(checkCancelled) { raf.setLength(0L) }
+                val physical = raf.length()
+                val cursorStarted = System.nanoTime()
+                var committed = try { cursor.recover(physical) }
+                    finally { probe.cursorNs += System.nanoTime() - cursorStarted }
+                if (committed != physical) {
+                    onDiagnostic("ADB pull: discarding uncommitted tail; physical=$physical committed=$committed")
+                    transferGate.commit(checkCancelled) { raf.setLength(committed) }
                     raf.fd.sync()
-                    committed = 0L
                 }
                 if (committed > 0L) {
                     onLog("↻ adb pull: resuming from durable checkpoint " + committed + "/" + stableStat.size + " bytes")
                 }
 
+                probe.durable = committed
+                probe.readStartOffset = committed
+                val writer = AdbPullWriter(raf, probe)
                 transferProgress("pull", "transfer", committed, stableStat.size)
+                fun meter(bytes: Long) {
+                    if (!probe.meterDue(bytes, stableStat.size)) return
+                    val percent = (bytes.toDouble() * 100.0 / stableStat.size).toInt().coerceIn(0, 100)
+                    transferProgress("pull", "transfer", bytes, stableStat.size)
+                    onProgress(percent, "Pull $bytes/${stableStat.size} bytes")
+                }
                 while (!cancelled) {
                     transferGate.check(checkCancelled)
                     val range = AdbCheckpointedPullPolicy.nextRange(stableStat.size, committed) ?: break
                     raf.seek(range.offset)
                     var durable = false
                     try {
-                        if (!pullShellV2Range(remotePath, raf, range)) return false
-                        raf.fd.sync()
+                        if (!pullShellV2Range(remotePath, writer, range, checkCancelled, probe, ::meter)) return false
+                        transferGate.check(checkCancelled)
+                        writer.flush()
+                        val syncStarted = System.nanoTime()
+                        try { raf.fd.sync() } finally { probe.syncNs += System.nanoTime() - syncStarted }
+                        probe.syncs++
+                        cursorAt(range.offset + range.length)
+                        probe.durable = range.offset + range.length
                         durable = true
                     } finally {
                         // Includes thrown IO/cancel, not just a false return. A partial
@@ -1470,8 +1532,6 @@ class AdbProtocol private constructor(
                     committed = range.offset + range.length.toLong()
                     val previousProgress = ((previous * 100L) / stableStat.size).toInt().coerceAtMost(100)
                     val progress = ((committed * 100L) / stableStat.size).toInt().coerceAtMost(100)
-                    transferProgress("pull", "transfer", committed, stableStat.size)
-                    onProgress(progress, "Pull " + committed + "/" + stableStat.size + " bytes")
                     if (onTransferProgress == null && (progress >= 100 || progress / 10 != previousProgress / 10)) {
                         onLog("adb pull: " + progress + "% (" + committed + "/" + stableStat.size + " bytes)")
                     }
@@ -1493,15 +1553,21 @@ class AdbProtocol private constructor(
                 if (!after.isRegularFile || after.size != stableStat.size || after.mtime != stableStat.mtime) {
                     transferGate.commit(checkCancelled) { raf.setLength(0L) }
                     raf.fd.sync()
+                    cursorAt(0L)
+                    probe.durable = 0L
                     onLog("❌ adb pull: remote source changed while reading; checkpoint discarded")
                     return false
                 }
 
                 transferProgress("pull", "local_sha256", committed, stableStat.size)
-                val localSha256 = AdbTransferIntegrity.sha256(checkpoint) { transferGate.check(checkCancelled) }
+                val localHashStarted = System.nanoTime()
+                val localSha256 = try { AdbTransferIntegrity.sha256(checkpoint) { transferGate.check(checkCancelled) } }
+                    finally { probe.localHashNs += System.nanoTime() - localHashStarted }
                 if (!localSha256.equals(remoteSha256, ignoreCase = true)) {
                     transferGate.commit(checkCancelled) { raf.setLength(0L) }
                     raf.fd.sync()
+                    cursorAt(0L)
+                    probe.durable = 0L
                     onLog("❌ adb pull: SHA-256 mismatch; checkpoint discarded")
                     onLog("Remote SHA-256: " + remoteSha256)
                     onLog("Local SHA-256:  " + localSha256)
@@ -1512,6 +1578,10 @@ class AdbProtocol private constructor(
 
             transferProgress("pull", "publish", stableStat.size, stableStat.size)
             transferGate.commit(checkCancelled) { FilePublication.replace(checkpoint, localFile) }
+            try { cursor.clear() } catch (e: IOException) {
+                // Publication already committed; stale metadata contains no file data.
+                onDiagnostic("ADB pull: published file, cursor cleanup failed: ${e.message}")
+            }
             onLog("✅ adb pull completed: " + localFile.absolutePath + " (" + stableStat.size + " bytes)")
             true
         } catch (cancel: CancellationException) {
@@ -1526,15 +1596,23 @@ class AdbProtocol private constructor(
 
     private fun pullShellV2Range(
         remotePath: String,
-        output: RandomAccessFile,
-        range: AdbCheckpointedPullPolicy.Range
+        output: AdbPullWriter,
+        range: AdbCheckpointedPullPolicy.Range,
+        checkCancelled: () -> Unit,
+        probe: AdbPullProbe,
+        meter: (Long) -> Unit
     ): Boolean {
         val command =
             "toybox dd if=" + shellQuote(remotePath) +
-                " iflag=skip_bytes,count_bytes skip=" + range.offset +
+                " bs=${AdbCheckpointedPullPolicy.REMOTE_BLOCK_BYTES} iflag=skip_bytes,count_bytes skip=" + range.offset +
                 " count=" + range.length +
                 " status=none"
-        val stream = openAdbStream("shell,v2,raw:" + command, logOpen = false) ?: return false
+        val start = System.nanoTime()
+        val stream = try { openAdbStream("shell,v2,raw:" + command, logOpen = false) }
+            finally { probe.openNs += System.nanoTime() - start }
+        if (stream == null) return false
+        probe.ranges++
+        probe.localId = stream.localId
         var exitCode: Int? = null
         var received = 0L
         val stderr = StringBuilder()
@@ -1556,17 +1634,28 @@ class AdbProtocol private constructor(
             }
 
             while (!cancelled && (!stream.closed || pendingByteCount(stream) > 0)) {
-                val header = readShellPacketHeader(stream) ?: break
+                val header = readShellPacketHeader(stream)
+                if (header == null) {
+                    if (!stream.closed || stream.partialFrame) return false
+                    break
+                }
+                if (exitCode != null) {
+                    onDiagnostic("ADB pull: trailing shell frame after range EXIT")
+                    return false
+                }
                 when (header.id) {
                     SHELL_ID_STDOUT -> {
-                        val data = readAdbStreamExact(stream, header.length) ?: return false
-                        val next = received + data.size.toLong()
+                        val next = received + header.length
                         if (next > range.length.toLong()) {
                             onLog("❌ adb pull range produced more bytes than requested")
                             return false
                         }
-                        output.write(data)
+                        if (!readAdbStreamSegments(stream, header.length) { data, off, len ->
+                            transferGate.check(checkCancelled)
+                            output.write(data, off, len)
+                        }) return false
                         received = next
+                        meter(range.offset + received)
                     }
                     SHELL_ID_STDERR -> {
                         val data = readAdbStreamExact(stream, header.length) ?: return false
@@ -1611,6 +1700,7 @@ class AdbProtocol private constructor(
             }
             return true
         } finally {
+            probe.localId = -1
             if (isConnected) closeAdbStream(stream) else stream.closed = true
         }
     }
@@ -2965,6 +3055,16 @@ class AdbProtocol private constructor(
         return true
     }
 
+    private fun acknowledgeIncomingWrite(localId: Int, remoteId: Int) {
+        val probe = activePullProbe?.takeIf { it.localId == localId }
+        val started = if (probe != null) System.nanoTime() else 0L
+        sendMessageInternal(A_OKAY, localId, remoteId, EMPTY_PAYLOAD)
+        if (probe != null) {
+            probe.acks++
+            probe.ackNs += System.nanoTime() - started
+        }
+    }
+
     private fun writeAdbStreamChunk(
         stream: AdbStream, payload: ByteArray, allowBufferedEarlyClose: Boolean
     ): Boolean {
@@ -2985,7 +3085,7 @@ class AdbProtocol private constructor(
                         acknowledgeRemoteClose(header.arg1, header.arg0)
                         continue
                     }
-                    sendMessageInternal(A_OKAY, stream.localId, header.arg0, EMPTY_PAYLOAD)
+                    acknowledgeIncomingWrite(stream.localId, header.arg0)
                     if (data != null && data.isNotEmpty()) stream.pending.add(data)
                 }
                 A_CLSE -> {
@@ -3026,18 +3126,28 @@ class AdbProtocol private constructor(
     private fun readAdbStreamExact(stream: AdbStream, length: Int, allowIdleBeforeFrame: Boolean = false): ByteArray? {
         if (length < 0 || length > MAX_PAYLOAD * 16) return null
         val out = ByteArray(length)
+        var cursor = 0
+        if (!readAdbStreamSegments(stream, length, allowIdleBeforeFrame) { data, off, count ->
+            System.arraycopy(data, off, out, cursor, count)
+            cursor += count
+        }) return null
+        return out
+    }
+
+    private fun readAdbStreamSegments(stream: AdbStream, length: Int, allowIdleBeforeFrame: Boolean = false,
+                                      accept: (ByteArray, Int, Int) -> Unit): Boolean {
         var written = 0
 
-        fun incomplete(): ByteArray? {
+        fun incomplete(): Boolean {
             if (written != 0) stream.partialFrame = true
-            return null
+            return false
         }
         while (written < length) {
             while (stream.pending.isNotEmpty() && written < length) {
                 val first = stream.pending.first()
                 val available = first.size - stream.pendingOffset
                 val copy = minOf(available, length - written)
-                System.arraycopy(first, stream.pendingOffset, out, written, copy)
+                accept(first, stream.pendingOffset, copy)
                 stream.pendingOffset += copy
                 written += copy
                 if (stream.pendingOffset >= first.size) {
@@ -3062,7 +3172,7 @@ class AdbProtocol private constructor(
                         acknowledgeRemoteClose(header.arg1, header.arg0)
                         continue
                     }
-                    sendMessageInternal(A_OKAY, stream.localId, header.arg0, EMPTY_PAYLOAD)
+                    acknowledgeIncomingWrite(stream.localId, header.arg0)
                     if (data.isNotEmpty()) stream.pending.add(data)
                 }
                 A_OKAY -> {
@@ -3086,7 +3196,7 @@ class AdbProtocol private constructor(
                 }
             }
         }
-        return out
+        return true
     }
 
     private fun pendingByteCount(stream: AdbStream): Int {
@@ -3734,13 +3844,20 @@ class AdbProtocol private constructor(
         } else {
             AdbPacketDispatcher.ReadResult.Timeout
         }
+        val probe = activePullProbe?.takeIf { header.command == A_WRTE && header.arg1 == it.localId }
+        val started = if (probe != null) System.nanoTime() else 0L
         val payload = if (header.dataLength > 0) {
-            readDataDirect(header.dataLength) ?: return AdbPacketDispatcher.ReadResult.Failed(
+            readDataDirect(header.dataLength, probe) ?: return AdbPacketDispatcher.ReadResult.Failed(
                 directReadFailureCode ?: AdbPacketDispatcher.FailureCode.INVALID_PAYLOAD,
                 "ADB payload read/validation failed for cmd=0x${header.command.toString(16)}, bytes=${header.dataLength}" +
                     (directReadFailureMessage?.let { ": $it" } ?: "")
             )
         } else EMPTY_PAYLOAD
+        if (probe != null) {
+            probe.wireReads.incrementAndGet()
+            probe.wireBytes.addAndGet(payload.size.toLong())
+            probe.readNs.addAndGet(System.nanoTime() - started)
+        }
         return AdbPacketDispatcher.ReadResult.PacketReady(
             AdbPacketDispatcher.Packet(
                 command = header.command,
@@ -3771,9 +3888,17 @@ class AdbProtocol private constructor(
                 return null
             }
         }
-        val packet = takeSessionPacket(dispatcher, readTimeout) { cancelled } ?: run {
+        val probe = activePullProbe?.takeIf { it.localId >= 0 }
+        val started = if (probe != null) System.nanoTime() else 0L
+        val packet = try { takeSessionPacket(dispatcher, readTimeout) { cancelled } }
+            finally { if (probe != null) probe.consumerWaitNs += System.nanoTime() - started }
+        if (packet == null) {
             noteReaderFailure()
             return null
+        }
+        if (probe != null && packet.arg1 == probe.localId) {
+            probe.handedPackets++
+            probe.queueAgeNs += System.nanoTime() - packet.receivedAtNs
         }
         if (packet.payload.isNotEmpty()) dispatchedPayloadPacket = packet
         return AdbHeader(packet.command, packet.arg0, packet.arg1, packet.payload.size, packet.checksum, packet.magic)
@@ -3885,7 +4010,7 @@ class AdbProtocol private constructor(
         return AdbHeader(cmd, a0, a1, len, chk, magic)
     }
 
-    private fun readDataDirect(length: Int): ByteArray? {
+    private fun readDataDirect(length: Int, probe: AdbPullProbe? = null): ByteArray? {
         if (length < 0 || length > MAX_PAYLOAD) return null
 
         val wireless = wirelessTransport
@@ -3927,9 +4052,14 @@ class AdbProtocol private constructor(
         } else {
             val usb = requireNotNull(conn)
             var totalRead = 0
+            // Pre-P UsbDeviceConnection truncates requests >16 KiB. Keep legacy size
+            // otherwise; successful OUT and unrelated operations are intentionally untouched.
+            val limit = if (probe != null) AdbCheckpointedPullPolicy.usbInputLimit(android.os.Build.VERSION.SDK_INT)
+                else USB_BULK_CHUNK_BYTES
             while (totalRead < length) {
                 // Keep USB transactions bounded and read directly into the final buffer.
-                val chunkLength = minOf(USB_BULK_CHUNK_BYTES, length - totalRead)
+                val chunkLength = minOf(limit, length - totalRead)
+                probe?.usbInCalls?.incrementAndGet()
                 val read = usb.bulkTransfer(ep, buffer, totalRead, chunkLength, 5000)
                 if (read <= 0) {
                     directReadFailureCode = if (connection == null) AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED else AdbPacketDispatcher.FailureCode.USB_IN_FAILED

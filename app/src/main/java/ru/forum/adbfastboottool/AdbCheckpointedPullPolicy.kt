@@ -13,6 +13,13 @@ internal object AdbCheckpointedPullPolicy {
     const val RANGE_BYTES: Int = 256 * 1024
     const val MIN_FILE_BYTES: Long = 16L * 1024L * 1024L
 
+    // 256 KiB remains the on-disk alignment of checkpoints from older builds.
+    // Establish the first one quickly, then amortize shell OPEN/dd/EXIT and fsync.
+    const val WINDOW_BYTES: Int = 4 * 1024 * 1024
+    const val REMOTE_BLOCK_BYTES: Int = 64 * 1024
+
+    fun usbInputLimit(sdk: Int): Int = if (sdk >= 28) 64 * 1024 else 16 * 1024
+
     data class Range(val offset: Long, val length: Int)
 
     fun shouldUse(isDeviceMode: Boolean, supportsShellV2: Boolean, fileSize: Long): Boolean =
@@ -24,7 +31,9 @@ internal object AdbCheckpointedPullPolicy {
         require(committedBytes <= totalBytes)
         if (committedBytes == totalBytes) return null
         val remaining = totalBytes - committedBytes
-        return Range(committedBytes, minOf(remaining, RANGE_BYTES.toLong()).toInt())
+        val span = if (committedBytes == 0L) RANGE_BYTES.toLong()
+            else WINDOW_BYTES.toLong() - committedBytes % WINDOW_BYTES
+        return Range(committedBytes, minOf(remaining, span).toInt())
     }
 
     fun isValidCheckpointLength(totalBytes: Long, checkpointBytes: Long): Boolean {

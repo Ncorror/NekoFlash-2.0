@@ -42,8 +42,8 @@ Earlier format/wipe failures remain historical evidence; they are not the curren
 On POCO F7/onyx host, long inbound ADB traffic can intermittently fail with a real USB receive error (`EPROTO/USB_IN_FAILED`). Equivalent target/files pass on an X3 Pro host, and Legacy NekoFlash recorded the same class of intermittent onyx-host receive behavior.
 
 Production robustness:
-- large normal-Android Pull is split into 256 KiB durable ranges;
-- only complete ranges are fsynced;
+- large normal-Android Pull starts with a 256 KiB durable range, then uses ranges up to 4 MiB; legacy aligned checkpoints remain readable;
+- only complete ranges advance the cursor: verify shell EXIT and byte count, sync data, then atomically replace a synced 16-byte cursor; process interruptions cannot promote an in-flight aligned tail;
 - a failed packet/range is not replayed blindly;
 - after manual reconnect, the same Pull can resume from the durable checkpoint;
 - final file publication requires source recheck and SHA-256 equality.
