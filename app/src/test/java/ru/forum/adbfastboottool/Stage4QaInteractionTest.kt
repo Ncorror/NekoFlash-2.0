@@ -43,6 +43,9 @@ class Stage4QaInteractionTest {
         companion object {
             @Volatile var rebootReply = "OKAY"
             @Volatile var flashReply = "OKAY"
+            @Volatile var product = "qa-board"
+            @Volatile var slots: Boolean? = true
+            @Volatile var virtualAb = false
         }
         private val rx = ArrayDeque<String>()
         private var remain = 0
@@ -62,12 +65,14 @@ class Stage4QaInteractionTest {
                 }
                 val command = String(buf, off, len, Charsets.US_ASCII)
                 rx.addLast(when (command) {
-                    "getvar:product" -> "OKAYqa-board"
+                    "getvar:product" -> "OKAY$product"
                     "getvar:serialno" -> "OKAYqa-serial"
                     "getvar:is-userspace" -> "OKAYno"
-                    "getvar:slot-count" -> "OKAY2"
-                    "getvar:current-slot" -> "OKAYa"
-                    "getvar:has-slot:boot" -> "OKAYyes"
+                    "getvar:slot-count" -> if (slots == true) "OKAY2" else "FAILunknown variable"
+                    "getvar:current-slot" -> if (slots == true) "OKAYa" else "FAILunknown variable"
+                    "getvar:has-slot:boot" -> when (slots) { true -> "OKAYyes"; false -> "OKAYno"; null -> "FAILunknown variable" }
+                    "getvar:partition-size:boot" -> "OKAY0x04000000"
+                    "getvar:snapshot-update-status" -> if (virtualAb) "OKAYnone" else "FAILunknown variable"
                     "getvar:max-download-size" -> "OKAY0x02000000"
                     "reboot-recovery" -> rebootReply
                     "download:00010000" -> { remain = 65536; "DATA00010000" }
@@ -187,6 +192,36 @@ class Stage4QaInteractionTest {
             assertEquals(f.name, vm.currentQuickFlashSelection()?.displayName)
             assertEquals(1, vm.currentFlashOperationDraft().items.size)
         } finally { screen.pause().stop().destroy(); clear() }
+    }
+
+    @Test fun vayuSlotUiIsNotInheritedByAnUnknownOrVirtualAbPeer() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val a = screen.get()
+            fun profile(name: String, product: String, slots: Boolean?, virtualAb: Boolean, expectShown: Boolean) {
+                Wire.product = product; Wire.slots = slots; Wire.virtualAb = virtualAb
+                val d = device(name)
+                connect(d)
+                val quick = a.findViewById<View>(R.id.btnQuickSlot)
+                val mass = a.findViewById<View>(R.id.btnMassSlot)
+                // Relative visibility: quick and mass live on mutually exclusive pages.
+                assertEquals("quick: $product, slotted=$slots", expectShown, quick.visibility == View.VISIBLE)
+                assertEquals("mass: $product, slotted=$slots", expectShown, mass.visibility == View.VISIBLE)
+                assertTrue(vm.disconnectIfCurrentUsbDevice(d))
+                until("detached between profiles") { vm.connectionState.value == DeviceViewModel.ConnectionState.NONE &&
+                    vm.runWorkspaceMaintenanceIfIdle {} }
+            }
+            profile("21", "vayu", false, false, false)
+            profile("22", "unknown-product", null, false, true)
+            profile("23", "qa-ab", true, false, true)
+            profile("24", "qa-virtual-ab", true, true, true)
+            profile("25", "vayu", true, false, true) // positive A/B evidence wins over a product-name hint
+        } finally {
+            Wire.product = "qa-board"; Wire.slots = true; Wire.virtualAb = false
+            screen.pause().stop().destroy(); clear()
+        }
     }
 
     private fun runThroughService(command: () -> Unit): DeviceViewModel.OperationProgress {
