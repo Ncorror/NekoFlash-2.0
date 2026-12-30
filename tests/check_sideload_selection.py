@@ -12,7 +12,7 @@ send = block('private fun startSelectedSideloadWithConfirmation()', 'private fun
 setup = block('private fun setupButtons()', 'private fun registerDirectSideloadLauncher()') if False else activity
 
 assert 'selectedSideloadSource = source' in picker
-assert 'viewModel.runSideload(source)' not in picker, 'File picker must not start Sideload'
+assert 'viewModel.runSideload(' not in picker, 'File picker must not start Sideload'
 assert 'documentLoads.read("sideload", uri)' in picker
 assert 'if (persistentGrant)' in picker and 'putString(SIDELOAD_SELECTED_URI, uri.toString())' in picker
 reader = (root/'app/src/main/java/ru/forum/adbfastboottool/DocumentSelectionReader.kt').read_text()
@@ -21,7 +21,8 @@ assert 'resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PE
 assert 'pending[key] === current' in reader and 'current.signal.throwIfCanceled()' in reader
 assert 'startSelectedSideloadWithConfirmation()' in setup
 assert '.setPositiveButton(R.string.layout_sideload_start)' in send
-assert 'viewModel.runSideload(source)' in send
+assert 'viewModel.runSideload(source, protocol)' in send
+assert 'viewModel.adbProtocol !== protocol' in send, 'Reject replacement USB peer in an open dialog'
 assert 'selectedSideloadSource != source' in send, 'Reject replaced selection in an open dialog'
 assert 'viewModel.adbPeerMode.value != AdbProtocol.PeerMode.SIDELOAD' in send
 assert 'viewModel.operationActive.value == true' in send

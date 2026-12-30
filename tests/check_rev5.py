@@ -66,10 +66,10 @@ def run():
             'Clearing ZIP must never start a flash')
     require('R.id.btnClearSideloadSelection).setOnClickListener' in main,
             'Clear action is not wired to its button')
-    require('viewModel.runSideload(source)' in main, 'Explicit SAF Sideload action is disconnected')
+    require('viewModel.runSideload(source, protocol)' in main, 'Explicit SAF Sideload action is disconnected')
     picker = main.split('private fun registerDirectSideloadLauncher()', 1)[1].split(
         'private fun restoreSideloadSelection(', 1)[0]
-    require('viewModel.runSideload(source)' not in picker,
+    require('viewModel.runSideload(' not in picker,
             'Picking ZIP must never send ADB Sideload data')
     require('startSelectedSideloadWithConfirmation()' in main and
             'R.id.btnStartAdbSideload' in main,
