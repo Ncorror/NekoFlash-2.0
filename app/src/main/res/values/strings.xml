@@ -926,6 +926,7 @@ This cannot be undone.</string>
     <string name="notice_mi_zone">🌍 dataCenterZone changed manually: %1$s</string>
     <string name="notice_no_storage">ERROR: No storage read permission</string>
     <string name="notice_notifications_off">⚠️ Notifications are disabled. ForegroundService will still start, but Android may hide the notification.</string>
+    <string name="fastboot_reboot_target_changed">The Fastboot device changed. Reopen the reboot menu.</string>
     <string name="notice_no_reboot">ERROR: No Fastboot connection for reboot</string>
     <string name="notice_zip_warn">⚠️ Diagnostic ZIP has unverified evidence: %1$s</string>
     <string name="notice_zip_failed">ERROR: diagnostic ZIP export failed: %1$s</string>

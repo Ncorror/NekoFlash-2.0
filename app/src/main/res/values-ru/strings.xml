@@ -932,6 +932,7 @@
     <string name="notice_mi_zone">Сервер Xiaomi выбран вручную: %1$s</string>
     <string name="notice_no_storage">Ошибка: нет доступа к чтению файлов.</string>
     <string name="notice_notifications_off">⚠️ Уведомления отключены. Фоновая служба запустится, но Android может скрыть уведомление.</string>
+    <string name="fastboot_reboot_target_changed">Устройство Fastboot сменилось. Открой меню перезагрузки ещё раз.</string>
     <string name="notice_no_reboot">Ошибка: для перезагрузки подключи устройство в режиме Fastboot.</string>
     <string name="notice_zip_warn">⚠️ Часть данных в ZIP не проверена. %1$s</string>
     <string name="notice_zip_failed">Ошибка: не удалось экспортировать ZIP с диагностикой. %1$s</string>

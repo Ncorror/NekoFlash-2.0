@@ -2979,15 +2979,17 @@ class MainActivity : AppCompatActivity() {
     private fun showRebootMenu() {
         val session = viewModel.fastbootProtocol
         fun reasonUnavailable(): Int? = when {
-            session == null || !session.isConnected ||
+            session != null && viewModel.fastbootProtocol !== session && viewModel.fastbootProtocol != null ->
+                R.string.fastboot_reboot_target_changed
+            session == null || !session.isConnected || session !== viewModel.fastbootProtocol ||
                 viewModel.connectionState.value != DeviceViewModel.ConnectionState.FASTBOOT -> R.string.notice_no_reboot
-            session !== viewModel.fastbootProtocol -> R.string.notice_usb_changing
             viewModel.operationActive.value == true -> R.string.notice_usb_busy
             session.isSessionBroken -> R.string.notice_fastboot_unready
             else -> null
         }
         fun ready() = reasonUnavailable()?.let { message ->
             viewModel.log(DiagnosticLogPolicy.Level.WARNING, getString(message))
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             false
         } ?: true
         if (!ready() || session == null) return
