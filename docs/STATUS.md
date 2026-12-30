@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 29 December 2026
+**Updated:** 30 December 2026
 
 ## Signed release
 
@@ -118,9 +118,23 @@ User and Reina report Android 14/API 34 arm64-v8a host with POCO X3 Pro M2102J20
 - **Transport errors:** internal protocol evidence and exception causes go to diagnostics, while real command stdout/stderr and Fastboot device replies remain visible. Each admitted operation has its own causal receipt; an actual loss gets one localized outcome and reconnect guidance, with prior completed items/parts, unconfirmed publication or command, and skipped steps where applicable. Distinguish live-peer no-ACK/refusal/read deadline, unconfirmed USB write, deliberate Stop, physical detach and confirmed final receipt. No indiscriminate text/time deduplication, no automatic repeat of a potentially executed Fastboot command, no new terminal cancel button. Quick, Mass and script aggregate receipts without claiming script exit 0 proves a failed Fastboot command succeeded.
 - **Independent regression:** the same four JVM scenarios on the exact 1035 code failed for the four expected assertions (both languages, stale result-dialog space, real TLS-loopback ADB Push/FGS with four duplicated errors). The first integrated candidate passed all four, preserving two identical real stderr messages and their binary spool. Native tests independently reproduced retained blocks during decoder/encoder/late sparse-super CRC rollback; fixed host fixtures preserve earlier destinations and release blocks. Additional fake USB/Fastboot, stream timeout, late EXIT and cancellation cases are automated; no new physical-device test implied. Full strict GitHub Actions remains the final integration gate.
 
+## Beta 1 stabilization stage 4 · 30 December 2026
+
+[Draft #126](https://github.com/Ncorror/NekoFlash-2.0/pull/126) continues from Engine 1039 / `e39ef6016079ecfcac60f3cb5812dd276cb5cd01`. [1039 CI](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52640271717) passed all four jobs: 738 JVM tests, 42 installed-app tests on each of API 26 and 34, independent filesystem checks and zero Lint findings. Its APK SHA-256 is `6e93d8d050c5d4f76d591bd6de2daef01d2b6fe2b6991e735dbd2b277f665edc`. Keep that commit available for rollback and comparison; no merge or release publication. The control branch, PR #125, main and public signing remain untouched.
+
+### Engine 1039 physical-device evidence
+
+User and Reina report the following, scoped to Engine 1039 only. The supplied diagnostic ZIP identifies the same build and records the physical Fastboot session; the ADB Pull throughput and 5 GiB Push result are tester observations, not a phase-timing profile in that archive.
+
+- **All three stage 3 target fixes PASS:** RAW to Sparse says Обработано; Sparse to RAW says Записано. Cancelling a repeated 5 GiB conversion restored 193.96 GiB free, agreeing with df at its display precision. No partial result, empty temporary directory. Intentional Wi-Fi Push loss shows one Russian actionable message, no WRTE/SYNC internals; reconnect and ADB Shell work, no residual file in the examined destination.
+- **ADB USB Push >4 GiB PASS:** 5,368,709,120 bytes, source and destination SHA-256 matched `4b960ad3237a101ed12359177df4f61e91f1d372d10893f39402b68bb4148caf`.
+- **ADB USB Pull >4 GiB NOT yet passed:** same 5 GiB source, 67.8 MiB received, displayed 2.7 MiB/s and ETA 30:58 at 32 s; Ctrl+C worked. The displayed rate is a snapshot, not an end-to-end average. No full-size reverse transfer or final SHA was observed. Do not equate this with the native Fastboot DATA rate or claim the bottleneck is proven by the log.
+- **Physical Fastboot PASS for command receipts:** POCO X3 Pro M2102J20SG (vayu), unlocked bootloader, legacy A-only, is-userspace=no, max-download-size=805306368. Two separate 128 MiB recovery.img writes at 23:43:19–22 and 23:43:28–31 both returned final OKAY. Native USBFS 2×256 KiB payload rates 42.33 and 42.30 MiB/s (previous label MB/s); approximately 3 s transfer each. This is not a measurement of partition-write duration or ADB Pull throughput. reboot-recovery returned OKAY at 23:43:58; boot into Recovery not independently confirmed.
+- **New observations:** a generic 0A9D:FF40 interface class/subclass/protocol 255/255/0 was prematurely presented as Fastboot at 23:39:06; probe failed. At 23:41:33 canonical 18D1:D00D Fastboot handshake confirmed vayu. The later reboot was followed by the cable-loss message despite OKAY. Screenshots show stale active flash button without a device, duplicate file/target/slot text and irrelevant A-only slot selector, generic operation titles, technical pipeline and stale ETA in user progress, and mismatched reboot icons.
+
 ### Remaining hardware gate
 
-ADB transfer larger than 4 GiB (including verified length/SHA-256 and resume) and physical Fastboot are deferred until an intact USB cable is available. Reported earlier USB detach was due to faulty cable, not established application defect. The local 5 GiB image conversion is **not** evidence of >4 GiB ADB transfer. Other unaudited physical P1/P2 scenarios are not marked passed. Retest the changed converter space/progress and ADB/Fastboot error presentation, preserving actual stderr, partial-operation evidence and reconnect; verify USB detach with reliable hardware and read-only Fastboot queries first. Do not imply destructive operations were tested.
+Retest the specific changed ADB Pull path on USB and Wi-Fi with cancellation/resume and independent SHA-256 including a full 5 GiB USB Pull. Record comparable throughput and diagnostic measurements, excluding initial/final hashing and distinguishing total elapsed. Recheck generic/real USB recognition, accepted reboot versus actual loss or FAIL, and confirm actual Recovery boot separately. Validate A-only and A/B/Virtual A/B UI, offline/connected button states, long filenames and rotation, RU/EN and light/dark progress, notifications and menu on target hardware. Physical destructive operations require separate authorization; no new destructive tests executed during development. Previous faulty cable detach is hardware evidence, not an established application defect. Earlier untested hardware combinations remain open.
 
 ## Development snapshot
 
