@@ -308,8 +308,11 @@ class FastbootProtocol(
             if (index in 0 until device.interfaceCount) {
                 val iface = device.getInterface(index)
                 if (isFastbootCompatibleInterface(iface, allowGeneric = true)) return iface
-                onLog("⚠️ Selected Fastboot interface=$index no longer has bulk IN/OUT — running a new search")
             }
+            // Never send a user's manual probe or operations to another interface if the
+            // chosen function disappeared on re-enumeration. A new selection must qualify it.
+            onLogVerbose("Selected USB interface=$index no longer exposes the requested bulk pair")
+            return null
         }
 
         // Сначала строго канонический Android Fastboot.
