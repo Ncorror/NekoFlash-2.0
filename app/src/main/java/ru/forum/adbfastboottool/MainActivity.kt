@@ -2355,8 +2355,9 @@ class MainActivity : AppCompatActivity() {
     // Clear only the app's stored choice. Never delete the original SAF ZIP or
     // revoke its document permission: other screens may still reference this URI.
     private fun clearSideloadSelection() {
-        if (selectedSideloadSource == null || viewModel.operationActive.value == true) return
+        if ((selectedSideloadSource == null && !documentLoads.loading("sideload")) || viewModel.operationActive.value == true) return
         documentLoads.cancel("sideload")
+        sideloadReselectRequired = false
         selectedSideloadSource = null
         getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE).edit { clear() }
         updateSideloadSelectionUi()
@@ -2365,9 +2366,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSideloadSelectionUi() {
         val source = selectedSideloadSource
+        val checking = documentLoads.loading("sideload")
         bindFirmwarePicker(findViewById(R.id.btnAdbSideload), source?.displayName, R.string.layout_choose_zip_sideload)
         val detail = when {
-            documentLoads.loading("sideload") -> getString(R.string.document_reading_metadata)
+            checking -> getString(R.string.document_reading_metadata)
             source == null -> getString(if (sideloadReselectRequired) R.string.sideload_reselect else R.string.layout_sideload_no_file)
             else -> {
                 val size = source.sizeHint?.takeIf { it > 0 }?.let { imageSize(it) }
@@ -2381,16 +2383,16 @@ class MainActivity : AppCompatActivity() {
             setTextColor(getColor(if (sideloadReselectRequired) R.color.log_warning else R.color.text_secondary))
         }
         findViewById<Button>(R.id.btnClearSideloadSelection).apply {
-            visibility = if (source == null) View.GONE else View.VISIBLE
-            isEnabled = source != null && viewModel.operationActive.value != true
+            isVisible = source != null || checking
+            isEnabled = isVisible && viewModel.operationActive.value != true
         }
-        val canStart = !documentLoads.loading("sideload") && source != null && viewModel.operationActive.value != true &&
+        val canStart = !checking && source != null && viewModel.operationActive.value != true &&
             viewModel.adbProtocol?.let { it.isConnected && it.peerMode == AdbProtocol.PeerMode.SIDELOAD } == true &&
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB &&
             viewModel.adbPeerMode.value == AdbProtocol.PeerMode.SIDELOAD
         findViewById<Button>(R.id.btnStartAdbSideload).isEnabled = canStart
         findViewById<TextView>(R.id.tvSideloadReadiness).apply {
-            isVisible = source != null
+            isVisible = source != null && !checking
             setTextColor(getColor(if (canStart) R.color.log_success else R.color.text_secondary))
             if (source != null) setText(when {
                 canStart -> R.string.sideload_ready

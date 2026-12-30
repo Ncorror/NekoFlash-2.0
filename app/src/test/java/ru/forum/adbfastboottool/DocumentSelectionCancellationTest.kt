@@ -106,6 +106,35 @@ class DocumentSelectionCancellationTest {
             assertTrue("Uncaught exception during normal provider cancellation: $exceptions", exceptions.isEmpty())
         }
 
+    @Test fun clearCancelsEvenFirstSideloadChoiceWhileTheProviderIsBlocked() =
+        withReader { _, provider, _, _, base ->
+            RobolectricStorageFixture.installPrimaryExternalDirectory()
+            OnboardingGate.complete()
+            val screen = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
+            try {
+                val activity = screen.get()
+                val choice = MainActivity::class.java.getDeclaredMethod("readSideloadChoice", Uri::class.java)
+                    .apply { isAccessible = true }
+                choice.invoke(activity, Uri.withAppendedPath(base, "slow.zip"))
+                awaitMain { provider.entered.count == 0L }
+                val reader = ReflectionHelpers.getField<Lazy<DocumentSelectionReader>>(activity, "documentLoads\$delegate").value
+                val requests = ReflectionHelpers.getField<Map<String, Any>>(reader, "pending")
+                val job = ReflectionHelpers.getField<Job>(requireNotNull(requests["sideload"]), "job")
+                val clear = activity.findViewById<android.view.View>(R.id.btnClearSideloadSelection)
+                val start = activity.findViewById<android.view.View>(R.id.btnStartAdbSideload)
+                assertEquals(android.view.View.VISIBLE, clear.visibility)
+                assertFalse(start.isEnabled)
+                assertTrue(clear.performClick())
+                assertEquals(android.view.View.GONE, clear.visibility)
+                provider.release.countDown()
+                awaitMain { job.isCompleted }
+                assertTrue(job.isCancelled)
+                // The old provider must not re-select or send a ZIP after Clear.
+                assertFalse(start.isEnabled)
+                assertNull(ReflectionHelpers.getField<FirmwareSource?>(activity, "selectedSideloadSource"))
+            } finally { provider.release.countDown(); screen.pause().stop().destroy() }
+        }
+
     @Test fun replacementReaderRestartsOnlyThePendingUriAfterHostDestruction() =
         withReader { old, provider, _, exceptions, base ->
             val uri = Uri.withAppendedPath(base, "stalled.img")
