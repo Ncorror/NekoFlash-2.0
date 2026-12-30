@@ -55,5 +55,7 @@ class FlashOperationDisplayTest {
         assertEquals("Перезагрузка в Recovery", lang("ru").getString(fastbootRebootTitle("reboot-recovery")!!))
         for (c in listOf("getvar:reboot", "oem reboot", "reboot-recovery x")) assertNull(fastbootRebootTitle(c))
         assertTrue(lang("ru").getString(R.string.op_reboot_accepted).contains("Загрузка не проверена"))
+        assertEquals("Fastboot: getvar:product", lang("en").fastbootOperationTitle("getvar:product"))
+        assertEquals("Fastboot command", lang("en").fastbootOperationTitle("oem auth never-log-this-value"))
     }
 }

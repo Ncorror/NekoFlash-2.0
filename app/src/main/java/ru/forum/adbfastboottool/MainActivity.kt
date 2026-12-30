@@ -3269,15 +3269,7 @@ class MainActivity : AppCompatActivity() {
     internal fun showCurrentSessionSummaryDialog() {
         val snapshot = viewModel.currentDiagnosticSessionSummary()
         val none = getString(R.string.logs_none)
-        val lastOutcome = when (snapshot.lastOperationOutcome) {
-            "SUCCESS" -> getString(R.string.layout_operation_center_completed)
-            "FAILED" -> getString(R.string.layout_operation_center_failed)
-            "CANCELLED" -> getString(R.string.layout_operation_center_cancelled)
-            "VERIFY_PENDING" -> getString(R.string.layout_operation_center_verify_pending)
-            "INTERRUPTED" -> getString(R.string.rev20_operation_interrupted)
-            "RUNNING" -> getString(R.string.layout_operation_center_running)
-            else -> snapshot.lastOperationOutcome ?: none
-        }
+        val lastOutcome = operationOutcomeLabel(snapshot.lastOperationOutcome)
         val summaryText = buildString {
             appendLine(getString(R.string.logs_summary_build, snapshot.buildId))
             appendLine(getString(R.string.logs_summary_session, snapshot.sessionId))
@@ -4452,6 +4444,11 @@ class MainActivity : AppCompatActivity() {
             appendLine("ADB dispatcher: running=${adb?.dispatcherRunning ?: false}, queue=${adb?.queuedPackets ?: 0}, packets=${adb?.packetsRead ?: 0}, failures=${adb?.readerFailures ?: 0}")
             appendLine("Topology: ${inventory?.topology ?: "unknown"}")
             appendLine("Inventory: ${inventory?.entries?.size ?: 0} partitions, warnings=${inventory?.warnings?.size ?: 0}")
+            val session = viewModel.currentDiagnosticSessionSummary()
+            session.lastOperation?.let { title ->
+                appendLine(getString(R.string.logs_summary_last_operation, title))
+                appendLine(getString(R.string.logs_summary_last_outcome, operationOutcomeLabel(session.lastOperationOutcome)))
+            }
         }.trim()
         copyTextToClipboard(
             getString(R.string.diagnostic_summary_clipboard_label),

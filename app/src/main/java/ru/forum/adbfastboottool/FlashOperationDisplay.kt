@@ -48,3 +48,24 @@ internal fun fastbootRebootTitle(command: String): Int? = when (command) {
     "reboot-fastboot", "reboot:fastboot" -> R.string.op_reboot_fastbootd
     else -> null
 }
+
+/** Don't promote free-form OEM arguments or credentials into lock-screen notification titles
+ * or shareable summaries. Exact typed partition commands may include their public target. */
+internal fun Context.fastbootOperationTitle(command: String): String {
+    fastbootRebootTitle(command)?.let { return getString(it) }
+    val verb = command.substringBefore(':').substringBefore(' ')
+    val arg = command.substringAfter(':', "")
+    if (verb in setOf("getvar", "erase", "flash", "set_active") &&
+        arg.matches(Regex("[A-Za-z0-9._-]{1,64}"))) return getString(R.string.op_fastboot_named, "$verb:$arg")
+    return getString(R.string.notif_fastboot_command)
+}
+
+internal fun Context.operationOutcomeLabel(raw: String?): String = when (raw) {
+    "SUCCESS" -> getString(R.string.layout_operation_center_completed)
+    "FAILED" -> getString(R.string.layout_operation_center_failed)
+    "CANCELLED" -> getString(R.string.layout_operation_center_cancelled)
+    "VERIFY_PENDING" -> getString(R.string.layout_operation_center_verify_pending)
+    "INTERRUPTED" -> getString(R.string.rev20_operation_interrupted)
+    "RUNNING" -> getString(R.string.layout_operation_center_running)
+    else -> raw ?: getString(R.string.logs_none)
+}

@@ -2424,7 +2424,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                            expectedProtocol: FastbootProtocol? = null) {
         val rebootTitle = fastbootRebootTitle(cmd)
         startOperation(
-            rebootTitle?.let { text(it) } ?: text(R.string.op_fastboot_named, cmd),
+            getApplication<Application>().withAppLanguage().fastbootOperationTitle(cmd),
             if (rebootTitle != null) text(R.string.op_sending_reboot) else text(R.string.notif_executing, cmd),
             heavy = heavy,
             expectedFastbootSerial = expectedSerial,
@@ -2443,8 +2443,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val heavy = steps.any { it !is FastbootExecutionStep.Raw && it !is FastbootExecutionStep.Inspect && it !is FastbootExecutionStep.PartitionCommand }
         val one = steps.singleOrNull()
         val title = when (one) {
-            is FastbootExecutionStep.Raw -> fastbootRebootTitle(one.command)?.let { text(it) }
-                ?: text(R.string.op_fastboot_named, one.command)
+            is FastbootExecutionStep.Raw -> getApplication<Application>().withAppLanguage().fastbootOperationTitle(one.command)
             is FastbootExecutionStep.Flash -> text(R.string.op_flash_target, one.partition)
             is FastbootExecutionStep.Download -> text(R.string.op_image_transfer)
             else -> text(R.string.notif_fastboot_command)
@@ -2598,7 +2597,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     fun runFastbootPartitionCommand(wirePrefix: String, partition: String, slot: String? = null, expectedSerial: String? = null) {
         val label = "$wirePrefix $partition" + slot?.let { " --slot=$it" }.orEmpty()
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, label), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+        startOperation(getApplication<Application>().withAppLanguage().fastbootOperationTitle("$wirePrefix:$partition"),
+            text(R.string.notif_executing, label), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val targets = proto.resolveSlotPartitionTargets(partition, slot)
