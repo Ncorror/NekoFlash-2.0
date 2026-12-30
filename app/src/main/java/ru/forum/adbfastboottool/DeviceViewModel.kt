@@ -2904,7 +2904,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         runFlash(partition, FirmwareSource.WorkspaceFile(file), slot, expectedSerial)
 
     internal fun runFlash(partition: String, source: FirmwareSource, slot: String? = null,
-        expectedSerial: String? = null, expectedSizeBytes: Long? = null) {
+        expectedSerial: String? = null, expectedSizeBytes: Long? = null, reviewed: ReviewedFlashTargets? = null) {
         val label = partition + slot?.let { " --slot=$it" }.orEmpty()
         startOperation(
             text(R.string.op_flash_target, label),
@@ -2914,12 +2914,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         ) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
-            val targets = if (slot == null && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) {
+            if (reviewed != null && reviewed.transport !== proto) failOperation(text(R.string.flash_review_changed))
+            val targets = if (reviewed != null) {
+                reviewedSlotTargets(proto, partition, slot) ?: failOperation(text(R.string.flash_review_changed))
+            } else if (slot == null && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) {
                 listOf(partition)
             } else {
                 proto.resolveSlotPartitionTargets(partition, slot)
                     ?: failFastbootResult(proto, text(R.string.rev13_fastboot_slot_error, partition))
             }
+            if (reviewed != null && !reviewed.matches(proto, targets)) failOperation(text(R.string.flash_review_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
             prepareFlashSource(proto, source, expectedSizeBytes = expectedSizeBytes) { context.ensureActive() }.use { prepared ->
                 var dataBytes = 0L
@@ -3069,8 +3073,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             // Persist the user's new choice even when its provider is temporarily unavailable.
             publishQuickSource(generation, QuickFlashSourceState(selection, checking = true), persist = true)
             try {
-                val checked = selection.verify(getApplication<Application>().contentResolver) { coroutineContext.ensureActive() }
-                publishQuickSource(generation, QuickFlashSourceState(checked, ready = true), persist = true)
+                var format: SelectedImageFormat? = null
+                val checked = selection.verify(getApplication<Application>().contentResolver, { format = it }) {
+                    coroutineContext.ensureActive()
+                }
+                publishQuickSource(generation, QuickFlashSourceState(checked, ready = true, format = format), persist = true)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 publishQuickSource(generation, QuickFlashSourceState(selection,
@@ -3199,6 +3206,27 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         if (selected != draft) publishFlashOperationDraft(selected, persist = true)
     }
 
+    private fun reviewedSlotTargets(proto: FastbootProtocol, partition: String, slot: String?): List<String>? {
+        if (FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) return listOf(partition)
+        val resolved = proto.resolveSlotPartitionTargets(partition, slot) ?: return null
+        // Explicit slot selection may collapse to the unsuffixed target only on positive
+        // has-slot:no. An unanswered getvar must not silently discard the user's override.
+        if (slot != null && resolved == listOf(partition) &&
+            !proto.getVar("has-slot:${partition.substringBefore(':')}").equals("no", ignoreCase = true)) return null
+        return resolved
+    }
+
+    internal suspend fun previewQuickFlashTargets(proto: FastbootProtocol, partition: String, slot: String?): ReviewedFlashTargets? =
+        withContext(Dispatchers.IO) {
+            val live = synchronized(operationLaunchLock) {
+                proto === fastbootProtocol && proto.isConnected && !hasUnfinishedUsbOperation() && !viewModelCleared.get()
+            }
+            if (!live) return@withContext null
+            val targets = reviewedSlotTargets(proto, partition, slot)
+            targets?.takeIf { it.isNotEmpty() && proto === fastbootProtocol && proto.isConnected }
+                ?.let { ReviewedFlashTargets(proto, it) }
+        }
+
     internal suspend fun previewFlashQueueDraft(draft: FlashOperationDraft): List<MassFlashPlan.Step> =
         withContext(Dispatchers.IO) {
             val generation = connectionGeneration.get()
@@ -3211,7 +3239,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         connectionJob?.isCompleted != false && !hasUnfinishedUsbOperation()
                 }
                 // The existing resolver holds the Fastboot transaction lock for its getvar sequence.
-                if (available) proto?.resolveSlotPartitionTargets(partition, slot) else null
+                if (available && proto != null) reviewedSlotTargets(proto, partition, slot) else null
             }
             if (generation == connectionGeneration.get() && proto === fastbootProtocol &&
                 (proto == null || proto.isConnected)
@@ -3240,7 +3268,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         _flashOperationDraft.value = draft
     }
 
-    private fun runFlashQueue(draft: FlashOperationDraft) {
+    internal fun executeReviewedFlashQueue(original: FlashOperationDraft, effective: FlashOperationDraft, reviewed: ReviewedFlashTargets) {
+        if (currentFlashOperationDraft() != original || synchronized(flashDraftLock) { pendingQueueSources.isNotEmpty() } ||
+            reviewed.transport !== fastbootProtocol || !reviewed.transport.isConnected) {
+            log(text(R.string.flash_review_changed))
+            return
+        }
+        runFlashQueue(effective, reviewed)
+    }
+
+    private fun runFlashQueue(draft: FlashOperationDraft, reviewed: ReviewedFlashTargets? = null) {
         val ordered = draft.items
         val requested = MassFlashPlan.resolve(draft.copy(slot = null)) { _, _ -> null }
         fun publishQueueSteps(targets: List<MassFlashPlan.Step>) {
@@ -3278,12 +3315,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val proto = fastbootProtocol
                 if (proto?.isConnected != true) failStep(0, text(R.string.error_no_fastboot))
+                if (reviewed != null && reviewed.transport !== proto) failStep(0, text(R.string.flash_review_changed))
                 val context = kotlinx.coroutines.currentCoroutineContext()
                 val resolved = MassFlashPlan.resolve(draft) { partition, slot ->
                     context.ensureActive()
-                    proto.resolveSlotPartitionTargets(partition, slot)
+                    if (reviewed != null) reviewedSlotTargets(proto, partition, slot)
+                    else proto.resolveSlotPartitionTargets(partition, slot)
                 }
                 context.ensureActive()
+                if (reviewed != null && !reviewed.matches(proto, resolved.map { it.target })) failStep(0, text(R.string.flash_review_changed))
                 if (resolved != requested) publishQueueSteps(resolved)
                 val unresolved = resolved.indexOfFirst { it.target == null }
                 if (unresolved >= 0) {
@@ -3758,10 +3798,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     fun runSideload(file: File) = runSideload(FirmwareSource.WorkspaceFile(file))
 
-    internal fun runSideload(source: FirmwareSource) {
+    internal fun runSideload(source: FirmwareSource) = runSideload(source, adbProtocol)
+
+    internal fun runSideload(source: FirmwareSource, expectedProtocol: AdbProtocol?) {
         startOperation(text(R.string.notif_adb_sideload), text(R.string.notif_sideload_sending, source.displayName), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
+            if (proto !== expectedProtocol) failOperation(text(R.string.flash_review_changed))
             if (proto.peerMode != AdbProtocol.PeerMode.SIDELOAD) {
                 failOperation(text(R.string.rev12_sideload_mode_inactive, proto.peerMode.name))
             }

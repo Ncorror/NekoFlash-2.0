@@ -32,14 +32,16 @@ internal data class FirmwareSelection(
         }
     }
 
-    fun verify(resolver: ContentResolver? = null, checkCancelled: () -> Unit = {}): FirmwareSelection {
+    fun verify(resolver: ContentResolver? = null, inspectFormat: ((SelectedImageFormat) -> Unit)? = null, checkCancelled: () -> Unit = {}): FirmwareSelection {
         checkCancelled()
         source().open(resolver).use { opened ->
             requireSize(opened.sizeBytes)
             val probe = ByteArray(1)
             opened.readFullyAt(opened.sizeBytes - 1, probe)
             checkCancelled()
-            opened.readFullyAt(0, probe)
+            val header = if (inspectFormat == null) probe else ByteArray(minOf(opened.sizeBytes, 8L).toInt())
+            opened.readFullyAt(0, header)
+            inspectFormat?.invoke(SelectedImageFormat.fromHeader(header))
             checkCancelled()
             return copy(expectedSizeBytes = opened.sizeBytes)
         }
@@ -71,6 +73,7 @@ internal data class QuickFlashSourceState(
     val selection: FirmwareSelection? = null,
     val checking: Boolean = false,
     val ready: Boolean = false,
+    val format: SelectedImageFormat? = null,
     val error: String? = null
 )
 

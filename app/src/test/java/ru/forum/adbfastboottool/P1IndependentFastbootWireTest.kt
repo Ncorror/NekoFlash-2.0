@@ -511,6 +511,36 @@ class P1IndependentFastbootWireTest {
         }
     }
 
+    @Test fun quickReviewResolvesBothSlotsButRejectsUnansweredOverride() = withQueuePeer { vm, peer ->
+        val proto = requireNotNull(vm.fastbootProtocol)
+        runBlocking {
+            assertEquals(listOf("boot_a", "boot_b"), vm.previewQuickFlashTargets(proto, "boot", "all")?.targets)
+            assertEquals(listOf("boot_b"), vm.previewQuickFlashTargets(proto, "boot_b", "a")?.targets)
+            assertNull(vm.previewQuickFlashTargets(proto, "custom", "b"))
+            peer.variables["has-slot:custom"] = "no"
+            assertEquals(listOf("custom"), vm.previewQuickFlashTargets(proto, "custom", "b")?.targets)
+        }
+        assertTrue(peer.transfers.isEmpty())
+        assertTrue(peer.commands.none { it.startsWith("download:") || it.startsWith("flash:") })
+    }
+
+    @Test fun reviewedQuickFlashDoesNotWriteIfConcreteTargetsChanged() = withQueuePeer { vm, peer ->
+        val file = tmp.newFile().apply { writeBytes(ByteArray(4096)) }
+        val mismatch = ReviewedFlashTargets(requireNotNull(vm.fastbootProtocol), listOf("boot_b"))
+        execute(vm) { vm.runFlash("boot", FirmwareSource.WorkspaceFile(file), "a",
+            expectedSizeBytes = file.length(), reviewed = mismatch) }
+        assertTrue(peer.commands.none { it.startsWith("download:") || it.startsWith("flash:") })
+    }
+
+    @Test fun reviewedQueueDoesNotReachReplacementSession() = withQueuePeer { vm, peer ->
+        val file = tmp.newFile().apply { writeBytes(ByteArray(4096)) }
+        vm.addFlashQueueFile("recovery", file)
+        val draft = vm.currentFlashOperationDraft()
+        vm.executeReviewedFlashQueue(draft, draft, ReviewedFlashTargets(fixture().first, listOf("recovery")))
+        assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        assertTrue(peer.commands.isEmpty())
+    }
+
     private fun invalidSparse(): ByteArray {
         val raw = ByteArray(4096) { (it * 29).toByte() }
         val crc = CRC32().apply { update(raw) }.value.toInt()

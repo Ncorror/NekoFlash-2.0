@@ -1089,4 +1089,11 @@ This cannot be undone.</string>
     <string name="terminal_logs">@string/logs_sheet_title</string>
     <string name="terminal_clear">Clear screen</string>
     <string name="document_reading_metadata">Reading file information…</string>
+    <string name="flash_picker_replace">%1$s. Choose another file</string>
+    <string name="flash_image_checking">Checking image…</string>
+    <string name="flash_format_android_boot">Android boot image</string>
+    <string name="flash_format_vendor_boot">Android vendor boot image</string>
+    <string name="flash_format_sparse">Android Sparse</string>
+    <string name="flash_format_raw">Raw image</string>
+    <string name="flash_review_changed">The device, source or target changed or could not be verified. Nothing was written. Review your selection.</string>
 </resources>

@@ -105,7 +105,10 @@ internal class MassFlashQueueUi(
         }
     }
 
-    fun render(draft: FlashOperationDraft, sources: QueueSourceState) {
+    fun render(draft: FlashOperationDraft, sources: QueueSourceState, showSlot: Boolean, canExecute: Boolean) {
+        slotButton.isVisible = showSlot
+        // Landscape reparents this button into the footer; the portrait section carries padding.
+        (slotButton.parent as? View)?.takeIf { it.id == R.id.massFlashSlotSelection }?.isVisible = showSlot
         selectedSlot = draft.slot
         slotButton.text = slotLabel(selectedSlot)
         if (shownItems !== draft.items) {
@@ -138,7 +141,7 @@ internal class MassFlashQueueUi(
             }, sources.error
         ).joinToString("\n")
         sourcesText.isVisible = sourcesText.text.isNotEmpty()
-        execute.isEnabled = draft.items.isNotEmpty() && sources.pending.isEmpty()
+        execute.isEnabled = draft.items.isNotEmpty() && sources.pending.isEmpty() && canExecute
         execute.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_flash_queue)
             else context.resources.getQuantityString(R.plurals.rev25_flash_queue, draft.items.size, draft.items.size)
     }

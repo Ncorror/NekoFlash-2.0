@@ -53,13 +53,41 @@
                 android:textSize="14sp" android:lineSpacingExtra="2dp" />
         </LinearLayout>
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAdbSideload"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:ellipsize="middle"
+            android:singleLine="true"
+            android:gravity="start|center_vertical"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="@string/layout_choose_zip_sideload"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:backgroundTint="@android:color/transparent"
+            app:strokeColor="@color/stroke"
+            app:strokeWidth="1dp"
+            app:cornerRadius="11dp"
+            android:minHeight="52dp"
+            android:letterSpacing="0"
+            android:stateListAnimator="@null"
+            android:elevation="0dp"
+            app:iconSize="20dp"
+            app:iconGravity="end"
+            app:iconPadding="8dp"
+            app:icon="@drawable/ic_device_folder"
+            app:iconTint="@color/accent" />
+
         <!-- The ZIP is intentionally remembered across launches; give the owner an
              explicit non-destructive way to clear that persistent selection. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="21dp"
-            android:background="@drawable/bg_sideload_file"
+            android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:minHeight="48dp"
             android:orientation="horizontal"
@@ -91,32 +119,6 @@
                 app:icon="@drawable/ic_close"
                 app:iconTint="@color/text_secondary" />
         </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAdbSideload"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="@string/layout_choose_zip_sideload"
-            android:textAllCaps="false"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            app:backgroundTint="@android:color/transparent"
-            app:strokeColor="@color/stroke"
-            app:strokeWidth="1dp"
-            app:cornerRadius="11dp"
-            android:minHeight="52dp"
-            android:letterSpacing="0"
-            android:stateListAnimator="@null"
-            android:elevation="0dp"
-            app:iconSize="20dp"
-            app:iconGravity="textStart"
-            app:iconPadding="8dp"
-            app:icon="@drawable/ic_device_folder"
-            app:iconTint="@color/accent" />
 
         <TextView
             android:id="@+id/tvSideloadReadiness"

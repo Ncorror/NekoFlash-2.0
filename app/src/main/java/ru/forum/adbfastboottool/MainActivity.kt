@@ -78,6 +78,7 @@ import java.util.Locale
  */
 class MainActivity : AppCompatActivity() {
 
+    private var renderFlashActions: () -> Unit = {}
     private val documentLoads by lazy { DocumentSelectionReader(lifecycleScope, applicationContext.contentResolver) }
 
     private var selectedFastbootSection = 0
@@ -230,6 +231,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var massQueueUi: MassFlashQueueUi
     private var restoredMassQueueState: Bundle? = null
+    private var flashConfirmationDialog: androidx.appcompat.app.AlertDialog? = null
     private var massFlashPreviewDialog: androidx.appcompat.app.AlertDialog? = null
 
     private val commandHistory = mutableListOf<String>()
@@ -2298,7 +2300,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.log(getString(R.string.rev12_sideload_source_selected, display))
             }
             updateSideloadSelectionUi()
-            // Deliberately NO viewModel.runSideload(...) here.
+            // Selecting a document must never start a transfer.
         }
     }
 
@@ -2355,16 +2357,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSideloadSelectionUi() {
         val source = selectedSideloadSource
-        val detail = if (documentLoads.loading("sideload")) getString(R.string.document_reading_metadata) else if (source == null) {
-            getString(if (sideloadReselectRequired) R.string.sideload_reselect else R.string.layout_sideload_no_file)
-        } else {
-            val formattedSize = source.sizeHint?.takeIf { it > 0L }?.let(::formatFileSize)
-            if (formattedSize == null) {
-                // Keep the original name-only label for SAF providers without a size.
-                getString(R.string.layout_sideload_selected_file, source.displayName)
-            } else {
-                getString(R.string.layout_sideload_selected_details, source.displayName, formattedSize)
-            }
+        bindFirmwarePicker(findViewById(R.id.btnAdbSideload), source?.displayName, R.string.layout_choose_zip_sideload)
+        val detail = when {
+            documentLoads.loading("sideload") -> getString(R.string.document_reading_metadata)
+            source == null -> getString(if (sideloadReselectRequired) R.string.sideload_reselect else R.string.layout_sideload_no_file)
+            else -> listOfNotNull(source.sizeHint?.takeIf { it > 0 }?.let { imageSize(it) },
+                if (source.displayName.endsWith(".zip", true)) "ZIP" else null)
+                .joinToString(" · ").ifBlank { getString(R.string.layout_sideload_size_unknown) }
         }
         findViewById<TextView>(R.id.tvSideloadSelectedZip).apply {
             text = detail
@@ -2375,6 +2374,7 @@ class MainActivity : AppCompatActivity() {
             isEnabled = source != null && viewModel.operationActive.value != true
         }
         val canStart = !documentLoads.loading("sideload") && source != null && viewModel.operationActive.value != true &&
+            viewModel.adbProtocol?.let { it.isConnected && it.peerMode == AdbProtocol.PeerMode.SIDELOAD } == true &&
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB &&
             viewModel.adbPeerMode.value == AdbProtocol.PeerMode.SIDELOAD
         findViewById<Button>(R.id.btnStartAdbSideload).isEnabled = canStart
@@ -2392,7 +2392,9 @@ class MainActivity : AppCompatActivity() {
     private fun startSelectedSideloadWithConfirmation() {
         if (documentLoads.loading("sideload")) return
         val source = selectedSideloadSource ?: return
-        if (viewModel.operationActive.value == true ||
+        val protocol = viewModel.adbProtocol
+        if (protocol?.isConnected != true || protocol.peerMode != AdbProtocol.PeerMode.SIDELOAD ||
+            viewModel.operationActive.value == true ||
             viewModel.connectionState.value != DeviceViewModel.ConnectionState.ADB ||
             viewModel.adbPeerMode.value != AdbProtocol.PeerMode.SIDELOAD) {
             viewModel.log(getString(R.string.rev12_sideload_mode_inactive,
@@ -2402,12 +2404,14 @@ class MainActivity : AppCompatActivity() {
         }
         val size = source.sizeHint?.takeIf { it > 0L }?.let(::formatFileSize)
             ?: getString(R.string.layout_sideload_size_unknown)
-        ConnectionUi(this).dialog()
+        flashConfirmationDialog?.dismiss()
+        val dialog = ConnectionUi(this).dialog()
             .setMessage(getString(R.string.layout_sideload_confirm_message, source.displayName, size))
             .setNegativeButton(R.string.cancel_upper, null)
             .setPositiveButton(R.string.layout_sideload_start) { _, _ ->
                 // Re-check identity and state after the dialog, never reuse a replaced choice.
-                if (selectedSideloadSource != source ||
+                if (documentLoads.loading("sideload") || selectedSideloadSource != source ||
+                    viewModel.adbProtocol !== protocol || !protocol.isConnected || protocol.peerMode != AdbProtocol.PeerMode.SIDELOAD ||
                     viewModel.operationActive.value == true ||
                     viewModel.adbPeerMode.value != AdbProtocol.PeerMode.SIDELOAD ||
                     viewModel.connectionState.value != DeviceViewModel.ConnectionState.ADB) {
@@ -2415,9 +2419,11 @@ class MainActivity : AppCompatActivity() {
                     return@setPositiveButton
                 }
                 autoShowGuiOperation = true
-                viewModel.runSideload(source)
+                viewModel.runSideload(source, protocol)
             }
             .showPanel(getString(R.string.layout_sideload_confirm_title), R.drawable.ic_nav_sideload)
+        flashConfirmationDialog = dialog
+        dialog.setOnDismissListener { if (flashConfirmationDialog === dialog) flashConfirmationDialog = null }
     }
 
     private fun startDirectSideloadFilePicker() {
@@ -2459,7 +2465,9 @@ class MainActivity : AppCompatActivity() {
             if (!grant) viewModel.log(getString(R.string.rev24_source_transient))
             val name = WorkspaceImportNaming.sanitizeImportedFileName(metadata.name ?: getString(R.string.rev13_unnamed_image))
             ready(FirmwareSource.SafDocument(uri, name, metadata.bytes))
+            renderFlashActions()
         }
+        renderFlashActions()
     }
 
     private fun retainImageReadPermission(uri: Uri) {
@@ -2927,28 +2935,24 @@ class MainActivity : AppCompatActivity() {
     private fun workspaceDisplayPath(): String = "/sdcard/Download/$folderName"
 
     private fun showFileSelector(zipOnly: Boolean = false, onFileSelected: (File) -> Unit) {
-        if (!::workspacePath.isInitialized || !workspacePath.exists()) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_workspace_select_unavailable))
-            showPermissionsDialog()
-            return
-        }
-        val files = workspacePath
-            .listFiles()
-            ?.filter { it.isFile && it.canRead() && it.length() > 0L && !it.name.startsWith(".nekoflash-") &&
-                (!zipOnly || it.name.endsWith(".zip", true)) }
-            ?.sortedByDescending { it.lastModified() }
-            ?.toTypedArray()
-
-        if (files.isNullOrEmpty()) {
-            if (zipOnly) Toast.makeText(this, R.string.sideload_no_workspace_zip, Toast.LENGTH_LONG).show()
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_workspace_no_files, folderName))
-            return
-        }
-        runOnUiThread {
-            ConnectionUi(this).dialog()
-                .setItems(files.map { it.name }.toTypedArray()) { _, which ->
-                    onFileSelected(files[which])
-                }
+        val directory = if (::workspacePath.isInitialized) workspacePath else null
+        lifecycleScope.launch {
+            val files = withContext(Dispatchers.IO) {
+                if (directory == null || !directory.isDirectory) return@withContext null
+                directory.listFiles().orEmpty().asSequence()
+                    .filter { it.isFile && it.canRead() && it.length() > 0L && !it.name.startsWith(".nekoflash-") &&
+                        (!zipOnly || it.name.endsWith(".zip", true)) }
+                    .map { it to it.lastModified() }.sortedByDescending { it.second }.map { it.first }.toList()
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (files == null) {
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_workspace_select_unavailable))
+                showPermissionsDialog()
+            } else if (files.isEmpty()) {
+                if (zipOnly) Toast.makeText(this@MainActivity, R.string.sideload_no_workspace_zip, Toast.LENGTH_LONG).show()
+                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_workspace_no_files, folderName))
+            } else ConnectionUi(this@MainActivity).dialog()
+                .setItems(files.map { it.name }.toTypedArray()) { _, which -> onFileSelected(files[which]) }
                 .showPanel(getString(R.string.dialog_file_choose_title), R.drawable.ic_device_folder)
         }
     }
@@ -2970,11 +2974,14 @@ class MainActivity : AppCompatActivity() {
             ProfessionalOperationReviewPolicy.Action.QUICK_FLASH -> getString(R.string.pro_review_flash)
             ProfessionalOperationReviewPolicy.Action.MASS_FLASH -> getString(R.string.pro_review_queue)
         }
-        ConnectionUi(this).dialog()
+        flashConfirmationDialog?.dismiss()
+        val dialog = ConnectionUi(this).dialog()
             .setMessage(getString(R.string.pro_review_message, targets))
             .setNegativeButton(R.string.cancel_upper, null)
             .setPositiveButton(R.string.pro_review_execute) { _, _ -> onConfirmed() }
             .showPanel(getString(R.string.pro_review_title, label), R.drawable.ic_panel_warning)
+        flashConfirmationDialog = dialog
+        dialog.setOnDismissListener { if (flashConfirmationDialog === dialog) flashConfirmationDialog = null }
     }
 
     private fun showRebootMenu() {
@@ -3887,6 +3894,25 @@ class MainActivity : AppCompatActivity() {
         val slotCount: Int
     )
 
+    private fun bindFirmwarePicker(button: MaterialButton, filename: String?, placeholder: Int) {
+        button.text = filename ?: getString(placeholder)
+        button.contentDescription = filename?.let { getString(R.string.flash_picker_replace, it) }
+        button.tooltipText = filename
+    }
+
+    private fun activeFlashSession(): FastbootProtocol? = viewModel.fastbootProtocol?.takeIf {
+        it.isConnected && !it.isSessionBroken && it.currentSessionState != FastbootProtocol.SessionState.CLOSED &&
+            viewModel.connectionState.value == DeviceViewModel.ConnectionState.FASTBOOT
+    }
+
+    private fun confirmedAOnly() = activeFlashSession() != null &&
+        FlashFormPolicy.confirmedAOnly(viewModel.currentFastbootDiagnostics(), viewModel.currentFastbootPartitionInventory())
+
+    private fun flashTransportReady() = activeFlashSession() != null && viewModel.operationActive.value != true
+
+    private fun effectiveMassDraft(draft: FlashOperationDraft) =
+        if (confirmedAOnly() && draft.slot != null) draft.copy(slot = null) else draft
+
     private fun setupFastbootWorkflowUi() {
         // REV7 binds only proven legacy operations. Old compatibility views remain
         // hidden for existing handlers; neither USB transport nor slot topology
@@ -3941,15 +3967,11 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     namedPartitions.getOrNull(spinner.selectedItemPosition).orEmpty()
                 }
-                chosen.takeIf { PARTITION_NAME_PATTERN.matches(it) } ?: run {
-                    Toast.makeText(this, getString(R.string.flash_rev7_invalid_target), Toast.LENGTH_SHORT).show()
-                    null
-                }
+                chosen.takeIf { PARTITION_NAME_PATTERN.matches(it) }
             }
         }
 
-        var onQuickPartitionChanged: () -> Unit = {}
-        val getQuickPartition = partitionSelector(R.id.spinQuickPartition, R.id.edQuickManualPartition) { onQuickPartitionChanged() }
+        val getQuickPartition = partitionSelector(R.id.spinQuickPartition, R.id.edQuickManualPartition) { renderFlashActions() }
         massQueueUi = MassFlashQueueUi(
             this, viewModel::moveFlashQueueDraftItem, viewModel::removeFlashQueueDraftItem,
             viewModel::setFlashQueueSlot
@@ -3967,119 +3989,115 @@ class MainActivity : AppCompatActivity() {
         val slotNames = slotChoices.map { (_, label) -> getString(label) }
         if (quickSlotIndex !in slotChoices.indices) quickSlotIndex = 0
         val targetLabel = findViewById<TextView>(R.id.tvQuickTarget)
-        var hasQuickImage = false
-        fun updateTargetLabel() {
-            val selected = findViewById<Spinner>(R.id.spinQuickPartition).selectedItemPosition
-            val partition = if (selected == namedPartitions.size) {
-                findViewById<EditText>(R.id.edQuickManualPartition).text.toString().trim()
-            } else namedPartitions.getOrNull(selected).orEmpty()
-            val valid = PARTITION_NAME_PATTERN.matches(partition)
-            val explicit = valid && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
-            targetLabel.isVisible = hasQuickImage || explicit || !valid || quickSlotIndex > 0
-            slotButton.isVisible = !explicit
+        val imageButton = findViewById<MaterialButton>(R.id.btnQuickSelectImage)
+        val quickExecute = findViewById<View>(R.id.btnQuickExecute)
+        val rebootButtons = listOf(R.id.btnQuickReboot, R.id.btnMassReboot, R.id.btnFlashRebootMode).map { findViewById<View>(it) }
+        val queueExecute = massQueueUi.execute
+        var reviewing: Job? = null
+        fun canReviewQuick() = flashTransportReady() && !documentLoads.loading("quick") &&
+            viewModel.currentQuickFlashSelection() != null && getQuickPartition() != null
+        fun canReviewMass() = flashTransportReady() && !documentLoads.loadingMass() &&
+            viewModel.queueSourceState.value?.pending.isNullOrEmpty() &&
+            viewModel.currentFlashOperationDraft().items.isNotEmpty()
+        fun quickSlot(partition: String) = if (confirmedAOnly() || FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) null
+            else slotChoices[quickSlotIndex].first
+        renderFlashActions = {
+            val state = viewModel.quickFlashSource.value ?: QuickFlashSourceState()
+            val partition = getQuickPartition()
+            val explicit = partition != null && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
+            val aOnly = confirmedAOnly()
+            slotButton.isVisible = !aOnly && !explicit
             slotButton.text = getString(R.string.mass_flash_slot_value, slotNames[quickSlotIndex])
-            if (!valid) {
-                targetLabel.setText(R.string.flash_rev7_target_unselected)
-                return
+            // The form already shows the partition and applicable slot. A separate block is only
+            // useful for a missing target or a literal name that overrides the slot setting.
+            targetLabel.isVisible = partition == null || explicit
+            targetLabel.text = if (explicit) getString(R.string.quick_exact_target, partition)
+                else getString(R.string.flash_rev7_target_unselected)
+            bindFirmwarePicker(imageButton, state.selection?.displayName, R.string.flash_rev7_choose_image)
+            val selectedImage = findViewById<TextView>(R.id.tvQuickSelectedImage)
+            selectedImage.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            selectedImage.setTextColor(getColor(if (state.error != null) R.color.log_error else R.color.text_secondary))
+            selectedImage.text = when {
+                documentLoads.loading("quick") -> getString(R.string.document_reading_metadata)
+                state.checking -> getString(R.string.flash_image_checking)
+                state.error != null -> state.error
+                state.selection != null -> listOfNotNull(state.selection.expectedSizeBytes?.let { imageSize(it) },
+                    state.format?.let { format -> getString(when (format) {
+                        SelectedImageFormat.ANDROID_BOOT -> R.string.flash_format_android_boot
+                        SelectedImageFormat.VENDOR_BOOT -> R.string.flash_format_vendor_boot
+                        SelectedImageFormat.ANDROID_SPARSE -> R.string.flash_format_sparse
+                        SelectedImageFormat.RAW -> R.string.flash_format_raw
+                    }) }).joinToString(" · ")
+                else -> ""
             }
-            if (explicit) {
-                targetLabel.text = getString(R.string.quick_exact_target, partition)
-            } else {
-                val slot = slotNames[quickSlotIndex.coerceIn(slotNames.indices)]
-                targetLabel.text = getString(R.string.flash_rev7_target_display, partition, slot)
+            selectedImage.isVisible = selectedImage.text.isNotEmpty()
+            quickExecute.isEnabled = canReviewQuick() && reviewing?.isActive != true
+            rebootButtons.forEach { button ->
+                button.isEnabled = flashTransportReady() && reviewing?.isActive != true
+                button.alpha = if (button.isEnabled) 1f else 0.45f
             }
+            val draft = effectiveMassDraft(viewModel.currentFlashOperationDraft())
+            massQueueUi.render(draft, viewModel.queueSourceState.value ?: QueueSourceState(),
+                showSlot = !aOnly, canExecute = canReviewMass() && reviewing?.isActive != true)
         }
-        onQuickPartitionChanged = { updateTargetLabel() }
-        updateTargetLabel()
+        fun review(block: suspend () -> Unit) {
+            if (reviewing?.isActive == true) return
+            reviewing = lifecycleScope.launch {
+                try { block() }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (error: Exception) {
+                    viewModel.logFileOnly("Flash review failed: ${error.javaClass.simpleName}: ${error.message}")
+                    Toast.makeText(this@MainActivity, R.string.flash_review_changed, Toast.LENGTH_LONG).show()
+                }
+            }
+            renderFlashActions()
+            reviewing?.invokeOnCompletion { if (!isDestroyed) runOnUiThread { renderFlashActions() } }
+        }
+        fun changed() = Toast.makeText(this, R.string.flash_review_changed, Toast.LENGTH_SHORT).show()
+        imageButton.setOnClickListener { chooseQuickImageSource() }
         slotButton.setOnClickListener {
             ConnectionUi(this).dialog()
                 .setSingleChoiceItems(slotNames.toTypedArray(), quickSlotIndex) { dialog, which ->
                     quickSlotIndex = which
-                    updateTargetLabel()
+                    renderFlashActions()
                     dialog.dismiss()
                 }.showPanel(getString(R.string.flash_rev7_slot_label), R.drawable.ic_panel_layers)
         }
-        findViewById<View>(R.id.btnQuickSelectImage).setOnClickListener {
-            chooseQuickImageSource()
-        }
-        viewModel.quickFlashSource.observe(this) { state ->
-            val selectedImage = findViewById<TextView>(R.id.tvQuickSelectedImage)
-            hasQuickImage = state.selection != null
-            selectedImage.isVisible = hasQuickImage || state.checking || state.error != null
-            updateTargetLabel()
-            selectedImage.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            selectedImage.setTextColor(getColor(
-                if (!state.checking && state.error != null) R.color.log_error else R.color.text_secondary
-            ))
-            selectedImage.text = when {
-                state.checking -> getString(R.string.rev24_source_checking, state.selection?.displayName.orEmpty())
-                state.error != null -> state.error
-                state.selection != null -> getString(
-                    R.string.flash_rev7_file_chosen,
-                    state.selection.displayName + state.selection.expectedSizeBytes
-                        ?.let { " · " + imageSize(it) }.orEmpty()
-                )
-                else -> getString(R.string.flash_rev7_no_image)
-            }
-            findViewById<View>(R.id.btnQuickExecute).isEnabled = state.ready
-        }
-        findViewById<View>(R.id.btnQuickExecute).setOnClickListener {
-            if (documentLoads.loading("quick")) return@setOnClickListener
+        quickExecute.setOnClickListener {
+            val proto = activeFlashSession() ?: return@setOnClickListener
             val partition = getQuickPartition() ?: return@setOnClickListener
-            val selection = viewModel.currentQuickFlashSelection() ?: run {
-                Toast.makeText(this, R.string.flash_rev7_no_file_error, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val explicitTarget = FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
-            val (slot, slotLabel) = slotChoices.getOrElse(quickSlotIndex) { slotChoices.first() }
-            val chosenSlot = slot.takeUnless { explicitTarget }
-            val startQuickFlash = {
-                // Re-check the source after the modal review; the executor
-                // retains its own independent source/size validation.
-                if (documentLoads.loading("quick") || viewModel.currentQuickFlashSelection() != selection) {
-                    Toast.makeText(this, R.string.pro_review_source_changed, Toast.LENGTH_SHORT).show()
-                } else {
-                    autoShowGuiOperation = true
-                    viewModel.runFlash(partition, selection.source(), chosenSlot, expectedSizeBytes = selection.expectedSizeBytes)
-                }
-            }
-            if (ProfessionalOperationReviewPolicy.requiresReview(
-                    ProfessionalOperationReviewPolicy.Action.QUICK_FLASH, listOf(partition), chosenSlot
-                )
-            ) {
-                val displayedSlot = when {
-                    explicitTarget -> null
-                    chosenSlot == null -> getString(R.string.pro_review_slot_default)
-                    else -> getString(slotLabel)
-                }
+            val selection = viewModel.currentQuickFlashSelection() ?: return@setOnClickListener
+            val chosenSlot = quickSlot(partition)
+            fun sameChoice() = canReviewQuick() && activeFlashSession() === proto &&
+                viewModel.currentQuickFlashSelection() == selection && getQuickPartition() == partition &&
+                quickSlot(partition) == chosenSlot
+            if (!sameChoice()) return@setOnClickListener
+            review {
+                val reviewedSource = withContext(Dispatchers.IO) { selection.source() }
+                val receipt = viewModel.previewQuickFlashTargets(proto, partition, chosenSlot)
+                if (receipt == null || !sameChoice()) { changed(); return@review }
                 val summary = buildString {
-                    append(ProfessionalOperationReviewPolicy.displayTarget(partition, displayedSlot))
+                    append(receipt.targets.joinToString(", "))
                     append('\n').append(selection.displayName)
-                    selection.expectedSizeBytes?.let { bytes ->
-                        append('\n').append(resources.firmwareSourceSize(bytes))
+                    selection.expectedSizeBytes?.let { append('\n').append(resources.firmwareSourceSize(it)) }
+                }
+                reviewProfessionalOperation(ProfessionalOperationReviewPolicy.Action.QUICK_FLASH, summary) {
+                    if (!sameChoice()) changed() else {
+                        autoShowGuiOperation = true
+                        viewModel.runFlash(partition, reviewedSource, chosenSlot, expectedSizeBytes = selection.expectedSizeBytes, reviewed = receipt)
                     }
                 }
-                reviewProfessionalOperation(
-                    ProfessionalOperationReviewPolicy.Action.QUICK_FLASH, summary, startQuickFlash
-                )
-            } else {
-                startQuickFlash()
             }
         }
-        val rebootButtons = listOf(R.id.btnQuickReboot, R.id.btnMassReboot).map { findViewById<View>(it) }
-        rebootButtons.forEach { button -> button.setOnClickListener { showRebootMenu() } }
-        viewModel.operationActive.observe(this) { busy ->
-            rebootButtons.forEach { button -> button.isEnabled = !busy }
-        }
-
-        val queueExecute = massQueueUi.execute
-        var massFlashReviewJob: Job? = null
-        fun renderQueue(draft: FlashOperationDraft) = massQueueUi.render(
-            draft, viewModel.queueSourceState.value ?: QueueSourceState()
-        )
-        renderQueue(viewModel.currentFlashOperationDraft())
-        viewModel.flashOperationDraft.observe(this) { renderQueue(it) }
-        viewModel.queueSourceState.observe(this) { renderQueue(viewModel.currentFlashOperationDraft()) }
+        rebootButtons.forEach { button -> button.setOnClickListener { if (flashTransportReady()) showRebootMenu() } }
+        viewModel.quickFlashSource.observe(this) { renderFlashActions() }
+        viewModel.operationActive.observe(this) { renderFlashActions() }
+        viewModel.connectionState.observe(this) { renderFlashActions() }
+        viewModel.fastbootDiagnostics.observe(this) { renderFlashActions() }
+        viewModel.fastbootPartitionInventory.observe(this) { renderFlashActions() }
+        viewModel.flashOperationDraft.observe(this) { renderFlashActions() }
+        viewModel.queueSourceState.observe(this) { renderFlashActions() }
+        renderFlashActions()
         massQueueUi.header.findViewById<View>(R.id.btnMassSelectImage).setOnClickListener {
             chooseImageSource(
                 document = { getMassPartition()?.let(::startMassImageDocumentPicker) },
@@ -4095,50 +4113,22 @@ class MainActivity : AppCompatActivity() {
             showMassFlashQueuePreview(viewModel.currentFlashOperationDraft())
         }
         queueExecute.setOnClickListener {
-            if (documentLoads.loadingMass()) {
-                Toast.makeText(this, R.string.document_reading_metadata, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val draft = viewModel.currentFlashOperationDraft()
-            if (draft.items.isNotEmpty()) {
-                val runQueue = {
-                    val current = viewModel.currentFlashOperationDraft()
-                    if (documentLoads.loadingMass() || current != draft) {
-                        Toast.makeText(this, R.string.pro_review_source_changed, Toast.LENGTH_SHORT).show()
-                    } else {
+            val proto = activeFlashSession() ?: return@setOnClickListener
+            val original = viewModel.currentFlashOperationDraft()
+            val effective = effectiveMassDraft(original)
+            fun sameChoice() = canReviewMass() && activeFlashSession() === proto &&
+                viewModel.currentFlashOperationDraft() == original && effectiveMassDraft(original) == effective
+            if (!sameChoice()) return@setOnClickListener
+            review {
+                val plan = viewModel.previewFlashQueueDraft(effective)
+                if (!sameChoice() || plan.isEmpty() || plan.any { it.target == null }) { changed(); return@review }
+                val receipt = ReviewedFlashTargets(proto, plan.map { requireNotNull(it.target) })
+                reviewProfessionalOperation(ProfessionalOperationReviewPolicy.Action.MASS_FLASH,
+                    massQueueUi.planRows(plan).joinToString("\n")) {
+                    if (!sameChoice()) changed() else {
                         autoShowGuiOperation = true
-                        viewModel.executeFlashQueueDraft()
+                        viewModel.executeReviewedFlashQueue(original, effective, receipt)
                     }
-                }
-                val partitions = draft.items.map { it.partition }
-                if (ProfessionalOperationReviewPolicy.requiresReview(
-                        ProfessionalOperationReviewPolicy.Action.MASS_FLASH, partitions
-                    )
-                ) {
-                    if (massFlashReviewJob?.isActive == true) return@setOnClickListener
-                    massFlashReviewJob = lifecycleScope.launch {
-                        if (draft.slot != null && viewModel.fastbootProtocol?.isConnected == true) {
-                            Toast.makeText(this@MainActivity, R.string.mass_flash_preview_loading, Toast.LENGTH_SHORT).show()
-                        }
-                        val plan = viewModel.previewFlashQueueDraft(draft)
-                        if (viewModel.currentFlashOperationDraft() != draft) {
-                            Toast.makeText(this@MainActivity, R.string.pro_review_source_changed, Toast.LENGTH_SHORT).show()
-                            return@launch
-                        }
-                        val shown = massQueueUi.planRows(plan).take(12).joinToString("\n")
-                        val remaining = plan.size - 12
-                        val more = if (remaining > 0) {
-                            "\n" + resources.getQuantityString(R.plurals.pro_review_additional_targets, remaining, remaining)
-                        } else ""
-                        reviewProfessionalOperation(
-                            ProfessionalOperationReviewPolicy.Action.MASS_FLASH,
-                            resources.getQuantityString(R.plurals.pro_review_queue_count, plan.size, plan.size) +
-                                "\n" + massQueueUi.slotLabel(draft.slot) + "\n" + shown + more,
-                            runQueue,
-                        )
-                    }
-                } else {
-                    runQueue()
                 }
             }
         }
@@ -4223,9 +4213,10 @@ class MainActivity : AppCompatActivity() {
             .showPanel(getString(R.string.mass_flash_preview_title), R.drawable.ic_panel_list)
         massFlashPreviewDialog = dialog
         val loadJob = lifecycleScope.launch {
-            val plan = viewModel.previewFlashQueueDraft(draft)
-            val rows = if (viewModel.currentFlashOperationDraft() == draft) {
-                listOf(massQueueUi.slotLabel(draft.slot)) + massQueueUi.planRows(plan)
+            val effective = effectiveMassDraft(draft)
+            val plan = viewModel.previewFlashQueueDraft(effective)
+            val rows = if (viewModel.currentFlashOperationDraft() == draft && effectiveMassDraft(draft) == effective) {
+                (if (confirmedAOnly()) emptyList() else listOf(massQueueUi.slotLabel(effective.slot))) + massQueueUi.planRows(plan)
             } else listOf(getString(R.string.pro_review_source_changed))
             adapter.setNotifyOnChange(false)
             adapter.clear()
@@ -5850,6 +5841,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         documentLoads.close()
+        renderFlashActions = {}
+        flashConfirmationDialog?.dismiss()
+        flashConfirmationDialog = null
         massFlashPreviewDialog?.dismiss()
         massFlashPreviewDialog = null
         adbWifiDialog?.dismiss()
