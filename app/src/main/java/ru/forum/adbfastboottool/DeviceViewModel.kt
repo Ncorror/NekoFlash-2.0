@@ -2910,6 +2910,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             text(R.string.op_flash_target, label),
             text(R.string.op_preparing_image, source.displayName),
             expectedFastbootSerial = expectedSerial,
+            expectedProtocol = reviewed?.transport,
             requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT
         ) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
@@ -3294,7 +3295,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
         val queueTitle = if (ordered.size == 1) text(R.string.op_flash_target, ordered.single().partition)
             else text(R.string.op_flash_queue, ordered.size)
-        startOperation(queueTitle, text(R.string.op_preparing_queue), requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+        startOperation(queueTitle, text(R.string.op_preparing_queue), expectedProtocol = reviewed?.transport, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             fun failStep(index: Int, reason: String, incident: FastbootProtocol.SessionFailure? = null): Nothing {
                 val previous = synchronized(operationStepLock) { operationStepSnapshot.getOrNull(index) }
                 // A local cleanup error cannot retract a bootloader ACK. Preserve a completely
@@ -3801,7 +3802,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal fun runSideload(source: FirmwareSource) = runSideload(source, adbProtocol)
 
     internal fun runSideload(source: FirmwareSource, expectedProtocol: AdbProtocol?) {
-        startOperation(text(R.string.notif_adb_sideload), text(R.string.notif_sideload_sending, source.displayName), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
+        startOperation(text(R.string.notif_adb_sideload), text(R.string.notif_sideload_sending, source.displayName), expectedAdbProtocol = expectedProtocol, requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
             if (proto !== expectedProtocol) failOperation(text(R.string.flash_review_changed))
@@ -3858,6 +3859,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         prepareFastbootSession: Boolean = true,
         expectedFastbootSerial: String? = null,
         expectedProtocol: FastbootProtocol? = null,
+        expectedAdbProtocol: AdbProtocol? = null,
         requiredTransport: UsbOperationAdmission.RequiredTransport = UsbOperationAdmission.RequiredTransport.ANY_USB,
         failureAction: TransportFailureNotices.Action = if (requiredTransport == UsbOperationAdmission.RequiredTransport.FASTBOOT)
             TransportFailureNotices.Action.FASTBOOT else TransportFailureNotices.Action.OTHER,
@@ -3876,10 +3878,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 log(text(R.string.notice_usb_changing))
                 return null
             }
-            // The reboot menu belongs to the exact session that the user saw.
-            // A different device can be ready already by the time the callback is delivered.
+            // A review is valid only for the exact session the user saw. Admission and identity
+            // share the lock, before a marker, FGS or any preparation can reach a replacement.
             if (expectedProtocol != null && expectedProtocol !== fastbootProtocol) {
                 log(text(R.string.usb_session_changed))
+                return null
+            }
+            if (expectedAdbProtocol != null && expectedAdbProtocol !== adbProtocol) {
+                log(text(R.string.notice_adb_changed))
                 return null
             }
             val sourceTab = selected.takeIf { terminalSubmission.get() == true }
@@ -3931,7 +3937,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 cancelTransport = {
                     synchronized(operationLaunchLock) {
                         if (activeServiceOperation?.id == id) {
-                            fastbootProtocol?.cancel()
+                            admittedFastboot?.cancel()
                             if (task.serviceLost) admittedAdb?.cancelForTransportShutdown() else admittedAdb?.cancel()
                         }
                     }
@@ -3955,6 +3961,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     coroutineContext.ensureActive()
                     acquireOperationWakeLock()
                     val fastboot = fastbootProtocol
+                    if (expectedProtocol != null && expectedProtocol !== fastboot ||
+                        expectedAdbProtocol != null && expectedAdbProtocol !== adbProtocol) {
+                        context.failOperation(text(R.string.flash_review_changed))
+                    }
                     if (prepareFastbootSession && fastboot?.isConnected == true && !fastboot.beginOperation()) {
                         context.failOperation(text(R.string.notice_fastboot_unready))
                     }

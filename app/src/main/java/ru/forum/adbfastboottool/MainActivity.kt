@@ -2415,6 +2415,7 @@ class MainActivity : AppCompatActivity() {
                     viewModel.operationActive.value == true ||
                     viewModel.adbPeerMode.value != AdbProtocol.PeerMode.SIDELOAD ||
                     viewModel.connectionState.value != DeviceViewModel.ConnectionState.ADB) {
+                    Toast.makeText(this, R.string.flash_review_changed, Toast.LENGTH_SHORT).show()
                     updateSideloadSelectionUi()
                     return@setPositiveButton
                 }

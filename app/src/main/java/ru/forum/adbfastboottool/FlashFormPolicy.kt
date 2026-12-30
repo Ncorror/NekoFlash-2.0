@@ -9,7 +9,14 @@ internal object FlashFormPolicy {
             .filterNotNull().flatMap { it.split(',', ' ') }.any { token ->
                 token.trim().removePrefix("_").singleOrNull()?.lowercaseChar()?.let { it in 'a'..'z' } == true
             }
-        if (hasSlotToken || counts.any { it >= 2 } ||
+        val virtualAb = inventory?.variables.orEmpty().any { (key, value) ->
+            key.lowercase(java.util.Locale.ROOT) in setOf("virtual-ab", "virtual_ab", "virtual-ab-enabled", "ro.virtual_ab.enabled") &&
+                value.trim().lowercase(java.util.Locale.ROOT) in setOf("yes", "true", "1")
+        } || listOf(d?.snapshotUpdateStatus, inventory?.variables?.get("snapshot-update-status")).any {
+            FastbootValueParser.parseSnapshotState(it) in setOf(FastbootValueParser.SnapshotState.SNAPSHOTTED,
+                FastbootValueParser.SnapshotState.MERGING)
+        }
+        if (virtualAb || hasSlotToken || counts.any { it >= 2 } ||
             inventory?.topology == FastbootPartitionInventory.SlotTopology.A_B ||
             inventory?.slotFamilies?.values?.any { it == true } == true ||
             inventory?.entries?.any { it.hasSlot == true || it.name.endsWith("_a", true) || it.name.endsWith("_b", true) } == true

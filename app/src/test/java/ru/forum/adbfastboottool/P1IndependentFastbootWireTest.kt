@@ -596,6 +596,37 @@ class P1IndependentFastbootWireTest {
         assertTrue(peer.commands.isEmpty())
     }
 
+    @Test fun staleQuickConfirmationCannotStartAServiceOrReadTheReplacementDevice() = withQueuePeer { vm, peer ->
+        val file = tmp.newFile().apply { writeBytes(ByteArray(4096)) }
+        vm.runFlash("boot", FirmwareSource.WorkspaceFile(file), expectedSizeBytes = file.length(),
+            reviewed = ReviewedFlashTargets(fixture().first, listOf("boot_a")))
+        assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        assertTrue(peer.commands.isEmpty())
+    }
+
+    @Test fun staleSideloadReviewIsRejectedBeforeServiceOrMarker() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        val app = RuntimeEnvironment.getApplication()
+        val vm = DeviceSessionStore.get(app)
+        fun fakeAdb() = AdbProtocol(AdbKeyStore(tmp.newFolder()) {}, "127.0.0.1", 1, {},
+            rawShellLogsDir = tmp.newFolder()).also { ReflectionHelpers.setField(it, "wirelessReady", true) }
+        val old = fakeAdb()
+        val replacement = fakeAdb()
+        try {
+            ReflectionHelpers.setField(vm, "adbProtocol", replacement)
+            assertTrue(old.isConnected && replacement.isConnected)
+            val packageFile = tmp.newFile().apply { writeBytes(ByteArray(4096)) }
+            vm.runSideload(FirmwareSource.WorkspaceFile(packageFile), old)
+            assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+            assertNull(shadowOf(app).nextStartedService)
+            assertNull(OperationRecoveryStore(File(app.filesDir, "execution-state")).readOperation())
+        } finally {
+            ReflectionHelpers.setField(vm, "adbProtocol", null)
+            DeviceSessionStore.viewModelStore.clear()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     private fun invalidSparse(): ByteArray {
         val raw = ByteArray(4096) { (it * 29).toByte() }
         val crc = CRC32().apply { update(raw) }.value.toInt()
