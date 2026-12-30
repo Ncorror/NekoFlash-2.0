@@ -39,7 +39,7 @@ p1_transfer_blob = '80b64cfa5e502b31cc91791659158987441fab9d'  # Reviewed P1 gua
 # Stage 3 keeps original P1/P2 byte and cancellation guards while separating evidence from command output.
 stage3_adb_blob = '986366fa9265f7e40e3eaaca4b7ddf5775e1b93b'
 # Stage 4: audited exact blob, preserves all P1/P2/Stage 3 guards.
-stage4_adb_blob = '9254253644758cbaf39aa8a12c0a739ea6575a96'
+stage4_adb_blob = 'ce6c2de7f4b3b71412f85b0c153f6531c40f5e66'
 if adb_source_blob in (interactive_window_blob, p1_transfer_blob, stage3_adb_blob, stage4_adb_blob):
     assert 'writeShellPacket(stream, SHELL_ID_WINDOW_SIZE,' in adb
     assert 'session !== owner' in adb and '!session.shellV2' in adb
@@ -431,6 +431,11 @@ if adb_source_blob in (stage3_adb_blob, stage4_adb_blob):
 if adb_source_blob == stage4_adb_blob:
     # The checkpoint cursor must advance only after the actual durable data sync.
     checked_pull = adb.split('private fun pullFileCheckpointed(', 1)[1].split('private fun pullShellV2Range(', 1)[0]
-    assert checked_pull.index('raf.fd.sync()', checked_pull.index('writer.flush()')) < checked_pull.index('cursorAt(range.offset + range.length')
+    assert checked_pull.index('writer.flush()') < checked_pull.index('recovery.accept(range.offset + range.length)') < checked_pull.index('raf.fd.sync()', checked_pull.index('recovery.accept(range.offset + range.length)'))
+    cursor = (base/'AdbPullCursor.kt').read_text()
+    accept = cursor.split('fun accept(end:', 1)[1].split('fun retainOnStop()', 1)[0]
+    assert accept.index('syncData()') < accept.index('save(end)') < accept.index('synced = end')
+    assert 'recovery.retainOnStop()' in checked_pull
+    assert (root/'app/src/test/java/ru/forum/adbfastboottool/AdbPullCommitWindowTest.kt').is_file()
     assert (root/'app/src/test/java/ru/forum/adbfastboottool/AdbPullCursorTest.kt').is_file()
     assert (root/'app/src/test/java/ru/forum/adbfastboottool/Stage4PullBenchTest.kt').is_file()
