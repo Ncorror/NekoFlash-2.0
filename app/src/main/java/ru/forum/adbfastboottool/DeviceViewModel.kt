@@ -1310,11 +1310,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
      * Two-phase transport shutdown. The Java UsbDeviceConnection is never
      * released while a blocking native USBFS call may still own submitted URBs.
      */
-    private suspend fun shutdownCurrentTransportsSafely(reason: String, acceptedRebootDetach: Boolean = false): Boolean {
-        if (acceptedRebootDetach) {
-            // OUT is sealed; let the service record the ACK/result, not an artificial
-            // cancellation. A multi-step script that does not return is still drained below.
+    private suspend fun shutdownCurrentTransportsSafely(reason: String): Boolean {
+        // A re-enumeration may supersede the queued detach job before it takes this mutex.
+        // Look up the receipt on the OLD protocol we are draining, not on the transition job.
+        val acknowledgedReboot = fastbootProtocol?.rebootDetach?.retire()
+        if (acknowledgedReboot != null) {
             activeServiceOperation?.let { task ->
+                logFileOnly("Awaiting Fastboot reboot finalization: $acknowledgedReboot; $reason")
                 withTimeoutOrNull(ACCEPTED_REBOOT_FINALIZATION_MS) { task.finished.await() }
             }
         }
@@ -3866,12 +3868,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected, reason.trimEnd('.')))
                 return null
             }
-            val gen = operationGeneration.incrementAndGet()
-            val id = UUID.randomUUID().toString()
             val admittedAdb = adbProtocol
             val admittedFastboot = fastbootProtocol
             // A new operation, even one still preparing its inputs, cannot inherit an old receipt.
-            admittedFastboot?.rebootDetach?.start()
+            if (admittedFastboot?.rebootDetach?.start() == false) {
+                log(text(R.string.notice_usb_changing))
+                return null
+            }
+            val gen = operationGeneration.incrementAndGet()
+            val id = UUID.randomUUID().toString()
             transportNotices.start(connectionGeneration.get(), id, failureAction)
             sideloadGuiAttemptId = null
             val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING)
@@ -4139,7 +4144,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
                     disconnectIfLatest(generation, connectionGeneration::get,
-                        drain = { shutdownCurrentTransportsSafely("disconnect generation=$generation", acceptedReboot != null) },
+                        drain = { shutdownCurrentTransportsSafely("disconnect generation=$generation") },
                         publish = {
                             synchronized(operationLaunchLock) {
                                 if (generation == connectionGeneration.get()) {

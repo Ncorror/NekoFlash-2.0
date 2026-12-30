@@ -271,6 +271,79 @@ class ForegroundServiceLifecycleTest {
         return fake
     }
 
+    @Test fun immediateReenumerationDrainsAcceptedRebootEvenWhenItSupersedesDetachJob() {
+        val vm = DeviceSessionStore.get(app)
+        vm.configureLogDirectory(File(app.filesDir, "reboot-test-logs"))
+        val proto = installSyntheticFastboot(vm)
+        fun device(path: String) = Shadow.newInstanceOf(UsbDevice::class.java).apply {
+            ReflectionHelpers.setField(this, "mName", path)
+            ReflectionHelpers.setField(this, "mProductName", "qa")
+            ReflectionHelpers.setField(this, "mInterfaces", emptyArray<UsbInterface>())
+        }
+        val old = device("/dev/bus/usb/001/001")
+        val next = device("/dev/bus/usb/001/002")
+        ReflectionHelpers.setField(vm, "requestedUsbDevice", old)
+        ReflectionHelpers.setField(vm, "qualifiedFastbootGeneration", 0L)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        lateinit var task: ServiceOwnedOperation
+        task = ServiceOwnedOperation("reboot-task", "reboot", "test", true, {},
+            { _, _ -> ReflectionHelpers.setField(vm, "activeServiceOperation", null) }) {
+            entered.complete(Unit)
+            release.await() // ACK received; operation has not yet finished persisting the result.
+            check(task.confirmSuccess("reboot accepted, boot not verified"))
+        }
+        ReflectionHelpers.setField(vm, "operationJob", task.job)
+        ReflectionHelpers.setField(vm, "activeServiceOperation", task)
+        assertTrue(task.acknowledgeForeground())
+        runBlocking { withTimeout(5_000) { entered.await() } }
+        proto.rebootDetach.accepted("reboot-recovery")
+        val mutex = ReflectionHelpers.getField<kotlinx.coroutines.sync.Mutex>(vm, "transportTransitionMutex")
+        runBlocking { mutex.lock() }
+        try {
+            assertTrue(vm.disconnectIfCurrentUsbDevice(old))
+            val candidate = UsbDeviceInspector.Candidate(next, UsbDeviceInspector.Mode.FASTBOOT, 0,
+                0x81, 1, UsbDeviceInspector.MatchKind.CANONICAL, 255, 0x42, 3)
+            vm.connectDevice(app.getSystemService(UsbManager::class.java), candidate)
+        } finally { mutex.unlock() }
+        val replacement = requireNotNull(ReflectionHelpers.getField<Job?>(vm, "connectionJob"))
+        try {
+            runBlocking {
+                withTimeout(5_000) {
+                    while (true) {
+                        vm.awaitDiagnosticWrites()
+                        if (vm.currentTraceLogFiles().any {
+                            it.isFile && "Awaiting Fastboot reboot finalization: reboot-recovery; new USB generation=" in it.readText()
+                        }) break
+                        check(!task.job.isCancelled) { "new attachment cancelled a wire-confirmed reboot" }
+                        delay(5)
+                    }
+                }
+            }
+            assertFalse(task.job.isCompleted)
+            release.complete(Unit)
+            awaitFinished(task)
+            assertFalse(task.job.isCancelled)
+            assertEquals("reboot accepted, boot not verified", task.confirmedSuccessMessage)
+        } finally {
+            release.complete(Unit)
+            runBlocking { withTimeout(5_000) { replacement.join() } }
+        }
+    }
+
+    @Test fun operationCannotBeAdmittedToRetiredUsbProtocolOrAReplacedMenuSession() {
+        val vm = DeviceSessionStore.get(app)
+        val former = installSyntheticFastboot(vm)
+        val current = installSyntheticFastboot(vm)
+        vm.runFastbootCommand("reboot", expectedProtocol = former)
+        assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        current.rebootDetach.detach()
+        vm.runFastbootCommand("reboot", expectedProtocol = current)
+        assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        assertNull(shadowOf(app).nextStartedService)
+        ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+    }
+
     @Test fun slowJournalDoesNotBlockMainOrLetConnectedDeviceCommandRunBeforePersistence() {
         val vm = DeviceSessionStore.get(app)
         installSyntheticFastboot(vm)

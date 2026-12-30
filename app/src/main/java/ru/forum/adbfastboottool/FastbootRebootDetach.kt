@@ -9,8 +9,9 @@ internal class FastbootRebootDetach(private val nowNs: () -> Long = System::nano
     private data class Receipt(val command: String, val atNs: Long)
     private var accepted: Receipt? = null
     private var detached = false
+    private var terminalCommand: String? = null
 
-    @Synchronized fun open() { accepted = null; detached = false }
+    @Synchronized fun open() { accepted = null; detached = false; terminalCommand = null }
 
     /** Starting any subsequent command/operation invalidates a prior expected mode change. */
     @Synchronized fun start(): Boolean {
@@ -24,10 +25,20 @@ internal class FastbootRebootDetach(private val nowNs: () -> Long = System::nano
     }
 
     @Synchronized fun detach(): String? {
+        if (detached) return null
+        return seal()
+    }
+
+    /** The replacement transition, not necessarily the detach job, drains this old transport.
+     * Retain its sealed receipt across that handoff, but never transfer it to another protocol. */
+    @Synchronized fun retire(): String? = if (detached) terminalCommand else seal()
+
+    private fun seal(): String? {
         detached = true
         val last = accepted ?: return null
         accepted = null
-        return last.command.takeIf { nowNs() - last.atNs in 0..MAX_RECEIPT_AGE_NS }
+        terminalCommand = last.command.takeIf { nowNs() - last.atNs in 0..MAX_RECEIPT_AGE_NS }
+        return terminalCommand
     }
 
     companion object {
