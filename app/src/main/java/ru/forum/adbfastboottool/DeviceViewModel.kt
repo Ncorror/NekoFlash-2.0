@@ -2905,7 +2905,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     internal fun runFlash(partition: String, source: FirmwareSource, slot: String? = null,
         expectedSerial: String? = null, expectedSizeBytes: Long? = null, reviewed: ReviewedFlashTargets? = null) {
-        val label = partition + slot?.let { " --slot=$it" }.orEmpty()
+        val label = reviewed?.targets?.joinToString(", ") ?: (partition + slot?.let { " --slot=$it" }.orEmpty())
         startOperation(
             text(R.string.op_flash_target, label),
             text(R.string.op_preparing_image, source.displayName),
@@ -3293,7 +3293,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             })
         }
 
-        val queueTitle = if (ordered.size == 1) text(R.string.op_flash_target, ordered.single().partition)
+        val queueTitle = if (ordered.size == 1) text(R.string.op_flash_target, reviewed?.targets?.joinToString(", ") ?: ordered.single().partition)
             else text(R.string.op_flash_queue, ordered.size)
         startOperation(queueTitle, text(R.string.op_preparing_queue), expectedProtocol = reviewed?.transport, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             fun failStep(index: Int, reason: String, incident: FastbootProtocol.SessionFailure? = null): Nothing {
