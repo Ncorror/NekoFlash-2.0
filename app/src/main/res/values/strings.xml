@@ -1009,7 +1009,7 @@ This cannot be undone.</string>
     <string name="notice_desktop_action">⚠️ fastboot %1$s runs on a PC. Use flash, boot or fetch here. Use raw only for an actual wire command.</string>
     <string name="notice_command_rejected">%1$s. Command was not sent.</string>
     <string name="mi_unlock_hide_options">Hide advanced options</string>
-    <string name="quick_exact_target">Write target · %1$s\nExact partition name. No slot selection needed.</string>
+    <string name="quick_exact_target">The suffix is part of the partition name. No separate slot is applied.</string>
     <string name="sideload_ready">Recovery is ready to receive the ZIP.</string>
     <string name="sideload_waiting_for_recovery">Waiting for the other phone to connect in ADB Sideload mode.</string>
     <string name="rom_script_title">Local ROM script</string>

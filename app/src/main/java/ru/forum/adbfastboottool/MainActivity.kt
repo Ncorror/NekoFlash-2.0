@@ -4041,7 +4041,7 @@ class MainActivity : AppCompatActivity() {
             // The form already shows the partition and applicable slot. A separate block is only
             // useful for a missing target or a literal name that overrides the slot setting.
             targetLabel.isVisible = partition == null || explicit
-            targetLabel.text = if (explicit) getString(R.string.quick_exact_target, partition)
+            targetLabel.text = if (explicit) getString(R.string.quick_exact_target)
                 else getString(R.string.flash_rev7_target_unselected)
             bindFirmwarePicker(imageButton, state.selection?.displayName, R.string.flash_rev7_choose_image)
             val selectedImage = findViewById<TextView>(R.id.tvQuickSelectedImage)

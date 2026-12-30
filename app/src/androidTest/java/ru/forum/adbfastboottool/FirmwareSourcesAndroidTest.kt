@@ -155,7 +155,9 @@ class FirmwareSourcesAndroidTest {
                     for (literal in listOf("boot_a", "vendor_boot_b", "xbl_ab")) {
                         manual.setText(literal)
                         assertEquals(View.GONE, slot.visibility)
-                        assertEquals(activity.getString(R.string.quick_exact_target, literal), target.text.toString())
+                        assertEquals(literal, manual.text.toString())
+                        assertEquals(activity.getString(R.string.quick_exact_target), target.text.toString())
+                        assertFalse(target.text.toString().contains(literal))
                     }
                     manual.setText("boot")
                     assertEquals(View.VISIBLE, slot.visibility)

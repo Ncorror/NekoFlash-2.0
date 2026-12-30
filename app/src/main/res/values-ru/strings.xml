@@ -1015,7 +1015,7 @@
     <string name="notice_desktop_action">⚠️ fastboot %1$s выполняется на ПК. Здесь доступны flash, boot и fetch. Режим raw предназначен только для команд протокола.</string>
     <string name="notice_command_rejected">%1$s. Команда не отправлена.</string>
     <string name="mi_unlock_hide_options">Скрыть параметры</string>
-    <string name="quick_exact_target">Цель записи · %1$s\nИмя раздела задано точно. Выбор слота не требуется.</string>
+    <string name="quick_exact_target">Суффикс уже задан в имени раздела. Дополнительный слот не применяется.</string>
     <string name="sideload_ready">Recovery готов принять ZIP.</string>
     <string name="sideload_waiting_for_recovery">Ожидаю подключения второго телефона в режиме ADB Sideload.</string>
     <string name="rom_script_title">Локальный скрипт прошивки</string>
