@@ -196,6 +196,55 @@ class Stage4QaInteractionTest {
         } finally { screen.pause().stop().destroy(); clear() }
     }
 
+    @Test fun aPendingQuickConfirmationCannotFlashAfterTargetFileOrUsbSessionChanges() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val a = screen.get()
+            val partition = a.findViewById<android.widget.Spinner>(R.id.spinQuickPartition)
+            val boot = (0 until partition.count).single { partition.getItemAtPosition(it).toString() == "boot" }
+            val recovery = (0 until partition.count).single { partition.getItemAtPosition(it).toString() == "recovery" }
+            partition.setSelection(boot)
+            fun select(name: String) {
+                val f = temp.newFile(name).apply { writeBytes(ByteArray(65536) { 0x4e }) }
+                vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(f))
+                until("selected $name") { vm.currentQuickFlashSelection()?.displayName == name }
+            }
+            select("original.img")
+            val first = device("55")
+            connect(first)
+            fun ask(): androidx.appcompat.app.AlertDialog {
+                val flash = a.findViewById<View>(R.id.btnQuickExecute)
+                until("flash form ready") { flash.isEnabled }
+                assertTrue(flash.performClick())
+                fun shown(): androidx.appcompat.app.AlertDialog? = ReflectionHelpers.getField(a, "flashConfirmationDialog")
+                until("read-only target preview reached confirmation") { shown()?.isShowing == true }
+                return requireNotNull(shown())
+            }
+            fun mustNotSubmit(dialog: androidx.appcompat.app.AlertDialog) {
+                dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+                shadowOf(Looper.getMainLooper()).idle()
+                val intents = generateSequence { shadowOf(app).nextStartedService }
+                assertFalse("a stale confirmation must not hand off to the service",
+                    intents.any { it.component?.className == FlashOperationService::class.java.name })
+                assertTrue("no prepared operation or USB transfer", vm.runWorkspaceMaintenanceIfIdle {})
+            }
+            val oldFile = ask()
+            select("replacement.img")
+            mustNotSubmit(oldFile)
+            val oldTarget = ask()
+            partition.setSelection(recovery)
+            mustNotSubmit(oldTarget)
+            partition.setSelection(boot)
+            val oldPeer = ask()
+            detach(first)
+            // Even another device with identical getvar:serialno/product must not inherit consent.
+            connect(device("56"))
+            mustNotSubmit(oldPeer)
+        } finally { screen.pause().stop().destroy(); clear() }
+    }
+
     @Test fun vayuSlotUiIsNotInheritedByAnUnknownOrVirtualAbPeer() {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         OnboardingGate.complete()
