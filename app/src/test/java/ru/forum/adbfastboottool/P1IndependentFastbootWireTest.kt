@@ -492,6 +492,28 @@ class P1IndependentFastbootWireTest {
         }
     }
 
+    @Test fun foregroundResultNotificationMatchesTheVerifiedFlashReceipt() = withQueuePeer { vm, _ ->
+        val app: Application = RuntimeEnvironment.getApplication()
+        val image = tmp.newFile("chosen-recovery.img").apply { writeBytes(ByteArray(4096)) }
+        vm.runFlash("recovery_a", image)
+        val task = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        val intent = requireNotNull(shadowOf(app).nextStartedService)
+        val controller = org.robolectric.Robolectric.buildService(FlashOperationService::class.java).create()
+        try {
+            controller.get().onStartCommand(intent, 0, 1)
+            runBlocking { withTimeout(8000) { task.finished.await() } }
+            shadowOf(Looper.getMainLooper()).idle()
+            val n = requireNotNull(shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+                .getNotification(1401))
+            assertTrue(n.extras.getString(android.app.Notification.EXTRA_TITLE).orEmpty().contains("recovery_a"))
+            val body = n.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
+            assertEquals(requireNotNull(vm.operationProgress.value).detail, body)
+            assertTrue(body, image.name in body && "flashed successfully" in body)
+            assertFalse(body.contains("ETA"))
+            assertEquals(0, n.flags and android.app.Notification.FLAG_ONGOING_EVENT)
+        } finally { controller.destroy() }
+    }
+
     @Test fun replacementOfCheckedWorkspaceNameCannotChangeWireBytes() = withQueuePeer { vm, peer ->
         val checked = ByteArray(4096) { (it * 17).toByte() }
         val relinked = ByteArray(checked.size) { (it * 17 + 1).toByte() }
