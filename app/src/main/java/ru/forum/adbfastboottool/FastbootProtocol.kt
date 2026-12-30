@@ -2072,16 +2072,14 @@ class FastbootProtocol(
             return null
         }
 
-        val raw = String(buffer, 0, bytesRead, Charsets.US_ASCII).replace("\u0000", "").trim()
-        val packet = if (raw.length < 4) {
-            FastbootPacket("UNKNOWN", raw, raw)
-        } else {
-            FastbootPacket(raw.take(4), raw.drop(4).trim(), raw)
-        }
-        if (packet.type == "OKAY" && bytesRead >= 4 &&
-            buffer[0] == 'O'.code.toByte() && buffer[1] == 'K'.code.toByte() &&
-            buffer[2] == 'A'.code.toByte() && buffer[3] == 'Y'.code.toByte() &&
-            sessionState == SessionState.AWAITING_COMMAND_FINAL) {
+        // A terminal status is the first four wire bytes, not a string produced by
+        // stripping whitespace or NULs from an arbitrary vendor response. Only clean
+        // padding in the payload. This still supports peers that pad their data to a USB packet.
+        val wire = String(buffer, 0, bytesRead, Charsets.US_ASCII)
+        val raw = wire.trimEnd('\u0000').trimEnd()
+        val packet = if (bytesRead < 4) FastbootPacket("UNKNOWN", raw, raw)
+            else FastbootPacket(wire.take(4), wire.drop(4).trimEnd('\u0000').trim(), raw)
+        if (packet.type == "OKAY" && sessionState == SessionState.AWAITING_COMMAND_FINAL) {
             // Publish at wire decode, before logging/callbacks can yield to the detach receiver.
             rebootDetach.accepted(command)
         }

@@ -174,6 +174,17 @@ class P1IndependentFastbootWireTest {
         assertNull(p.rebootDetach.detach())
     }
 
+    @Test fun malformedWirePrefixMustNotBecomeAnOkayAfterTextCleanup() {
+        for (invalid in listOf(" OKAYvayu", "O\u0000KAYvayu")) {
+            val (p, peer) = fixture()
+            peer.liveReplyOverride = invalid
+            // No other reply exists. The fake peer throws on that next read; it must
+            // not be incorrectly qualified by treating a malformed header as OKAY.
+            assertTrue(runCatching { p.qualifyConnection(settleMs = 0) }.isFailure)
+            assertTrue(p.isSessionBroken)
+        }
+    }
+
     @Test fun unrelatedNextCommandInvalidatesRebootReceipt() {
         val (p, peer) = fixture()
         peer.liveReplyOverride = "OKAY"
