@@ -4,6 +4,8 @@ import android.app.Application
 import android.hardware.usb.*
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.widget.TextView
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -280,6 +282,8 @@ class Stage4QaInteractionTest {
 
     @Test fun terminalFlashReceiptIdentifiesExactPartitionAndImageButNotTransportInternals() {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
             connect(device("16"))
             // In-memory sink: exactly 64 KiB of a fixed pattern; never touches a real endpoint.
@@ -288,16 +292,28 @@ class Stage4QaInteractionTest {
             Wire.flashReply = "OKAY"
             val receipt = runThroughService { vm.runFlash("recovery_a", f) }
             assertTrue(receipt.toString(), receipt.success)
-            val presentation = receipt.title + "\n" + receipt.detail
+            val a = screen.get()
+            val strip = a.findViewById<View>(R.id.cardOperationStrip)
+            until("completion card visible") { strip.visibility == View.VISIBLE }
+            assertTrue(strip.performClick())
+            val sheet = ReflectionHelpers.getField<BottomSheetDialog>(a, "operationCenterDialog")
+            assertTrue("completion sheet visible", sheet.isShowing)
+            fun visibleText(view: View): String {
+                if (view.visibility != View.VISIBLE) return ""
+                if (view is TextView) return view.text.toString()
+                return if (view is ViewGroup) (0 until view.childCount).joinToString("\n") { visibleText(view.getChildAt(it)) } else ""
+            }
+            val presentation = visibleText(requireNotNull(sheet.window).decorView)
             assertTrue("missing concrete target: $presentation", "recovery_a" in presentation)
             assertTrue("missing image identity: $presentation", f.name in presentation)
             for (technical in listOf("USBFS", "bulkTransfer", "pipeline", "ETA")) {
                 assertFalse(presentation, presentation.contains(technical, ignoreCase = true))
             }
+            sheet.dismiss()
             Wire.flashReply = "FAILwrite-refused"
             val failure = runThroughService { vm.runFlash("recovery_a", f) }
             assertFalse(failure.toString(), failure.success)
             assertEquals(DeviceViewModel.OperationOutcomeKind.FAILED, failure.outcome)
-        } finally { Wire.flashReply = "OKAY"; clear() }
+        } finally { Wire.flashReply = "OKAY"; screen.pause().stop().destroy(); clear() }
     }
 }
