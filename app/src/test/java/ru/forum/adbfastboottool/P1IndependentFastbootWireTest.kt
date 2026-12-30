@@ -45,6 +45,7 @@ class P1IndependentFastbootWireTest {
         val ranges = mutableListOf<IntRange>()
         var failAfter: Int? = null
         var onCommand: (String) -> Unit = {}
+        var onResponseRead: () -> Unit = {}
         var onData: () -> Unit = {}
         var nextCommandWriteResult: Int? = null
         var liveReplyOverride: String? = null
@@ -116,6 +117,7 @@ class P1IndependentFastbootWireTest {
                 write(String(buf, off, len, Charsets.US_ASCII))
                 return len
             }
+            onResponseRead()
             nextReadException?.let { nextReadException = null; throw it }
             val next = rx.removeFirst()
             val n = minOf(next.size, len)
@@ -212,6 +214,37 @@ class P1IndependentFastbootWireTest {
             if (acceptWrite) assertEquals(3_000_000_000L, result.dataElapsedNs) else
                 assertEquals(FastbootProtocol.FlashFailureKind.PROTOCOL, result.failureKind)
         }
+    }
+
+    @Test fun detachDoesNotReleaseUsbHandleUnderAnInFlightReadOnlyPreview() {
+        val (p, peer) = fixture()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val closing = java.util.concurrent.atomic.AtomicReference<Boolean>()
+        val lock = ReflectionHelpers.getField<java.util.concurrent.locks.ReentrantLock>(p, "transactionLock")
+        peer.variables["has-slot:boot"] = "yes"
+        peer.onResponseRead = {
+            entered.countDown()
+            check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        }
+        val preview = Thread { p.getVar("has-slot:boot") }
+        val closer = Thread { closing.set(p.disconnect()) }
+        preview.start()
+        try {
+            assertTrue(entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            closer.start()
+            val until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+            while (closer.isAlive && !lock.hasQueuedThread(closer) && System.nanoTime() < until) Thread.yield()
+            assertTrue("Should await actual Java USB read, not only native drain", lock.hasQueuedThread(closer))
+            assertTrue(p.isConnected)
+        } finally {
+            release.countDown()
+            preview.join(5_000)
+            closer.join(5_000)
+        }
+        assertEquals(true, closing.get())
+        assertFalse(p.isConnected)
+        assertEquals(listOf("getvar:has-slot:boot"), peer.commands)
     }
 
     @Test fun ambiguousCommandSendPublishesOneIncidentAndKeepsTechnicalDetailOffTranscript() {

@@ -1874,15 +1874,33 @@ class FastbootProtocol(
      * deliberately deferred; the owner must await native idle and call again.
      */
     fun disconnect(): Boolean {
+        rebootDetach.retire()
         cancel()
-        if (!closeUsbTransport()) {
-            if (sessionState != SessionState.CLOSED) sessionState = SessionState.BROKEN
-            cachedDiagnostics = null
+        // Read-only UI preview/getvar work is not a service operation. It too may still
+        // own a blocking Java bulkTransfer, even with no native URBs and no service job.
+        // Called on the transport worker; the broadcast/UI thread never waits for this lock.
+        val drained = try {
+            transactionLock.tryLock(10, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (!drained) {
+            onLogVerbose("USB close deferred: outstanding Fastboot transaction did not return")
             return false
         }
-        sessionState = SessionState.CLOSED
-        cachedDiagnostics = null
-        return true
+        try {
+            if (!closeUsbTransport()) {
+                if (sessionState != SessionState.CLOSED) sessionState = SessionState.BROKEN
+                cachedDiagnostics = null
+                return false
+            }
+            sessionState = SessionState.CLOSED
+            cachedDiagnostics = null
+            return true
+        } finally {
+            transactionLock.unlock()
+        }
     }
 
     private fun closeUsbTransport(): Boolean {
