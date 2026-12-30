@@ -915,15 +915,16 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
-        cancelStartupUsbDiscovery()
-        stopModeSwitchWatch()
         val candidate = UsbDeviceInspector.selectPrimaryCandidate(device)
         if (candidate == null) {
             val generic = UsbDeviceInspector.selectPrimaryCandidate(device, allowGenericFastboot = true)?.needsManualProbe == true
             viewModel.log(getString(if (generic) R.string.usb_manual_probe_hint else R.string.rev11_usb_unsupported_interface))
             viewModel.logFileOnly(UsbDeviceInspector.summarizeDevice(device))
+            // Unrelated vendor accessories must not cancel an in-progress mode-switch watch.
             return true
         }
+        cancelStartupUsbDiscovery()
+        stopModeSwitchWatch()
         requestUsbAccess(candidate, automatic = true)
         updateOtgStatus()
         return true

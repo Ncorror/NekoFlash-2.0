@@ -1292,7 +1292,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
      * Two-phase transport shutdown. The Java UsbDeviceConnection is never
      * released while a blocking native USBFS call may still own submitted URBs.
      */
-    private suspend fun shutdownCurrentTransportsSafely(reason: String): Boolean {
+    private suspend fun shutdownCurrentTransportsSafely(reason: String, acceptedRebootDetach: Boolean = false): Boolean {
+        if (acceptedRebootDetach) {
+            // OUT is sealed; let the service record the ACK/result, not an artificial
+            // cancellation. A multi-step script that does not return is still drained below.
+            activeServiceOperation?.let { task ->
+                withTimeoutOrNull(ACCEPTED_REBOOT_FINALIZATION_MS) { task.finished.await() }
+            }
+        }
         val activeOperation = operationJob
         val serviceOperation = activeServiceOperation
         val nativeStateBefore = NativeUsbfsBackend.backendState()
@@ -2393,12 +2400,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         jobs.forEach { if (it.cancellation.cancel()) it.job.cancel() }
     }
 
-    fun runFastbootCommand(cmd: String, heavy: Boolean = true, expectedSerial: String? = null) {
+    fun runFastbootCommand(cmd: String, heavy: Boolean = true, expectedSerial: String? = null,
+                           expectedProtocol: FastbootProtocol? = null) {
         startOperation(
             text(R.string.notif_fastboot_command),
             text(R.string.notif_executing, cmd),
             heavy = heavy,
             expectedFastbootSerial = expectedSerial,
+            expectedProtocol = expectedProtocol,
             requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT
         ) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
@@ -3735,6 +3744,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         heavy: Boolean = true,
         prepareFastbootSession: Boolean = true,
         expectedFastbootSerial: String? = null,
+        expectedProtocol: FastbootProtocol? = null,
         requiredTransport: UsbOperationAdmission.RequiredTransport = UsbOperationAdmission.RequiredTransport.ANY_USB,
         failureAction: TransportFailureNotices.Action = if (requiredTransport == UsbOperationAdmission.RequiredTransport.FASTBOOT)
             TransportFailureNotices.Action.FASTBOOT else TransportFailureNotices.Action.OTHER,
@@ -3751,6 +3761,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (connectionJob?.isCompleted == false) {
                 log(text(R.string.notice_usb_changing))
+                return null
+            }
+            // The reboot menu belongs to the exact session that the user saw.
+            // A different device can be ready already by the time the callback is delivered.
+            if (expectedProtocol != null && expectedProtocol !== fastbootProtocol) {
+                log(text(R.string.usb_session_changed))
                 return null
             }
             val sourceTab = selected.takeIf { terminalSubmission.get() == true }
@@ -3786,6 +3802,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val id = UUID.randomUUID().toString()
             val admittedAdb = adbProtocol
             val admittedFastboot = fastbootProtocol
+            // A new operation, even one still preparing its inputs, cannot inherit an old receipt.
+            admittedFastboot?.rebootDetach?.start()
             transportNotices.start(connectionGeneration.get(), id, failureAction)
             sideloadGuiAttemptId = null
             val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING)
@@ -4031,13 +4049,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val generation = connectionGeneration.get()
         logFileOnly(text(R.string.rev11_usb_disconnected, device.productName ?: device.deviceName))
         // Same receiver entry point from the Activity and the process-owned background session.
-        observeLinkFailure(generation, TransportFailureNotices.Cause(TransportFailureNotices.Link.USB_DETACHED),
-            detachCancelsOwner = activeServiceOperation?.job?.let { !it.isCancelled && !it.isCompleted } == true)
-        disconnectCurrent()
+        val reboot = fastbootProtocol?.takeIf { generation == qualifiedFastbootGeneration }?.rebootDetach?.detach()
+        if (reboot == null) {
+            observeLinkFailure(generation, TransportFailureNotices.Cause(TransportFailureNotices.Link.USB_DETACHED),
+                detachCancelsOwner = activeServiceOperation?.job?.let { !it.isCancelled && !it.isCompleted } == true)
+        } else {
+            // A wire receipt proves command acceptance, not successful boot into the new mode.
+            logFileOnly("Expected USB detach after Fastboot OKAY: command=$reboot generation=$generation")
+        }
+        disconnectCurrent(reboot)
         true
     }
 
-    fun disconnectCurrent() {
+    fun disconnectCurrent() = disconnectCurrent(null)
+
+    private fun disconnectCurrent(acceptedReboot: String?) {
         synchronized(operationLaunchLock) {
             requestedUsbDevice = null
             pendingUsbTargetKey = null
@@ -4045,10 +4071,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
                     disconnectIfLatest(generation, connectionGeneration::get,
-                        drain = { shutdownCurrentTransportsSafely("disconnect generation=$generation") },
+                        drain = { shutdownCurrentTransportsSafely("disconnect generation=$generation", acceptedReboot != null) },
                         publish = {
                             synchronized(operationLaunchLock) {
-                                if (generation == connectionGeneration.get()) publishDisconnectedState("disconnect")
+                                if (generation == connectionGeneration.get()) {
+                                    publishDisconnectedState(acceptedReboot?.let { "expected Fastboot detach after $it OKAY" } ?: "disconnect")
+                                }
                             }
                         })
                 }
@@ -4081,6 +4109,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
+        private const val ACCEPTED_REBOOT_FINALIZATION_MS = 2_000L
         private const val TRANSPORT_SHUTDOWN_TIMEOUT_MS = 100_000L
         private const val TRANSPORT_IDLE_POLL_MS = 10L
         private const val MI_UNLOCK_VERIFY_TIMEOUT_MS = 24L * 60L * 60L * 1000L

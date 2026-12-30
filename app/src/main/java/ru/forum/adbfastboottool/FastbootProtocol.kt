@@ -135,6 +135,7 @@ class FastbootProtocol(
         private set
 
     private val transactionLock = ReentrantLock(true)
+    internal val rebootDetach = FastbootRebootDetach()
     private var cachedDiagnostics: DeviceDiagnostics? = null
 
     // Monotonic wire timing. Kept separate from wall-clock logging so clock changes cannot
@@ -209,6 +210,7 @@ class FastbootProtocol(
     // ─── ПОДКЛЮЧЕНИЕ ─────────────────────────────────────────────────────────
 
     fun connect(): Boolean {
+        rebootDetach.open()
         cancelled = false
         sessionState = SessionState.CLOSED
         lastResponseCompletedNs = null
@@ -2000,6 +2002,8 @@ class FastbootProtocol(
             return false
         }
 
+        // Fail closed after a detach, including the small window before the teardown job runs.
+        if (!rebootDetach.start()) return false
         val sequence = lastCommandSequence + 1L
         val callStartedNs = System.nanoTime()
         lastResponseCompletedNs?.let { previousResponseNs ->
@@ -2081,6 +2085,13 @@ class FastbootProtocol(
             FastbootPacket("UNKNOWN", raw, raw)
         } else {
             FastbootPacket(raw.take(4), raw.drop(4).trim(), raw)
+        }
+        if (packet.type == "OKAY" && bytesRead >= 4 &&
+            buffer[0] == 'O'.code.toByte() && buffer[1] == 'K'.code.toByte() &&
+            buffer[2] == 'A'.code.toByte() && buffer[3] == 'Y'.code.toByte() &&
+            sessionState == SessionState.AWAITING_COMMAND_FINAL) {
+            // Publish at wire decode, before logging/callbacks can yield to the detach receiver.
+            rebootDetach.accepted(command)
         }
         val roundTripUs = lastCommandSentNs?.let { ((completedNs - it).coerceAtLeast(0L)) / 1_000L } ?: -1L
         onLogVerbose(

@@ -149,6 +149,36 @@ class P1IndependentFastbootWireTest {
         return p to Shadow.extract<Peer>(c)
     }
 
+    @Test fun onlyConfirmedRebootIsAnExpectedDetachForRawAndTerminalPaths() {
+        for (terminal in listOf(false, true)) {
+            val (p, peer) = fixture()
+            peer.liveReplyOverride = "OKAY"
+            assertTrue(if (terminal) p.runTerminalCommand("reboot-recovery") else p.sendCommand("reboot-recovery"))
+            assertEquals("reboot-recovery", p.rebootDetach.detach())
+            assertNull("receipt is consumed only once", p.rebootDetach.detach())
+            assertFalse("a detached session cannot send another command", p.sendCommand("reboot"))
+            assertEquals(listOf("reboot-recovery"), peer.commands)
+        }
+    }
+
+    @Test fun unsupportedGetVarDoesNotDisqualifyFastbootAndARejectedRebootIsNotExpectedDetach() {
+        val (p, peer) = fixture()
+        peer.liveReplyOverride = "FAILunsupported product"
+        assertEquals("", p.qualifyConnection(settleMs = 0))
+        peer.liveReplyOverride = "FAILnot supported"
+        assertFalse(p.runTerminalCommand("reboot-recovery"))
+        assertNull(p.rebootDetach.detach())
+    }
+
+    @Test fun unrelatedNextCommandInvalidatesRebootReceipt() {
+        val (p, peer) = fixture()
+        peer.liveReplyOverride = "OKAY"
+        assertTrue(p.sendCommand("reboot-fastboot"))
+        peer.liveReplyOverride = "OKAYvayu"
+        assertEquals("vayu", p.getVar("product"))
+        assertNull(p.rebootDetach.detach())
+    }
+
     @Test fun ambiguousCommandSendPublishesOneIncidentAndKeepsTechnicalDetailOffTranscript() {
         val user = mutableListOf<String>()
         val trace = mutableListOf<String>()

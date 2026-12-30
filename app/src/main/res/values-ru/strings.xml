@@ -425,6 +425,7 @@
     <string name="mi_login_logout">Выйти</string>
     <string name="mi_login_already">Уже выполнен вход, ID: %1$s</string>
     <string name="mi_login_success">Вход выполнен, ID: %1$s</string>
+    <string name="usb_session_changed">Подключённое устройство изменилось. Открой меню и выбери действие ещё раз.</string>
     <string name="usb_manual_probe_hint">USB-интерфейс не распознан. Если на устройстве открыт Fastboot, выбери его вручную через поиск.</string>
     <string name="usb_generic_probe_started">Проверяем, отвечает ли выбранный USB-интерфейс по протоколу Fastboot…</string>
     <string name="usb_generic_fastboot_title">Неподтверждённый USB-интерфейс</string>

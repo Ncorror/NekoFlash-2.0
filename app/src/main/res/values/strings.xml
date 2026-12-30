@@ -421,6 +421,7 @@ This cannot be undone.</string>
     <string name="mi_login_logout">Log out</string>
     <string name="mi_login_already">Already logged in as ID: %1$s</string>
     <string name="mi_login_success">Logged in as ID: %1$s</string>
+    <string name="usb_session_changed">The connected device changed. Reopen the menu and choose the action again.</string>
     <string name="usb_manual_probe_hint">Unverified USB interface. If the device is in Fastboot, use Scan to select it manually.</string>
     <string name="usb_generic_probe_started">Checking the selected USB interface for a Fastboot response…</string>
     <string name="usb_generic_fastboot_title">Unverified USB interface</string>
