@@ -162,13 +162,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
      * Прогресс активной операции записи (для полноэкранного диалога прошивки).
      * null — операция без явного прогресса или не идёт.
      */
+    enum class FlashProgressPhase { VERIFY, TRANSFER, WRITE }
+
     data class OperationProgress(
         val title: String,        // что прошивается, напр. "flash recovery_a"
         val percent: Int,         // 0..100, -1 = неопределённый (busy)
         val detail: String,       // linesа скорости/ETA или статус
         val finished: Boolean = false,  // operation завершена (показать результат)
         val success: Boolean = false,   // успех (для обратной совместимости UI)
-        val outcome: OperationOutcomeKind? = null
+        val outcome: OperationOutcomeKind? = null,
+        val flashPhase: FlashProgressPhase? = null
     )
 
     // Only the transition detected on this process start deserves a new notice.
@@ -1014,7 +1017,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             sparse.elapsedNs / 1_000_000L + metrics.elapsedMs)
                         val app = getApplication<Application>().withAppLanguage()
                         postOperationProgress(OperationProgress(target?.let { text(R.string.op_flash_target, it.partition) }
-                            ?: task.title, overall.percent, app.flashTransferDetail(overall, target?.name, sparse?.label)))
+                            ?: task.title, overall.percent, app.flashTransferDetail(overall, target?.name, sparse?.label),
+                            flashPhase = FlashProgressPhase.TRANSFER))
                     }
                 },
                 onWritingPartition = { partition ->
@@ -1022,7 +1026,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     if (task != null && task.tracksProgress && generation == connectionGeneration.get()) {
                         val detail = listOfNotNull(flashDisplayTarget?.name?.let { text(R.string.op_image, it) },
                             sparseProgress?.label, text(R.string.op_writing)).joinToString("\n")
-                        postOperationProgress(OperationProgress(text(R.string.op_flash_target, partition), -1, detail))
+                        postOperationProgress(OperationProgress(text(R.string.op_flash_target, partition), -1, detail,
+                            flashPhase = FlashProgressPhase.WRITE))
                     }
                 },
                 preferredInterfaceIndex = candidate.interfaceIndex,
@@ -2947,7 +2952,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         sparseLimit: Long = 0, expectedSizeBytes: Long? = null, checkCancelled: () -> Unit): PreparedFlashSource {
         val app = getApplication<Application>()
         activeServiceOperation?.takeIf { it.tracksProgress }?.let {
-            postOperationProgress(OperationProgress(it.title, -1, text(R.string.rev23_preparing_image, source.displayName)))
+            postOperationProgress(OperationProgress(it.title, -1, text(R.string.rev23_preparing_image, source.displayName),
+                flashPhase = FlashProgressPhase.VERIFY))
         }
         return try {
             PreparedFlashSource.prepare(source.displayName, app.cacheDir, proto.hostDownloadLimitBytes(),

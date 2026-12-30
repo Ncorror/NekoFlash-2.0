@@ -24,13 +24,19 @@ class FlashOperationService : Service() {
     private var activeOperation: ServiceOwnedOperation? = null
     private var latestStartId = 0
     private var lastNotificationAtMs = 0L
+    private var lastUpdateKey: Triple<String, String, DeviceViewModel.FlashProgressPhase?>? = null
     private lateinit var session: DeviceViewModel
     private val progressObserver = Observer<DeviceViewModel.OperationProgress?> { progress ->
         val task = activeOperation
         if (task != null && task.tracksProgress && progress != null && !task.job.isCompleted &&
-            session.isLiveProgressFor(task.id, progress) &&
-            SystemClock.elapsedRealtime() - lastNotificationAtMs >= 500L) {
-            lastNotificationAtMs = SystemClock.elapsedRealtime()
+            session.isLiveProgressFor(task.id, progress)) {
+            val key = Triple(task.id, progress.title, progress.flashPhase)
+            val now = SystemClock.elapsedRealtime()
+            // Coalesce rate samples, never a new write phase. A slow flash ACK following
+            // fast DATA must not leave the notification parked on “transferred 100%”.
+            if (key == lastUpdateKey && now - lastNotificationAtMs < 500L) return@Observer
+            lastUpdateKey = key
+            lastNotificationAtMs = now
             notifySafely(buildNotification(progress.title,
                 progress.detail.ifBlank { withAppLanguage().getString(R.string.service_default_text) }, progress.percent, ongoing = true))
         }
