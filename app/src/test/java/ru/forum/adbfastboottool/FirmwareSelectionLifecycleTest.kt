@@ -180,12 +180,21 @@ class FirmwareSelectionLifecycleTest {
 
     @Test fun failedQueuePersistenceIsVisibleAndRetryRestoresLatestChoiceWithoutExecuting() {
         val vm = DeviceSessionStore.get(app)
-        val storeDir = File(app.filesDir, "execution-state")
-        val obstruct = File(storeDir, "flash-draft.txt").apply { mkdirs() }
+        // Use a private real journal and a non-empty conflicting target. An unchecked
+        // mkdirs() on a normal journal left by a neighbouring lifecycle test does
+        // not actually inject a failed save.
+        val storeDir = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "draft-error-").toFile()
+        val isolated = OperationRecoveryStore(storeDir)
+        org.robolectric.util.ReflectionHelpers.setField(vm, "recoveryStore", isolated)
+        val obstruct = File(storeDir, "flash-draft.txt")
+        assertTrue("fixture must really obstruct the draft target", obstruct.mkdir())
+        val sentinel = File(obstruct, "keep").apply { writeText("existing") }
         vm.addFlashQueueFile("boot", image("boot.img"))
         finishReads(vm)
         assertFalse(vm.queueSourceState.value!!.saving)
         assertNotNull(vm.queueSourceState.value!!.saveError)
+        assertEquals("existing", sentinel.readText())
+        assertTrue(sentinel.delete())
         assertTrue(obstruct.delete())
         vm.retryFailedDraftSave()
         finishReads(vm)
