@@ -41,8 +41,10 @@ internal fun queryDocumentInfo(resolver: ContentResolver, uri: Uri, signal: Canc
 
 /** Main-thread owner. Key independent pickers/partitions separately; only the latest can publish. */
 internal class DocumentSelectionReader(private val scope: CoroutineScope, private val resolver: ContentResolver) {
-    private class Request(val signal: CancellationSignal = CancellationSignal(), var job: Job? = null)
+    private class Request(val uri: Uri, val signal: CancellationSignal = CancellationSignal(), var job: Job? = null)
     private val pending = mutableMapOf<String, Request>()
+    /** Only unsettled choices, never an fd, a permission grant, or an instruction to write. */
+    fun snapshotPending(): Map<String, Uri> = pending.mapValues { it.value.uri }
     fun loading(key: String) = pending.containsKey(key)
     fun loadingMass() = pending.keys.any { it.startsWith("mass:") }
     fun cancel(key: String) {
@@ -60,7 +62,7 @@ internal class DocumentSelectionReader(private val scope: CoroutineScope, privat
     fun close() = pending.keys.toList().forEach(::cancel)
     fun read(key: String, uri: Uri, ready: (DocumentInfo, Boolean) -> Unit) {
         cancel(key)
-        val current = Request()
+        val current = Request(uri)
         pending[key] = current
         current.job = scope.launch {
             try {

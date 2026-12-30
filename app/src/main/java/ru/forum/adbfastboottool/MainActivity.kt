@@ -588,6 +588,7 @@ class MainActivity : AppCompatActivity() {
         unlockOptionsExpanded = savedInstanceState?.getBoolean(STATE_UNLOCK_OPTIONS) == true
         setupButtons()
         setupFastbootWorkflowUi()
+        restorePendingFirmwareMetadata(savedInstanceState?.getBundle("flash_picker_metadata"))
         initializeOperationCenterDialog()
         if (sameOperationSession && savedInstanceState?.getBoolean(STATE_OPERATION_CENTER_OPEN) == true) {
             cardOperationStrip.post { openOperationCenter() }
@@ -670,6 +671,9 @@ class MainActivity : AppCompatActivity() {
         outState.putInt("fastboot_section", selectedFastbootSection)
         if (::sparsePanel.isInitialized) sparsePanel.save(outState)
         outState.putString("mass_picker_partition", pendingMassPartition)
+        if (::massQueueUi.isInitialized) outState.putBundle("flash_picker_metadata", Bundle().apply {
+            documentLoads.snapshotPending().forEach { (key, uri) -> putString(key, uri.toString()) }
+        })
         if (::massQueueUi.isInitialized) outState.putBundle("mass_queue_ui", massQueueUi.saveFormState())
         outState.putBundle(STATE_ADB_WIFI_DRAFT, adbWifiDraft.toBundle())
         outState.putBoolean(STATE_ADB_FILES_OPEN, adbDeviceFilesDialog?.isShowing == true)
@@ -2271,37 +2275,41 @@ class MainActivity : AppCompatActivity() {
                 viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev12_sideload_no_uri))
                 return@registerForActivityResult
             }
-            documentLoads.read("sideload", uri) { metadata, persistentGrant ->
-                val display = WorkspaceImportNaming.sanitizeImportedFileName(
-                    metadata.name ?: getString(R.string.rev12_sideload_unnamed))
-                if (!display.endsWith(".zip", ignoreCase = true)) viewModel.log(getString(R.string.layout_sideload_zip_required))
-                val size = metadata.bytes
-                if (size != null && size <= 0L) {
-                    Toast.makeText(this, R.string.layout_sideload_empty_zip, Toast.LENGTH_LONG).show()
-                    updateSideloadSelectionUi()
-                    return@read
-                }
-                if (!persistentGrant) viewModel.logFileOnly("SAF selected ZIP has only temporary permission")
-                val source = FirmwareSource.SafDocument(uri, display, size)
-                sideloadReselectRequired = false
-                selectedSideloadSource = source
-                // Persist only if the SAF permission actually survives app restarts.
-                // Never restore a stale URI and accidentally choose a different ZIP.
-                val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
-                prefs.edit {
-                    clear()
-                    if (persistentGrant) {
-                        putString(SIDELOAD_SELECTED_URI, uri.toString())
-                        putString(SIDELOAD_SELECTED_NAME, display)
-                        size?.let { putLong(SIDELOAD_SELECTED_SIZE, it) }
-                    }
-                }
+            readSideloadChoice(uri)
+        }
+    }
+
+    private fun readSideloadChoice(uri: Uri) {
+        documentLoads.read("sideload", uri) { metadata, persistentGrant ->
+            val display = WorkspaceImportNaming.sanitizeImportedFileName(
+                metadata.name ?: getString(R.string.rev12_sideload_unnamed))
+            if (!display.endsWith(".zip", ignoreCase = true)) viewModel.log(getString(R.string.layout_sideload_zip_required))
+            val size = metadata.bytes
+            if (size != null && size <= 0L) {
+                Toast.makeText(this, R.string.layout_sideload_empty_zip, Toast.LENGTH_LONG).show()
                 updateSideloadSelectionUi()
-                viewModel.log(getString(R.string.rev12_sideload_source_selected, display))
+                return@read
+            }
+            if (!persistentGrant) viewModel.logFileOnly("SAF selected ZIP has only temporary permission")
+            val source = FirmwareSource.SafDocument(uri, display, size)
+            sideloadReselectRequired = false
+            selectedSideloadSource = source
+            // Persist only if the SAF permission actually survives app restarts.
+            // Never restore a stale URI and accidentally choose a different ZIP.
+            val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
+            prefs.edit {
+                clear()
+                if (persistentGrant) {
+                    putString(SIDELOAD_SELECTED_URI, uri.toString())
+                    putString(SIDELOAD_SELECTED_NAME, display)
+                    size?.let { putLong(SIDELOAD_SELECTED_SIZE, it) }
+                }
             }
             updateSideloadSelectionUi()
-            // Selecting a document must never start a transfer.
+            viewModel.log(getString(R.string.rev12_sideload_source_selected, display))
         }
+        updateSideloadSelectionUi()
+        // Selecting a document must never start a transfer.
     }
 
     private fun restoreSideloadSelection(savedInstanceState: Bundle?): FirmwareSource? {
@@ -2482,12 +2490,33 @@ class MainActivity : AppCompatActivity() {
             }
     }
 
+    private fun publishQuickChoice(source: FirmwareSource.SafDocument) {
+        viewModel.selectQuickFlashSource(source)
+        viewModel.log(getString(R.string.rev13_image_selected, source.displayName))
+    }
+
+    /** Rotation can cancel the old Activity while a document provider is still answering.
+     * Re-run only the selected URI's metadata read, never an operation or confirmation. */
+    private fun restorePendingFirmwareMetadata(saved: Bundle?) {
+        saved ?: return
+        saved.keySet().forEach { key ->
+            val uri = saved.getString(key)?.toUri()?.takeIf { it.scheme == "content" } ?: return@forEach
+            val data = Intent().setData(uri)
+            when {
+                key == "quick" -> readImageSelection(key, data, ::publishQuickChoice)
+                key == "sideload" -> readSideloadChoice(uri)
+                key.startsWith("mass:") -> {
+                    val partition = key.removePrefix("mass:")
+                    if (PARTITION_NAME_PATTERN.matches(partition))
+                        readImageSelection(key, data) { viewModel.addFlashQueueSource(partition, it) }
+                }
+            }
+        }
+    }
+
     private fun registerQuickImageLauncher() {
         quickImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK) readImageSelection("quick", result.data) {
-                viewModel.selectQuickFlashSource(it)
-                viewModel.log(getString(R.string.rev13_image_selected, it.displayName))
-            }
+            if (result.resultCode == Activity.RESULT_OK) readImageSelection("quick", result.data) { publishQuickChoice(it) }
         }
     }
 

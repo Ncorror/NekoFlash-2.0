@@ -106,6 +106,28 @@ class DocumentSelectionCancellationTest {
             assertTrue("Uncaught exception during normal provider cancellation: $exceptions", exceptions.isEmpty())
         }
 
+    @Test fun replacementReaderRestartsOnlyThePendingUriAfterHostDestruction() =
+        withReader { old, provider, _, exceptions, base ->
+            val uri = Uri.withAppendedPath(base, "stalled.img")
+            val published = CopyOnWriteArrayList<String>()
+            old.read("quick", uri) { _, _ -> published.add("stale") }
+            awaitMain { provider.entered.count == 0L }
+            val saved = old.snapshotPending()
+            assertEquals(mapOf("quick" to uri), saved)
+            old.close()
+            assertTrue(old.snapshotPending().isEmpty())
+            provider.release.countDown()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            try {
+                val restored = DocumentSelectionReader(scope, RuntimeEnvironment.getApplication().contentResolver)
+                saved.forEach { (key, requested) -> restored.read(key, requested) { _, _ -> published.add(key) } }
+                awaitMain { published.isNotEmpty() }
+                assertEquals(listOf("quick"), published)
+                assertTrue(restored.snapshotPending().isEmpty())
+                assertTrue(exceptions.isEmpty())
+            } finally { scope.cancel() }
+        }
+
     @Test fun providerMetadataRefusalWithoutRequestCancellationStillUsesUriFallback() =
         withReader { reader, _, scope, exceptions, base ->
             val published = CopyOnWriteArrayList<DocumentInfo>()
