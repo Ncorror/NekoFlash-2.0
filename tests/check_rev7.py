@@ -84,7 +84,7 @@ p1_stabilized_vm_blob = 'ecf32138f5222abd01e0cb14a677bda73ecb4da4'
 # Stage 3: precise transport-operation receipts and localized failure routing; old guards still apply.
 stage3_vm_blob = '4c9763ee60c249b51afd16167cde7ac6f8be8826'
 # Stage 4: exact reviewed snapshot retains receipt, source, queue, and lifecycle guards.
-stage4_vm_blob = '3f2f348c397de9f810c28338ca3840da0798562d'
+stage4_vm_blob = '766c497d5b1ccbcc5df966990e28ddc4f5bfef1e'
 terminal_shell_local_workspace_vm_blobs = (p1_stabilized_vm_blob, stage3_vm_blob, stage4_vm_blob, 'c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
     # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
     '28fdb36c55273d63bd1426e663e9d4f60dcd7098',
@@ -428,6 +428,8 @@ if vm_blob == stage4_vm_blob:
     assert 'expectedAdbProtocol !== adbProtocol' in vm
     assert 'draftWrite = checkpointWriter.submit {' in vm
     assert 'durableSnapshot?.get()' in vm
+    assert 'private val checkpointWriter = DeviceSessionStore.checkpointWriter' in vm
+    assert 'inheritPendingFormSelections(previous: DeviceViewModel)' in vm
     assert 'documentLoads.snapshotPending()' in activity
     assert 'restorePendingFirmwareMetadata(savedInstanceState?.getBundle("flash_picker_metadata"))' in activity
     assert (root/'app/src/test/java/ru/forum/adbfastboottool/Stage4QaInteractionTest.kt').is_file()
