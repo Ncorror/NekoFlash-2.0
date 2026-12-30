@@ -5383,7 +5383,7 @@ class MainActivity : AppCompatActivity() {
         }
         val recentText = recent?.let { if (it.length > 260) it.take(257) + "…" else it }
         // The text of a successful command can itself contain ERROR or FAILED.
-        val recentLevel = recentText?.let { DiagnosticLogPolicy.classify(it).level }
+        val recentLevel = viewModel.operationAlertLevel(recent)
         val hasAlert = recentLevel == DiagnosticLogPolicy.Level.ERROR ||
             recentLevel == DiagnosticLogPolicy.Level.WARNING
 
@@ -5463,9 +5463,9 @@ class MainActivity : AppCompatActivity() {
         tvOperationCenterStepSummary.text = stepSummary.orEmpty()
         tvOperationCenterStepSummary.visibility = if (stepSummary != null) View.VISIBLE else View.GONE
 
-        // An operation-owned detail is authoritative. A previous operation's global log line
-        // (including driver traces) is neither the current stage nor a second user failure.
-        val showLastEvent = hasAlert && effectiveProgress?.detail.isNullOrBlank() && when {
+        // Keep genuine independent alerts even alongside progress; exclude stale events
+        // from another operation and the final error already rendered as this result.
+        val showLastEvent = hasAlert && when {
             operationRunning -> true
             progress?.finished == true -> progress.outcome == DeviceViewModel.OperationOutcomeKind.FAILED ||
                 progress.outcome == DeviceViewModel.OperationOutcomeKind.VERIFY_PENDING ||

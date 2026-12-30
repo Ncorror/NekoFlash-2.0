@@ -462,6 +462,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private val lines    = initialLines.toMutableList()
+    private val operationPanelAlerts = OperationPanelAlerts()
+    internal fun operationAlertLevel(message: String?): DiagnosticLogPolicy.Level? =
+        operationPanelAlerts.level(persistedOperation?.id, message)
     private val logLock  = Any()
     private val logTimestamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
     private val operationStepLock = Any()
@@ -648,7 +651,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun logInternal(message: String, declaredLevel: DiagnosticLogPolicy.Level?, protocol: Boolean = false,
-                            destination: TerminalTab? = null) {
+                            destination: TerminalTab? = null, alreadyInResult: Boolean = false) {
         synchronized(logLock) {
             val input = terminalSubmission.get() == true
             val visible = when {
@@ -669,7 +672,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             if (message.trim().startsWith("💡")) {
                 lines.removeAll { it.trim().startsWith("💡") }
             }
-            appendCompactMessageLocked(message, declaredLevel)
+            appendCompactMessageLocked(message, declaredLevel, alreadyInResult)
         }
         applyDiagnosticBackpressure()
     }
@@ -697,12 +700,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun appendCompactMessageLocked(
         message: String,
-        declaredLevel: DiagnosticLogPolicy.Level? = null
+        declaredLevel: DiagnosticLogPolicy.Level? = null,
+        alreadyInResult: Boolean = false
     ) {
         lines.add(message)
         while (lines.size > 600) lines.removeAt(0)
         scheduleCompactPublishLocked()
         val classification = DiagnosticLogPolicy.classify(message, declaredLevel)
+        operationPanelAlerts.record(activeServiceOperation?.id, message, classification.level, alreadyInResult)
         diagnosticSessionTracker.recordCompact(message, classification)
         appendRawToLogFile(formatLogLine(message))
         val now = System.currentTimeMillis()
@@ -4108,7 +4113,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             postOperationProgress(OperationProgress(task.title, percent, message, finished = true, success = successful, outcome = kind))
             if (kind == OperationOutcomeKind.FAILED || kind == OperationOutcomeKind.INTERRUPTED) {
-                logInternal("❌ $message", null, destination = finishedTab)
+                logInternal("❌ $message", null, destination = finishedTab, alreadyInResult = true)
             }
             diagnosticSessionTracker.recordOperationFinished(task.title, kind.name)
             persistSessionSummary()
