@@ -1313,9 +1313,8 @@ class AdbProtocol private constructor(
         val probe = checkNotNull(activePullProbe)
         probe.path = "sync"
         val openStarted = System.nanoTime()
-        val stream = try { openAdbStream("sync:") } finally { probe.openNs += System.nanoTime() - openStarted }
+        val stream = try { openMeasuredStream("sync:", true, probe) } finally { probe.openNs += System.nanoTime() - openStarted }
         if (stream == null) return false
-        probe.localId = stream.localId
         val tempFile = try {
             FilePublication.temporarySibling(localFile)
         } catch (error: Exception) {
@@ -1608,11 +1607,10 @@ class AdbProtocol private constructor(
                 " count=" + range.length +
                 " status=none"
         val start = System.nanoTime()
-        val stream = try { openAdbStream("shell,v2,raw:" + command, logOpen = false) }
+        val stream = try { openMeasuredStream("shell,v2,raw:" + command, false, probe) }
             finally { probe.openNs += System.nanoTime() - start }
         if (stream == null) return false
         probe.ranges++
-        probe.localId = stream.localId
         var exitCode: Int? = null
         var received = 0L
         val stderr = StringBuilder()
@@ -2952,11 +2950,17 @@ class AdbProtocol private constructor(
 
     private fun rememberUnacknowledgedOpen(localId: Int) { openWithoutRemoteId.add(localId) }
 
-    private fun openAdbStream(service: String, logOpen: Boolean = true): AdbStream? {
+    private fun openAdbStream(service: String, logOpen: Boolean = true): AdbStream? =
+        openMeasuredStream(service, logOpen, null)
+
+    private fun openMeasuredStream(service: String, logOpen: Boolean, probe: AdbPullProbe?): AdbStream? {
         clearExpectedRebootDisconnect()
         // Discard the result of earlier optional probes as a new service begins.
         operationReceipt.get()?.streamIssue = null
         val localId = allocateStreamId() ?: return null
+        // Reader may complete the first WRTE before the consumer takes even the OPEN's OKAY.
+        // Set attribution before the peer can see our OPEN; never count from another stream.
+        if (probe != null) probe.localId = localId
         if (logOpen) onLog("-> adb open: $service")
         sendMessageInternal(A_OPEN, localId, 0, "$service\u0000".toByteArray(Charsets.UTF_8))
 
