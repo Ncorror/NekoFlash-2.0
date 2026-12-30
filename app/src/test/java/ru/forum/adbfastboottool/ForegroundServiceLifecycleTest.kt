@@ -185,6 +185,42 @@ class ForegroundServiceLifecycleTest {
         assertFalse(restored.operationActive.value!!)
     }
 
+    @Test fun replacementCannotExecutePendingDraftAndItsLaterEditWinsTheSharedJournal() {
+        val first = DeviceSessionStore.get(app)
+        val writer = ReflectionHelpers.getField<OrderedIo>(first, "checkpointWriter")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val hold = writer.submit { entered.countDown(); check(release.await(10, TimeUnit.SECONDS)) }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val oldImage = File(app.filesDir, "previous.img").apply { writeText("old") }
+            val newImage = File(app.filesDir, "replacement.img").apply { writeText("new") }
+            first.addFlashQueueFile("boot", oldImage)
+            DeviceSessionStore.viewModelStore.clear()
+            val next = DeviceSessionStore.get(app)
+            val snapshot = next.currentFlashOperationDraft()
+            assertEquals("previous.img", snapshot.items.single().displayName)
+            assertTrue(next.queueSourceState.value!!.saving)
+            val connected = installSyntheticFastboot(next)
+            next.executeReviewedFlashQueue(snapshot, snapshot, ReviewedFlashTargets(connected, listOf("boot")))
+            assertNull(shadowOf(app).nextStartedService)
+            assertFalse(next.operationActive.value!!)
+            ReflectionHelpers.setField(next, "fastbootProtocol", null)
+            next.addFlashQueueFile("boot", newImage)
+            // Even a stale reference cannot enqueue a late edit over the new owner's decision.
+            first.addFlashQueueFile("boot", oldImage)
+            assertFalse(hold.isDone)
+            release.countDown()
+            writer.barrier()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(next.queueSourceState.value!!.saving)
+            assertNull(next.queueSourceState.value!!.saveError)
+            val persisted = OperationRecoveryStore(File(app.filesDir, "execution-state")).readDraft()!!
+            assertEquals("replacement.img", persisted.items.single().displayName)
+            assertNull(shadowOf(app).nextStartedService)
+        } finally { release.countDown() }
+    }
+
     @Test fun serviceCompletionLeavesDismissibleResultNotificationForAnAdmittedOperation() {
         // A simulated *admitted* service task verifies the notification
         // lifecycle. This does not pretend that Robolectric has a USB target.

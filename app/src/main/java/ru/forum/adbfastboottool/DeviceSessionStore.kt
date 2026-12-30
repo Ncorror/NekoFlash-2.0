@@ -17,6 +17,9 @@ import androidx.lifecycle.ViewModelStoreOwner
 /** One process session shared by screens and the execution service. Holds no Activity. */
 internal object DeviceSessionStore : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
+    // A replacement session must never race its predecessor's outstanding disk writes.
+    // The writer stores no Activity and retires its worker when idle.
+    val checkpointWriter = OrderedIo("NekoFlash-operation-journal")
     private var uiClients = 0
     private var receiverRegistered = false
     @Volatile private var currentSession: DeviceViewModel? = null
@@ -25,7 +28,9 @@ internal object DeviceSessionStore : ViewModelStoreOwner {
         val session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                DeviceViewModel(application) as T
+                DeviceViewModel(application).also { replacement ->
+                    currentSession?.let(replacement::inheritPendingFormSelections)
+                } as T
         })[DeviceViewModel::class.java]
         currentSession = session
         if (!receiverRegistered) {

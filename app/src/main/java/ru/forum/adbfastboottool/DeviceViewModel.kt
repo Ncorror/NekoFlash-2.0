@@ -95,7 +95,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val recoveryStore = OperationRecoveryStore(File(application.filesDir, "execution-state"))
     private val checkpointLock = Any()
-    private val checkpointWriter = OrderedIo("NekoFlash-operation-journal")
+    private val checkpointWriter = DeviceSessionStore.checkpointWriter
     private val diagnosticWriter = OrderedIo("NekoFlash-diagnostic-journal")
     @Volatile private var persistedOperation: PersistedOperation? = null
     private var lastCheckpointAtMs = 0L
@@ -3067,6 +3067,22 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         flashDraftSnapshot
     }
 
+    /** Same-process VM handoff only. The new owner must not display an older disk
+     * snapshot if the latest edit is still queued; it re-acknowledges that immutable
+     * draft on the shared FIFO. No USB/session state or command is ever copied. On
+     * real process death this RAM state is absent: only the last durable edit restores. */
+    internal fun inheritPendingFormSelections(previous: DeviceViewModel) {
+        if (!previous.viewModelCleared.get() || getApplication<Application>() !== previous.getApplication<Application>()) return
+        val draft = synchronized(previous.flashDraftLock) {
+            previous.flashDraftSnapshot.takeIf { previous.draftSaving || previous.draftSaveError != null }
+        }
+        draft?.let { publishFlashOperationDraft(it, persist = true) }
+        val selection = synchronized(previous.quickSourceLock) {
+            previous.quickSourceSnapshot.takeIf { it.checking }?.selection
+        }
+        selection?.let(::checkQuickFlashSource)
+    }
+
     internal fun currentQuickFlashSelection(): FirmwareSelection? =
         quickSourceSnapshot.takeIf { it.ready }?.selection
 
@@ -3297,6 +3313,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun publishFlashOperationDraft(draft: FlashOperationDraft, persist: Boolean) {
         synchronized(flashDraftLock) {
+            if (viewModelCleared.get()) return
             flashDraftSnapshot = draft
             if (persist) {
                 val sequence = ++draftWriteSequence
