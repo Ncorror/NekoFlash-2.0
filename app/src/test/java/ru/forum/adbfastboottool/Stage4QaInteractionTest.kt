@@ -206,9 +206,13 @@ class Stage4QaInteractionTest {
                 connect(d)
                 val quick = a.findViewById<View>(R.id.btnQuickSlot)
                 val mass = a.findViewById<View>(R.id.btnMassSlot)
-                // Relative visibility: quick and mass live on mutually exclusive pages.
-                assertEquals("quick: $product, slotted=$slots", expectShown, quick.visibility == View.VISIBLE)
-                assertEquals("mass: $product, slotted=$slots", expectShown, mass.visibility == View.VISIBLE)
+                // Renderability within each page. A wrapper may validly hide the selector.
+                fun onPage(control: View, pageId: Int): Boolean {
+                    val chain = generateSequence(control) { it.parent as? View }.takeWhile { it.id != pageId }
+                    return chain.all { it.visibility == View.VISIBLE }
+                }
+                assertEquals("quick: $product, slotted=$slots", expectShown, onPage(quick, R.id.fastbootQuickSection))
+                assertEquals("mass: $product, slotted=$slots", expectShown, onPage(mass, R.id.fastbootMassSection))
                 assertTrue(vm.disconnectIfCurrentUsbDevice(d))
                 until("detached between profiles") { vm.connectionState.value == DeviceViewModel.ConnectionState.NONE &&
                     vm.runWorkspaceMaintenanceIfIdle {} }
