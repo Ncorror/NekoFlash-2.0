@@ -176,6 +176,12 @@ class P1IndependentFastbootWireTest {
         assertNull(p.rebootDetach.detach())
     }
 
+    @Test fun validWireHeaderStillAcceptsOemPayloadPadding() {
+        val (p, peer) = fixture()
+        peer.liveReplyOverride = "OKAYvayu\u0000\u0000 \r\n"
+        assertEquals("vayu", p.qualifyConnection(settleMs = 0))
+    }
+
     @Test fun malformedWirePrefixMustNotBecomeAnOkayAfterTextCleanup() {
         for (invalid in listOf(" OKAYvayu", "O\u0000KAYvayu")) {
             val (p, peer) = fixture()

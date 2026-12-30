@@ -2097,9 +2097,9 @@ class FastbootProtocol(
         // stripping whitespace or NULs from an arbitrary vendor response. Only clean
         // padding in the payload. This still supports peers that pad their data to a USB packet.
         val wire = String(buffer, 0, bytesRead, Charsets.US_ASCII)
-        val raw = wire.trimEnd('\u0000').trimEnd()
+        val raw = wire.replace("\u0000", "").trim()
         val packet = if (bytesRead < 4) FastbootPacket("UNKNOWN", raw, raw)
-            else FastbootPacket(wire.take(4), wire.drop(4).trimEnd('\u0000').trim(), raw)
+            else FastbootPacket(wire.take(4), wire.drop(4).replace("\u0000", "").trim(), raw)
         if (packet.type == "OKAY" && sessionState == SessionState.AWAITING_COMMAND_FINAL) {
             // Publish at wire decode, before logging/callbacks can yield to the detach receiver.
             rebootDetach.accepted(command)
