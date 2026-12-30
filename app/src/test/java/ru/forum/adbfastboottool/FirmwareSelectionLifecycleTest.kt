@@ -67,6 +67,7 @@ class FirmwareSelectionLifecycleTest {
     }
     @After fun clearSession() {
         DeviceSessionStore.viewModelStore.clear()
+        DeviceSessionStore.checkpointWriter.barrier()
         shadowOf(Looper.getMainLooper()).idle()
     }
     @Test fun recreatedScreenObservesTheSameVerifiedSelection() {
