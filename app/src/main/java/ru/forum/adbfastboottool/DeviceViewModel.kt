@@ -484,6 +484,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         private set
     private val wirelessAdbKeys = AdbKeyStore(File(application.filesDir, "adb-wifi-keys")) { logFileOnly(it) }
 
+    @Volatile private var qualifiedFastbootGeneration = -1L
     @Volatile
     var fastbootProtocol: FastbootProtocol? = null
         private set
@@ -790,7 +791,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val sequence = transportSessionSequence.incrementAndGet().toString().padStart(3, '0')
         val vid = candidate.device.vendorId.toString(16).uppercase(Locale.US).padStart(4, '0')
         val pid = candidate.device.productId.toString(16).uppercase(Locale.US).padStart(4, '0')
-        return "${stamp}_${candidate.mode.name}_${vid}-${pid}_$sequence"
+        return "${stamp}_${candidate.descriptorMode}_${vid}-${pid}_$sequence"
     }
 
     private fun captureUsbSession(candidate: UsbDeviceInspector.Candidate, usbManager: UsbManager) {
@@ -800,7 +801,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         _transportSessionId.postValue(sessionId)
         val snapshot = UsbSessionSnapshot.capture(sessionId, candidate)
         lastUsbSessionSnapshot = snapshot
-        diagnosticSessionTracker.recordTransportSession(sessionId, candidate.mode.name, connectedDeviceInfo)
+        diagnosticSessionTracker.recordTransportSession(sessionId, candidate.descriptorMode, connectedDeviceInfo)
         persistSessionSummary()
         log("=== USB SESSION: $sessionId ===")
         log("USB: ${candidate.displaySubtitle()}")
@@ -823,6 +824,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         candidate: UsbDeviceInspector.Candidate,
         automatic: Boolean = false
     ) {
+        if (automatic && candidate.needsManualProbe) {
+            logFileOnly("Ignoring automatic probe of unverified USB interface: ${candidate.displaySubtitle()}")
+            return
+        }
         if (transportRestartRequired.get()) {
             log(text(R.string.notice_usb_locked))
             _connectionState.postValue(ConnectionState.ERROR)
@@ -1011,7 +1016,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 onSessionFailure = { failure ->
                     // Invoked with the protocol transaction lock held. Record now, without
                     // acquiring the VM lock, and render an idle notice outside the callback.
-                    if (!viewModelCleared.get() && generation == connectionGeneration.get()) {
+                    if (!viewModelCleared.get() && generation == connectionGeneration.get() &&
+                        qualifiedFastbootGeneration == generation) {
                         transportNotices.observe(generation, fastbootCause(failure))?.let { idle ->
                             mainHandler.post {
                                 if (!viewModelCleared.get() && generation == connectionGeneration.get())
@@ -1035,7 +1041,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val qualifiedProduct = proto.qualifyConnection()
                 if (qualifiedProduct == null) {
                     if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
-                    if (proto.sessionFailure == null) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
+                    if (generation == connectionGeneration.get()) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
                     return
                 }
                 if (viewModelCleared.get() || generation != connectionGeneration.get()) return
@@ -1044,11 +1050,19 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 if (viewModelCleared.get() || generation != connectionGeneration.get()) return
                 if (proto.isSessionBroken) {
                     _connectionState.postValue(ConnectionState.ERROR)
-                    if (proto.sessionFailure == null) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_unconfirmed))
+                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_unconfirmed))
                     return
                 }
 
-                fastbootProtocol = proto
+                synchronized(operationLaunchLock) {
+                    if (viewModelCleared.get() || generation != connectionGeneration.get()) return
+                    qualifiedFastbootGeneration = generation
+                    fastbootProtocol = proto
+                }
+                if (candidate.needsManualProbe) {
+                    connectedDeviceInfo = buildDeviceInfo(candidate, qualified = true)
+                    _connectionInfo.postValue(connectedDeviceInfo)
+                }
                 published = true
                 _adbPeerMode.postValue(null)
                 _connectionState.postValue(ConnectionState.FASTBOOT)
@@ -1377,9 +1391,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             current.vendorId == device.vendorId && current.productId == device.productId
     }
 
-    private fun buildDeviceInfo(candidate: UsbDeviceInspector.Candidate): String {
+    private fun buildDeviceInfo(candidate: UsbDeviceInspector.Candidate, qualified: Boolean = false): String {
         val device = candidate.device
-        val mode = candidate.mode.name
+        val mode = if (qualified) candidate.mode.name else candidate.descriptorMode
         val name = device.productName ?: device.deviceName
         return "Mode: $mode | Device: $name | VID=${device.vendorId} | PID=${device.productId} | " +
             "interface=${candidate.interfaceIndex} | match=${candidate.matchKind.label}"

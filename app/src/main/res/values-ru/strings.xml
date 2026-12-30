@@ -425,6 +425,8 @@
     <string name="mi_login_logout">Выйти</string>
     <string name="mi_login_already">Уже выполнен вход, ID: %1$s</string>
     <string name="mi_login_success">Вход выполнен, ID: %1$s</string>
+    <string name="usb_manual_probe_hint">USB-интерфейс не распознан. Если на устройстве открыт Fastboot, выбери его вручную через поиск.</string>
+    <string name="usb_generic_probe_started">Проверяем, отвечает ли выбранный USB-интерфейс по протоколу Fastboot…</string>
     <string name="usb_generic_fastboot_title">Неподтверждённый USB-интерфейс</string>
     <string name="usb_generic_fastboot_message">У интерфейса есть vendor-specific bulk IN/OUT, но его дескрипторы не подтверждают Android Fastboot. Продолжайте только если на целевом устройстве явно открыт режим Fastboot.
 
@@ -885,7 +887,7 @@
     <string name="notice_usb_wait_permission">Ошибка: за 30 секунд Android не ответил на запрос доступа к USB. Переподключи кабель OTG и повтори поиск.</string>
     <string name="notice_usb_scan_denied">Ошибка: Android не дал прочитать список USB-устройств. %1$s</string>
     <string name="notice_usb_no_compatible">Ошибка: не найдено USB-устройств с ADB или Fastboot.</string>
-    <string name="notice_usb_generic_fastboot">⚠️ Устройство Fastboot выбрано вручную. Проверь модель перед прошивкой.</string>
+    <string name="notice_usb_generic_fastboot">USB-интерфейс выбран вручную для проверки Fastboot без записи.</string>
     <string name="notice_usb_none_visible">Android не видит USB-устройства. Проверь OTG и кабель передачи данных.</string>
     <string name="notice_shell_already_open">ℹ️ Оболочка ADB уже открыта. Введи команду или adb shell-stop для выхода.</string>
     <string name="notice_adb_offline">Ошибка: нет подключения по ADB. Команда не отправлена.</string>

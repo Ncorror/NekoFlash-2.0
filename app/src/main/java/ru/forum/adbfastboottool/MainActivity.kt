@@ -917,9 +917,10 @@ class MainActivity : AppCompatActivity() {
 
         cancelStartupUsbDiscovery()
         stopModeSwitchWatch()
-        val candidate = UsbDeviceInspector.selectPrimaryCandidate(device, allowGenericFastboot = true)
+        val candidate = UsbDeviceInspector.selectPrimaryCandidate(device)
         if (candidate == null) {
-            viewModel.log("⚠️ " + getString(R.string.rev11_usb_unsupported_interface))
+            val generic = UsbDeviceInspector.selectPrimaryCandidate(device, allowGenericFastboot = true)?.needsManualProbe == true
+            viewModel.log(getString(if (generic) R.string.usb_manual_probe_hint else R.string.rev11_usb_unsupported_interface))
             viewModel.logFileOnly(UsbDeviceInspector.summarizeDevice(device))
             return true
         }
@@ -932,11 +933,13 @@ class MainActivity : AppCompatActivity() {
         candidate: UsbDeviceInspector.Candidate,
         automatic: Boolean
     ) {
+        if (automatic && candidate.needsManualProbe) return
         val device = candidate.device
         pendingUsbCandidates[device.deviceId] = PendingUsbConnect(candidate, automatic)
         viewModel.log(getString(
             R.string.notice_usb_access, device.productName ?: device.deviceName,
-            device.vendorId, device.productId, candidate.mode.label, candidate.interfaceIndex, candidate.matchKind.label
+            device.vendorId, device.productId, if (candidate.needsManualProbe) getString(R.string.usb_generic_fastboot_title) else candidate.mode.label,
+            candidate.interfaceIndex, candidate.matchKind.label
         ))
 
         if (usbManager.hasPermission(device)) {
@@ -961,9 +964,10 @@ class MainActivity : AppCompatActivity() {
         device: UsbDevice,
         pending: PendingUsbConnect? = null
     ) {
-        val candidate = pending?.candidate
-            ?.let { UsbDeviceInspector.rebindCandidate(device, it) }
-            ?: UsbDeviceInspector.selectPrimaryCandidate(device, allowGenericFastboot = true)
+        // A permission broadcast without its pending confirmation (e.g. after recreation)
+        // is not consent to probe an arbitrary vendor interface. Prompt again on manual Scan.
+        val candidate = if (pending != null) UsbDeviceInspector.rebindCandidate(device, pending.candidate)
+            else UsbDeviceInspector.selectPrimaryCandidate(device)
 
         if (candidate == null) {
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_usb_unrecognized))
@@ -977,10 +981,8 @@ class MainActivity : AppCompatActivity() {
         candidate: UsbDeviceInspector.Candidate,
         automatic: Boolean
     ) {
-        when (candidate.mode) {
-            UsbDeviceInspector.Mode.ADB -> viewModel.log(getString(R.string.shell_usb_mode, "ADB"))
-            UsbDeviceInspector.Mode.FASTBOOT -> viewModel.log(getString(R.string.shell_usb_mode, "FASTBOOT"))
-        }
+        if (candidate.needsManualProbe) viewModel.log(getString(R.string.usb_generic_probe_started))
+        else viewModel.log(getString(R.string.shell_usb_mode, candidate.mode.label))
         if (candidate.matchKind != UsbDeviceInspector.MatchKind.CANONICAL) {
             viewModel.log(getString(
                 R.string.notice_usb_interface, candidate.matchKind.label, candidate.interfaceClass,
@@ -1064,7 +1066,7 @@ class MainActivity : AppCompatActivity() {
             hostFeatureAvailable = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST),
             deviceCount = devices.size,
             adbCandidateCount = adbCandidates.size,
-            fastbootCandidateCount = candidates.count { it.mode == UsbDeviceInspector.Mode.FASTBOOT },
+            fastbootCandidateCount = candidates.count { it.mode == UsbDeviceInspector.Mode.FASTBOOT && !it.needsManualProbe },
             permittedAdbDeviceCount = permittedAdb
         )
     }
@@ -1090,7 +1092,7 @@ class MainActivity : AppCompatActivity() {
             }
             candidates.size == 1 -> {
                 val candidate = candidates.first()
-                viewModel.log(getString(R.string.notice_usb_found, candidate.displayTitle(), candidate.displaySubtitle()))
+                viewModel.log(getString(R.string.notice_usb_found, candidate.displayTitle(getString(R.string.usb_generic_fastboot_title)), candidate.displaySubtitle()))
                 connectManualCandidate(candidate)
             }
             else -> showUsbDeviceChooser(candidates)
@@ -1099,12 +1101,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun showUsbDeviceChooser(candidates: List<UsbDeviceInspector.Candidate>) {
         val items = candidates.mapIndexed { index, candidate ->
-            candidate.displayTitle(index + 1) + "\n" + candidate.displaySubtitle()
+            candidate.displayTitle(getString(R.string.usb_generic_fastboot_title), index + 1) + "\n" + candidate.displaySubtitle()
         }.toTypedArray()
         ConnectionUi(this).dialog()
             .setItems(items) { _, which ->
                 val selected = candidates[which]
-                viewModel.log(getString(R.string.notice_usb_selected, selected.displayTitle(), selected.displaySubtitle()))
+                viewModel.log(getString(R.string.notice_usb_selected, selected.displayTitle(getString(R.string.usb_generic_fastboot_title)), selected.displaySubtitle()))
                 connectManualCandidate(selected)
             }
             .showPanel(getString(R.string.dialog_usb_choose_title), R.drawable.ic_connection_usb)
@@ -5055,7 +5057,7 @@ class MainActivity : AppCompatActivity() {
                         append("\n  ADB/Fastboot bulk interface: not exposed")
                     } else {
                         deviceCandidates.forEach { candidate ->
-                            append("\n  ${candidate.mode.label} ${candidate.matchKind.label}: ")
+                            append("\n  ${candidate.descriptorMode} ${candidate.matchKind.label}: ")
                             append(candidate.displaySubtitle())
                         }
                     }

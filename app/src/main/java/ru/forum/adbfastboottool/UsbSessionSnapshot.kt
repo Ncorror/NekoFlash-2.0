@@ -125,7 +125,7 @@ data class UsbSessionSnapshot(
             return UsbSessionSnapshot(
                 sessionId = sessionId,
                 capturedAtMs = System.currentTimeMillis(),
-                mode = candidate.mode.name,
+                mode = candidate.descriptorMode,
                 matchKind = candidate.matchKind.name,
                 vendorId = device.vendorId,
                 productId = device.productId,

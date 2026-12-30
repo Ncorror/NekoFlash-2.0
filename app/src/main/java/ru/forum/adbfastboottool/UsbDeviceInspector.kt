@@ -57,11 +57,15 @@ object UsbDeviceInspector {
                 append(':').append(endpointOutAddress)
             }
 
-        fun displayTitle(index: Int? = null): String {
+        // The protocol is a probe target, not a result of a successful handshake.
+        val needsManualProbe: Boolean get() = matchKind == MatchKind.GENERIC_FASTBOOT
+        val descriptorMode: String get() = if (needsManualProbe) "UNVERIFIED_USB" else mode.name
+
+        fun displayTitle(unverifiedLabel: String, index: Int? = null): String {
             val prefix = index?.let { "$it. " } ?: ""
             val name = device.productName ?: device.deviceName
             val suffix = if (matchKind == MatchKind.CANONICAL) "" else " (${matchKind.label})"
-            return "$prefix${mode.label}$suffix — $name"
+            return if (needsManualProbe) "$prefix$unverifiedLabel — $name" else "$prefix${mode.label}$suffix — $name"
         }
 
         fun displaySubtitle(): String {
@@ -74,7 +78,7 @@ object UsbDeviceInspector {
         }
     }
 
-    fun findCandidates(device: UsbDevice, includeGenericFastboot: Boolean = true): List<Candidate> {
+    fun findCandidates(device: UsbDevice, includeGenericFastboot: Boolean = false): List<Candidate> {
         val canonical = mutableListOf<Candidate>()
         val compat = mutableListOf<Candidate>()
         val generic = mutableListOf<Candidate>()
@@ -115,7 +119,7 @@ object UsbDeviceInspector {
     }
 
     /** Выбирает лучший обнаруженный ADB/Fastboot bulk-интерфейс; generic-кандидат проверит handshake протокола. */
-    fun selectPrimaryCandidate(device: UsbDevice, allowGenericFastboot: Boolean = true): Candidate? {
+    fun selectPrimaryCandidate(device: UsbDevice, allowGenericFastboot: Boolean = false): Candidate? {
         val candidates = findCandidates(device, includeGenericFastboot = allowGenericFastboot)
         return candidates
             .minWithOrNull(
@@ -127,7 +131,7 @@ object UsbDeviceInspector {
 
     fun findAllCandidates(
         devices: Collection<UsbDevice>,
-        includeGenericFastboot: Boolean = true
+        includeGenericFastboot: Boolean = false
     ): List<Candidate> {
         return devices
             .flatMap { findCandidates(it, includeGenericFastboot) }
@@ -142,7 +146,7 @@ object UsbDeviceInspector {
 
     /** Все обнаруженные кандидаты; окончательную пригодность подтверждает handshake ADB/Fastboot. */
     fun findAutoConnectCandidates(devices: Collection<UsbDevice>): List<Candidate> =
-        findAllCandidates(devices, includeGenericFastboot = true)
+        findAllCandidates(devices, includeGenericFastboot = false)
 
     /**
      * Для re-enumeration после смены режима выбираем только НОВЫЙ логический USB-профиль.
@@ -172,7 +176,7 @@ object UsbDeviceInspector {
         for (i in 0 until device.interfaceCount) {
             val iface = device.getInterface(i)
             val detected = detectInterface(device, i, includeGenericFastboot = true)
-            val mode = detected?.let { "${it.mode.label}/${it.matchKind.label}" } ?: "unknown"
+            val mode = detected?.let { "${it.descriptorMode}/${it.matchKind.label}" } ?: "unknown"
             lines += "  Interface $i: class=${iface.interfaceClass} subclass=${iface.interfaceSubclass} " +
                 "protocol=${iface.interfaceProtocol} mode=$mode endpoints=${iface.endpointCount}"
             for (e in 0 until iface.endpointCount) {
@@ -193,18 +197,22 @@ object UsbDeviceInspector {
      * всегда должен открываться через объект, пришедший в последнем broadcast.
      */
     fun rebindCandidate(device: UsbDevice, previous: Candidate): Candidate? {
-        if (device.deviceName != previous.device.deviceName) return null
+        if (device.deviceName != previous.device.deviceName || device.deviceId != previous.device.deviceId ||
+            device.vendorId != previous.device.vendorId || device.productId != previous.device.productId) return null
         val includeGeneric = previous.matchKind == MatchKind.GENERIC_FASTBOOT
 
         val sameIndex = detectInterface(device, previous.interfaceIndex, includeGeneric)
         if (sameIndex != null &&
             sameIndex.mode == previous.mode &&
-            sameIndex.matchKind == previous.matchKind
+            sameIndex.matchKind == previous.matchKind && sameIndex.logicalSignature == previous.logicalSignature
         ) {
             return sameIndex
         }
 
-        val candidates = findCandidates(device, includeGenericFastboot = includeGeneric)
+        // The user's explicit permission to probe an unknown vendor interface is for this exact
+        // attachment, descriptor and interface index, never another function of a composite device.
+        if (includeGeneric) return null
+        val candidates = findCandidates(device, includeGenericFastboot = false)
         return candidates.firstOrNull {
             it.mode == previous.mode && it.logicalSignature == previous.logicalSignature
         } ?: candidates.singleOrNull {

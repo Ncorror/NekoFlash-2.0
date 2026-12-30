@@ -421,6 +421,8 @@ This cannot be undone.</string>
     <string name="mi_login_logout">Log out</string>
     <string name="mi_login_already">Already logged in as ID: %1$s</string>
     <string name="mi_login_success">Logged in as ID: %1$s</string>
+    <string name="usb_manual_probe_hint">Unverified USB interface. If the device is in Fastboot, use Scan to select it manually.</string>
+    <string name="usb_generic_probe_started">Checking the selected USB interface for a Fastboot response…</string>
     <string name="usb_generic_fastboot_title">Unverified USB interface</string>
     <string name="usb_generic_fastboot_message">This interface has a vendor-specific bulk IN/OUT pair, but its descriptors do not confirm Android Fastboot. Continue only if the target device is visibly in Fastboot mode.
 
@@ -879,7 +881,7 @@ This cannot be undone.</string>
     <string name="notice_usb_wait_permission">ERROR: no response to the USB permission request within 30 seconds. Reconnect the OTG cable and tap Search again.</string>
     <string name="notice_usb_scan_denied">USB enumeration denied by Android: %1$s</string>
     <string name="notice_usb_no_compatible">ERROR: no compatible ADB/Fastboot USB devices found</string>
-    <string name="notice_usb_generic_fastboot">⚠️ Generic Fastboot candidate was selected manually by the user</string>
+    <string name="notice_usb_generic_fastboot">Manual USB interface selected for a read-only Fastboot probe.</string>
     <string name="notice_usb_none_visible">USB inventory: Android does not see any USB devices. Check OTG and the data cable.</string>
     <string name="notice_shell_already_open">ℹ️ Interactive adb shell is already open. Enter a command or adb shell-stop to exit.</string>
     <string name="notice_adb_offline">ERROR: ADB device is not connected. Command was not sent.</string>

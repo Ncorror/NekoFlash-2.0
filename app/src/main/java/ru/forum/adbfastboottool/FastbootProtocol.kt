@@ -248,8 +248,8 @@ class FastbootProtocol(
         }
 
         sessionState = SessionState.IDLE
-        onLog(
-            "=== FASTBOOT CONNECTION ESTABLISHED === " +
+        onLogVerbose(
+            "=== USB BULK OPEN; FASTBOOT NOT YET QUALIFIED === " +
                 "interface=${iface.id}, class=${iface.interfaceClass}, " +
                 "subclass=${iface.interfaceSubclass}, protocol=${iface.interfaceProtocol}, " +
                 "IN=0x${endpointIn!!.address.toString(16)}, OUT=0x${endpointOut!!.address.toString(16)}"
@@ -280,12 +280,13 @@ class FastbootProtocol(
         }
 
         onLog("=== FASTBOOT HANDSHAKE ===")
+        val before = lastCommandSequence
         val product = getVar("product", timeoutMs)?.trim()?.takeIf { it.isNotBlank() }
         if (product != null) {
             onLog("✅ Fastboot handshake confirmed: product=$product")
             return@withLock product
         }
-        if (sessionState == SessionState.IDLE) {
+        if (!cancelled && sessionState == SessionState.IDLE && lastCommandSequence != before && lastCommandName == "getvar:product") {
             // Полученный FAIL на необязательный getvar всё равно доказывает, что peer говорит Fastboot.
             // Не превращаем отсутствие product в host-side запрет на реальную сессию.
             onLog("ℹ️ Fastboot peer responded to handshake, but getvar:product was not provided; connection allowed")
