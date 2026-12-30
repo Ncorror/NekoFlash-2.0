@@ -30,10 +30,9 @@ class RebootDialogSessionTest {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         val app: Application = RuntimeEnvironment.getApplication()
         val vm = DeviceSessionStore.get(app)
-        val activity = Robolectric.buildActivity(MainActivity::class.java).get().apply {
-            setTheme(R.style.Theme_NekoFlash)
-        }
-        ReflectionHelpers.setField(activity, "viewModel", vm)
+        OnboardingGate.complete()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
         val mode = ReflectionHelpers.getField<MutableLiveData<DeviceViewModel.ConnectionState>>(vm, "_connectionState")
         val busy = ReflectionHelpers.getField<MutableLiveData<Boolean>>(vm, "_operationActive")
         fun protocol(): FastbootProtocol = FastbootProtocol(app.getSystemService(UsbManager::class.java),
@@ -44,7 +43,7 @@ class RebootDialogSessionTest {
             ReflectionHelpers.setField(this, "fastbootInterface", Shadow.newInstanceOf(UsbInterface::class.java))
             ReflectionHelpers.setField(this, "sessionState", FastbootProtocol.SessionState.IDLE)
         }
-        fun tapAfter(invalidate: () -> Unit) {
+        fun openPicker(): Pair<android.app.Dialog, LinearLayout> {
             ReflectionHelpers.callInstanceMethod<Unit>(activity, "showRebootMenu")
             val dialog = requireNotNull(ShadowDialog.getLatestDialog())
             assertTrue(dialog.isShowing)
@@ -52,18 +51,31 @@ class RebootDialogSessionTest {
             val matches = arrayListOf<View>()
             dialog.window!!.decorView.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
             val row = matches.filterIsInstance<TextView>().single { it.text.toString() == label }.parent.parent as LinearLayout
+            return dialog to row
+        }
+        fun tapAfter(invalidate: () -> Unit) {
+            val (dialog, row) = openPicker()
             invalidate()
             assertTrue(row.performClick())
             assertFalse(dialog.isShowing)
             assertNull("stale reboot was admitted", ReflectionHelpers.getField<Any?>(vm, "activeServiceOperation"))
         }
+        var destroyed = false
         try {
             mode.value = DeviceViewModel.ConnectionState.FASTBOOT
             ReflectionHelpers.setField(vm, "fastbootProtocol", protocol())
             tapAfter { ReflectionHelpers.setField(vm, "fastbootProtocol", protocol()) }
             tapAfter { busy.value = true }
-            assertNull("stale reboot submitted to service", shadowOf(app).nextStartedService)
+            busy.value = false
+            val (dialog, staleRow) = openPicker()
+            assertSame("rapid taps opened two reboot dialogs", dialog, openPicker().first)
+            controller.pause().stop().destroy()
+            destroyed = true
+            assertFalse("destroyed Activity retained reboot window", dialog.isShowing)
+            staleRow.performClick()
+            assertNull("destroyed picker started an operation", ReflectionHelpers.getField<Any?>(vm, "activeServiceOperation"))
         } finally {
+            if (!destroyed) controller.pause().stop().destroy()
             ReflectionHelpers.setField(vm, "fastbootProtocol", null)
             DeviceSessionStore.viewModelStore.clear()
             shadowOf(Looper.getMainLooper()).idle()

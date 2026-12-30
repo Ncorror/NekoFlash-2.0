@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cardOperationCenter: MaterialCardView
     private var operationCenterDialog: BottomSheetDialog? = null
     private var operationStepsDialog: androidx.appcompat.app.AlertDialog? = null
+    private var rebootChoicesDialog: androidx.appcompat.app.AlertDialog? = null
     private var operationCenterRestoredPosition = 0
     private var pausedOperationCenterPosition: Int? = null
     private lateinit var operationCenterScroll: OperationCenterScrollView
@@ -2977,6 +2978,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRebootMenu() {
+        if (isFinishing || isDestroyed || rebootChoicesDialog?.isShowing == true) return
         val session = viewModel.fastbootProtocol
         fun reasonUnavailable(): Int? = when {
             session != null && viewModel.fastbootProtocol !== session && viewModel.fastbootProtocol != null ->
@@ -2993,10 +2995,12 @@ class MainActivity : AppCompatActivity() {
             false
         } ?: true
         if (!ready() || session == null) return
-        showFastbootRebootChoices(this) { command ->
+        val dialog = showFastbootRebootChoices(this) { command ->
             // The picker may outlive a physical attachment. Never redirect a stale choice to its replacement.
-            if (ready()) viewModel.runFastbootCommand(command, expectedProtocol = session)
+            if (!isFinishing && !isDestroyed && ready()) viewModel.runFastbootCommand(command, expectedProtocol = session)
         }
+        rebootChoicesDialog = dialog
+        dialog.setOnDismissListener { if (rebootChoicesDialog === dialog) rebootChoicesDialog = null }
     }
 
     private fun activeDiagnosticLogsDirectory(): File =
@@ -5852,6 +5856,8 @@ class MainActivity : AppCompatActivity() {
         adbWifiDialog = null
         adbDeviceFilesDialog?.dismiss()
         adbDeviceFilesDialog = null
+        rebootChoicesDialog?.dismiss()
+        rebootChoicesDialog = null
         operationCenterDialog?.dismiss()
         operationCenterDialog = null
         operationStepsDialog?.dismiss()
