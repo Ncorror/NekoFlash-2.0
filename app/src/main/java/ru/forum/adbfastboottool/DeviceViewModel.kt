@@ -179,7 +179,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _operationProgress = MutableLiveData<OperationProgress?>(null)
     val operationProgress: LiveData<OperationProgress?> = _operationProgress
-    private data class SparseProgress(val label: String, val before: Long, val bytes: Long, val total: Long)
+    private data class FlashDisplayTarget(val partition: String, val name: String)
+    @Volatile private var flashDisplayTarget: FlashDisplayTarget? = null
+    private data class SparseProgress(val label: String, val before: Long, val elapsedNs: Long, val total: Long)
     @Volatile private var sparseProgress: SparseProgress? = null
 
     fun postOperationProgress(progress: OperationProgress?) {
@@ -544,6 +546,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             .onSuccess { it?.let(::checkQuickFlashSource) }
             .onFailure { log(text(R.string.rev24_source_save_failed, it.message ?: it.javaClass.simpleName)) }
     }
+
+    internal fun isLiveProgressFor(id: String, progress: OperationProgress): Boolean =
+        !progress.finished && activeServiceOperation?.id == id && operationProgressSnapshot === progress
 
     internal fun lastPersistedOperation(id: String): PersistedOperation? = persistedOperation?.takeIf { it.id == id }
 
@@ -999,18 +1004,26 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 device = device,
                 onLog = { msg -> logInternal(msg, declaredLevel = null, protocol = true) },
                 onLogVerbose = { msg -> logFileOnly(msg) },
-                onProgress = { percent, detail ->
-                    val currentProgress = operationProgressSnapshot
-                    val sparse = sparseProgress
-                    postOperationProgress(
-                        OperationProgress(
-                            title = currentProgress?.title ?: text(R.string.flash_progress_writing),
-                            percent = if (sparse != null && percent >= 0)
-                                ((sparse.before.toDouble() + sparse.bytes.toDouble() * percent / 100) * 100 / sparse.total).toInt().coerceIn(0, 100)
-                                else percent,
-                            detail = sparse?.let { "${it.label} · $detail" } ?: detail
-                        )
-                    )
+                onProgress = { metrics ->
+                    val task = activeServiceOperation
+                    if (task != null && task.tracksProgress && generation == connectionGeneration.get()) {
+                        val target = flashDisplayTarget
+                        val sparse = sparseProgress
+                        val overall = if (sparse == null) metrics else NativeTransferProgress.calculate(
+                            sparse.before + metrics.confirmedBytes, sparse.total,
+                            sparse.elapsedNs / 1_000_000L + metrics.elapsedMs)
+                        val app = getApplication<Application>().withAppLanguage()
+                        postOperationProgress(OperationProgress(target?.let { text(R.string.op_flash_target, it.partition) }
+                            ?: task.title, overall.percent, app.flashTransferDetail(overall, target?.name, sparse?.label)))
+                    }
+                },
+                onWritingPartition = { partition ->
+                    val task = activeServiceOperation
+                    if (task != null && task.tracksProgress && generation == connectionGeneration.get()) {
+                        val detail = listOfNotNull(flashDisplayTarget?.name?.let { text(R.string.op_image, it) },
+                            sparseProgress?.label, text(R.string.op_writing)).joinToString("\n")
+                        postOperationProgress(OperationProgress(text(R.string.op_flash_target, partition), -1, detail))
+                    }
                 },
                 preferredInterfaceIndex = candidate.interfaceIndex,
                 onSessionFailure = { failure ->
@@ -2402,9 +2415,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     fun runFastbootCommand(cmd: String, heavy: Boolean = true, expectedSerial: String? = null,
                            expectedProtocol: FastbootProtocol? = null) {
+        val rebootTitle = fastbootRebootTitle(cmd)
         startOperation(
-            text(R.string.notif_fastboot_command),
-            text(R.string.notif_executing, cmd),
+            rebootTitle?.let { text(it) } ?: text(R.string.op_fastboot_named, cmd),
+            if (rebootTitle != null) text(R.string.op_sending_reboot) else text(R.string.notif_executing, cmd),
             heavy = heavy,
             expectedFastbootSerial = expectedSerial,
             expectedProtocol = expectedProtocol,
@@ -2414,12 +2428,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val ok = if (heavy) proto.sendCommand(cmd) else proto.runTerminalCommand(cmd)
             if (!ok) failFastbootResult(proto, text(R.string.rev11_fastboot_command_failed, cmd))
+            if (rebootTitle != null) confirmSuccess(text(R.string.op_reboot_accepted))
         }
     }
 
     internal fun runFastbootTerminalPlan(steps: List<FastbootExecutionStep>, expectedSerial: String? = null, sparseLimit: Long = 0) {
         val heavy = steps.any { it !is FastbootExecutionStep.Raw && it !is FastbootExecutionStep.Inspect && it !is FastbootExecutionStep.PartitionCommand }
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.rev21_preparing_plan),
+        val one = steps.singleOrNull()
+        val title = when (one) {
+            is FastbootExecutionStep.Raw -> fastbootRebootTitle(one.command)?.let { text(it) }
+                ?: text(R.string.op_fastboot_named, one.command)
+            is FastbootExecutionStep.Flash -> text(R.string.op_flash_target, one.partition)
+            is FastbootExecutionStep.Download -> text(R.string.op_image_transfer)
+            else -> text(R.string.notif_fastboot_command)
+        }
+        startOperation(title, text(R.string.rev21_preparing_plan),
             heavy = heavy, expectedFastbootSerial = expectedSerial,
             requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
@@ -2427,6 +2450,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val context = kotlinx.coroutines.currentCoroutineContext()
             try {
                 executeFastbootHostPlan(proto, steps, sparseLimit, { context.ensureActive() }, ::failOperation)
+                if (one is FastbootExecutionStep.Raw && fastbootRebootTitle(one.command) != null)
+                    confirmSuccess(text(R.string.op_reboot_accepted))
             } catch (error: FastbootWireFailure) {
                 failTransport(error.message.orEmpty(), error.evidence)
             }
@@ -2501,7 +2526,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         true
                     }
                 }) { detail ->
-                postOperationProgress(OperationProgress(text(R.string.notif_fastboot_command), -1, detail))
+                activeServiceOperation?.takeIf { it.tracksProgress }?.let {
+                    postOperationProgress(OperationProgress(it.title, -1, detail))
+                }
             }
             try {
                 executor.run(steps)
@@ -2544,11 +2571,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun runFastbootDownloadAndRun(file: File, commandAfterDownload: String, expectedSerial: String? = null) {
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, commandAfterDownload), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+        startOperation(text(R.string.op_image_transfer), text(R.string.op_image, file.name), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.downloadAndRun(file, commandAfterDownload)) {
                 failFastbootResult(proto, text(R.string.rev11_fastboot_download_failed, commandAfterDownload))
             }
+            confirmSuccess(text(R.string.op_download_receipt, file.name, commandAfterDownload))
         }
     }
 
@@ -2581,11 +2609,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun runAdbService(service: String) {
-        startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, service), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
+        val rebootTitle = if (AdbServiceCompletionPolicy.expectsOneWayDisconnect(service)) {
+            when (val target = service.substringAfter(':').trim()) {
+                "", "system" -> text(R.string.op_reboot_system)
+                "bootloader" -> text(R.string.op_reboot_bootloader)
+                "recovery" -> text(R.string.op_reboot_recovery)
+                "fastboot" -> text(R.string.op_reboot_fastbootd)
+                else -> text(R.string.op_adb_reboot_named, target)
+            }
+        } else null
+        startOperation(rebootTitle ?: text(R.string.notif_adb_command), text(R.string.notif_executing, service), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.runService(service)) failOperation(text(R.string.notice_adb_service, service))
             if (AdbServiceCompletionPolicy.expectsOneWayDisconnect(service)) {
-                confirmSuccess("Reboot command sent. The device will temporarily disconnect and appear in the new mode.")
+                confirmSuccess(text(R.string.op_adb_reboot_sent))
             }
         }
     }
@@ -2863,8 +2900,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         expectedSerial: String? = null, expectedSizeBytes: Long? = null) {
         val label = partition + slot?.let { " --slot=$it" }.orEmpty()
         startOperation(
-            text(R.string.notif_flash_img),
-            text(R.string.notif_flashing_partition, source.displayName, label),
+            text(R.string.op_flash_target, label),
+            text(R.string.op_preparing_image, source.displayName),
             expectedFastbootSerial = expectedSerial,
             requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT
         ) {
@@ -2878,6 +2915,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             val context = kotlinx.coroutines.currentCoroutineContext()
             prepareFlashSource(proto, source, expectedSizeBytes = expectedSizeBytes) { context.ensureActive() }.use { prepared ->
+                var dataBytes = 0L
+                var dataNs = 0L
                 targets.forEachIndexed { index, target ->
                     var confirmed = 0
                     fun summary() = text(R.string.link_detail,
@@ -2893,7 +2932,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     if (!result.success) failFastbootResult(proto, formatFlashFailure(target, result), summary(),
                         failure = proto.sessionFailure.takeUnless { result.failureKind == FastbootProtocol.FlashFailureKind.VALIDATION })
+                    dataBytes = Math.addExact(dataBytes, result.dataBytesTransferred)
+                    dataNs = Math.addExact(dataNs, result.dataElapsedNs)
                 }
+                // DATA at 100% is not success. Every requested slot and sparse packet returned flash OKAY.
+                check(targets.isNotEmpty())
+                confirmSuccess(getApplication<Application>().withAppLanguage().flashReceipt(
+                    targets, source.displayName, prepared.sizeBytes, dataBytes, dataNs))
             }
         }
     }
@@ -2901,7 +2946,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private fun prepareFlashSource(proto: FastbootProtocol, source: FirmwareSource,
         sparseLimit: Long = 0, expectedSizeBytes: Long? = null, checkCancelled: () -> Unit): PreparedFlashSource {
         val app = getApplication<Application>()
-        postOperationProgress(OperationProgress(text(R.string.notif_flash_img), -1, text(R.string.rev23_preparing_image, source.displayName)))
+        activeServiceOperation?.takeIf { it.tracksProgress }?.let {
+            postOperationProgress(OperationProgress(it.title, -1, text(R.string.rev23_preparing_image, source.displayName)))
+        }
         return try {
             PreparedFlashSource.prepare(source.displayName, app.cacheDir, proto.hostDownloadLimitBytes(),
                 sparseLimit, expectedSizeBytes, checkCancelled) { source.open(app.contentResolver) }
@@ -2920,6 +2967,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private fun flashPreparedImage(proto: FastbootProtocol, partition: String, prepared: PreparedFlashSource,
         onPartConfirmed: (completed: Int, total: Int) -> Unit = { _, _ -> },
         checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
+        flashDisplayTarget = FlashDisplayTarget(partition, prepared.displayName)
+        return try {
+            transferPreparedImage(proto, partition, prepared, onPartConfirmed, checkCancelled)
+        } finally {
+            flashDisplayTarget = null
+        }
+    }
+
+    private fun transferPreparedImage(proto: FastbootProtocol, partition: String, prepared: PreparedFlashSource,
+        onPartConfirmed: (Int, Int) -> Unit, checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
         val app = getApplication<Application>()
         val image = prepared.image
         checkCancelled()
@@ -2933,6 +2990,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val directory = File(app.cacheDir, "fastboot-sparse-${UUID.randomUUID()}")
         check(directory.mkdirs()) { "Could not create sparse packet workspace" }
         var sent = 0L
+        var dataNs = 0L
         var completed = 0L
         var result = FastbootProtocol.FlashResult.ok()
         try {
@@ -2943,15 +3001,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             image.forEachPart(directory) { part, index, total ->
                 checkCancelled()
                 val label = text(R.string.rev23_image_part, index, total)
-                sparseProgress = SparseProgress(label, sent, part.length(), image.downloadBytes)
+                sparseProgress = SparseProgress(label, sent, dataNs, image.downloadBytes)
                 log("$label → flash:$partition (${part.length()} bytes)")
                 val current = proto.flashPartitionDetailed(partition, part)
                 sent = Math.addExact(sent, current.dataBytesTransferred)
+                dataNs = Math.addExact(dataNs, current.dataElapsedNs)
                 if (current.success) {
                     completed++
                     onPartConfirmed(completed.toInt(), totalParts)
                 }
-                result = current.copy(dataBytesTransferred = sent,
+                result = current.copy(dataBytesTransferred = sent, dataElapsedNs = dataNs,
                     message = if (current.success) current.message else "$label: ${current.message}. Completed packets: $completed/$total; no automatic retry.")
                 current.success
             }
@@ -2965,12 +3024,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
 
     private fun formatFlashFailure(partition: String, result: FastbootProtocol.FlashResult): String {
-        return buildString {
-            append("Flashing $partition failed")
-            append(" [stage=${result.stage}, kind=${result.failureKind}]")
-            if (result.message.isNotBlank()) append(": ${result.message}")
-            if (result.sessionCorrupted) append(". A full target-device re-entry into Fastboot is required")
+        logFileOnly("flash:$partition stage=${result.stage} kind=${result.failureKind} " +
+            "data_bytes=${result.dataBytesTransferred} broken=${result.sessionCorrupted}: ${result.message}")
+        val reason = when {
+            // Keep the bootloader's own FAIL text. A device rejection is not a USB failure.
+            result.failureKind == FastbootProtocol.FlashFailureKind.PROTOCOL && !result.sessionCorrupted &&
+                result.message.isNotBlank() -> result.message
+            result.failureKind == FastbootProtocol.FlashFailureKind.CANCELLED -> text(R.string.operation_cancelled)
+            result.stage == FastbootProtocol.FlashStage.SEND_FLASH ||
+                result.stage == FastbootProtocol.FlashStage.WAIT_FLASH_FINAL -> text(R.string.op_flash_no_receipt)
+            result.failureKind == FastbootProtocol.FlashFailureKind.SESSION_BROKEN -> text(R.string.op_flash_unready)
+            result.stage == FastbootProtocol.FlashStage.VALIDATION -> text(R.string.op_flash_prepare_error)
+            else -> text(R.string.op_flash_transfer_error)
         }
+        return text(R.string.op_flash_error, partition, reason)
     }
 
     fun currentFlashOperationDraft(): FlashOperationDraft = synchronized(flashDraftLock) {
@@ -3173,15 +3240,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 OperationStep(
                     index = index + 1,
                     total = targets.size,
-                    title = "flash ${item.target ?: item.source.partition} ← ${item.source.displayName}",
-                    subtitle = formatBytesShort(item.source.expectedSizeBytes),
+                    title = text(R.string.op_flash_target, item.target ?: item.source.partition),
+                    subtitle = "${item.source.displayName} · ${formatBytesShort(item.source.expectedSizeBytes)}",
                     status = OperationStepStatus.PENDING
                 )
             })
         }
 
-        val slotLabel = draft.slot?.let { " --slot=$it" }.orEmpty()
-        startOperation(text(R.string.notif_flash_img), "Flash queue: ${ordered.size} item(s)$slotLabel. Do not disconnect the cable.", requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+        val queueTitle = if (ordered.size == 1) text(R.string.op_flash_target, ordered.single().partition)
+            else text(R.string.op_flash_queue, ordered.size)
+        startOperation(queueTitle, text(R.string.op_preparing_queue), requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             fun failStep(index: Int, reason: String, incident: FastbootProtocol.SessionFailure? = null): Nothing {
                 val previous = synchronized(operationStepLock) { operationStepSnapshot.getOrNull(index) }
                 // A local cleanup error cannot retract a bootloader ACK. Preserve a completely
@@ -3244,7 +3312,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         val target = requireNotNull(item.target)
                         val stepNumber = index + 1
                         val parts = prepared.image.partCount
-                        markOperationStep(stepNumber, OperationStepStatus.RUNNING, "fastboot flash $target", parts = parts)
+                        markOperationStep(stepNumber, OperationStepStatus.RUNNING, text(R.string.op_image, item.source.displayName), parts = parts)
                         log("=== FLASH QUEUE $stepNumber/${resolved.size}: $target ← ${item.source.displayName} ===")
                         val result = try {
                             flashPreparedImage(proto, target, prepared, onPartConfirmed = { done, total ->
@@ -3281,8 +3349,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             })
                         }
                         val diagnostics = proto.currentDiagnostics()
-                        if (diagnostics != null) _fastbootDiagnostics.postValue(diagnostics)
-                        markOperationStep(stepNumber, OperationStepStatus.OK, diagnosticsBrief(diagnostics))
+                        if (diagnostics != null) {
+                            _fastbootDiagnostics.postValue(diagnostics)
+                            logFileOnly("flash:$target · ${diagnosticsBrief(diagnostics)}")
+                        }
+                        markOperationStep(stepNumber, OperationStepStatus.OK, text(R.string.op_flash_done, target))
                     })
                 }
                 val summary = completeFlashQueueSteps(R.string.mass_flash_step_not_run)
@@ -3316,16 +3387,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
 
 
-    private fun formatBytesShort(bytes: Long): String {
-        val units = arrayOf("B", "KB", "MB", "GB")
-        var value = bytes.toDouble()
-        var unit = 0
-        while (value >= 1024.0 && unit < units.lastIndex) {
-            value /= 1024.0
-            unit += 1
-        }
-        return if (unit == 0) "${bytes} B" else String.format(Locale.US, "%.2f %s", value, units[unit])
-    }
+    private fun formatBytesShort(bytes: Long): String = getApplication<Application>().withAppLanguage().imageSize(bytes)
 
     private fun diagnosticsBrief(diagnostics: FastbootProtocol.DeviceDiagnostics?): String {
         if (diagnostics == null) return "none"
@@ -3949,7 +4011,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             val message = when (outcome) {
                 OperationOutcome.Success -> task.confirmedSuccessMessage
-                    ?: if (task.tracksProgress) operationProgressSnapshot?.detail.orEmpty() else text(R.string.layout_operation_center_completed)
+                    ?: text(R.string.layout_operation_center_completed) // A last progress sample is not a final receipt.
                 is OperationOutcome.Failed -> outcome.message
                 is OperationOutcome.Cancelled -> outcome.message
                 is OperationOutcome.VerifyPending -> outcome.message

@@ -28,9 +28,10 @@ class FlashOperationService : Service() {
     private val progressObserver = Observer<DeviceViewModel.OperationProgress?> { progress ->
         val task = activeOperation
         if (task != null && task.tracksProgress && progress != null && !task.job.isCompleted &&
+            session.isLiveProgressFor(task.id, progress) &&
             SystemClock.elapsedRealtime() - lastNotificationAtMs >= 500L) {
             lastNotificationAtMs = SystemClock.elapsedRealtime()
-            notifySafely(buildNotification(task.title,
+            notifySafely(buildNotification(progress.title,
                 progress.detail.ifBlank { withAppLanguage().getString(R.string.service_default_text) }, progress.percent, ongoing = true))
         }
     }

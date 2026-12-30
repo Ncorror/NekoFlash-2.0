@@ -20,11 +20,13 @@ class FastbootProtocol(
     private val device: UsbDevice,
     private val onLog: (String) -> Unit,
     private val onLogVerbose: (String) -> Unit = onLog,
-    private val onProgress: (Int, String) -> Unit = { _, _ -> },
+    private val onProgress: (NativeTransferProgress.Metrics) -> Unit = {},
     private val preferredInterfaceIndex: Int? = null,
     // Called on the protocol worker under transactionLock. The observer may only
     // post/capture the event; transport teardown and operation locks belong to its owner.
-    private val onSessionFailure: ((SessionFailure) -> Unit)? = null
+    private val onSessionFailure: ((SessionFailure) -> Unit)? = null,
+    private val onWritingPartition: (String) -> Unit = {},
+    private val dataClockNs: () -> Long = System::nanoTime
 ) {
     private var connection: UsbDeviceConnection? = null
     private var endpointIn: UsbEndpoint? = null
@@ -92,7 +94,9 @@ class FastbootProtocol(
         val failureKind: FlashFailureKind = FlashFailureKind.NONE,
         val message: String = "",
         val sessionCorrupted: Boolean = false,
-        val dataBytesTransferred: Long = 0L
+        val dataBytesTransferred: Long = 0L,
+        /** DATA phase only: excludes validation, file preparation and bootloader write time. */
+        val dataElapsedNs: Long = 0L
     ) {
         companion object {
             fun ok(
@@ -960,7 +964,7 @@ class FastbootProtocol(
         }
 
         val fileSizeMb = imageSize.toDouble() / 1024.0 / 1024.0
-        onLog("Flashing $normalizedPartition. File: ${displayName} (${"%.2f".format(fileSizeMb)} MB)")
+        onLog("Flashing $normalizedPartition. File: ${displayName} (${"%.2f".format(fileSizeMb)} MiB)")
 
         val hexSize = String.format("%08x", imageSize)
         if (!writeCommand("download:$hexSize", 5000)) {
@@ -992,7 +996,9 @@ class FastbootProtocol(
             }
         }
 
+        val dataStartedNs = dataClockNs()
         val transfer = transferDownloadPayload(file, "flash:$normalizedPartition", imageSize, prepared, sourceFd)
+        val dataElapsedNs = (dataClockNs() - dataStartedNs).coerceAtLeast(0L)
         if (!transfer.success) {
             val kind = if (transfer.cancelled) FlashFailureKind.CANCELLED else FlashFailureKind.TRANSPORT
             return@withLock FlashResult.fail(
@@ -1026,13 +1032,14 @@ class FastbootProtocol(
         }
         sessionState = SessionState.AWAITING_COMMAND_FINAL
 
+        onWritingPartition(normalizedPartition)
         val flashDone = readUntilFinalWithRetry(singleReadTimeoutMs = 2000, maxTotalTimeMs = 600_000)
             ?: return@withLock flashTransportFailure(FlashStage.WAIT_FLASH_FINAL, "No final flash response")
                 .copy(dataBytesTransferred = imageSize)
 
         if (flashDone.type == "OKAY") {
             onLog("✅ Flashing $normalizedPartition completed successfully!")
-            FlashResult.ok(dataBytesTransferred = imageSize)
+            FlashResult.ok(dataBytesTransferred = imageSize).copy(dataElapsedNs = dataElapsedNs)
         } else {
             val message = flashDone.payload.ifBlank { flashDone.raw }
             logFastbootFailure("Partition write ERROR $normalizedPartition", message)
@@ -1156,7 +1163,7 @@ class FastbootProtocol(
         }
 
         val fileSizeMb = file.length().toDouble() / 1024.0 / 1024.0
-        onLog("Fastboot download: ${file.name} (${"%.2f".format(fileSizeMb)} MB), then command: $command")
+        onLog("Fastboot download: ${file.name} (${"%.2f".format(fileSizeMb)} MiB), then command: $command")
 
         val hexSize = String.format("%08x", file.length())
         if (!writeCommand("download:$hexSize", 5000)) {
@@ -1292,11 +1299,11 @@ class FastbootProtocol(
         }
 
         if (dataTransportMode == DataTransportMode.SYNC_BULK) {
-            onLog("ℹ️ Fastboot DATA transport: sync bulkTransfer selected before download payload transfer.")
+            onLogVerbose("ℹ️ Fastboot DATA transport: sync bulkTransfer selected before download payload transfer.")
             return transferDownloadPayloadSync(file, label, totalBytes, prepared)
         }
         if (dataTransportMode == DataTransportMode.NATIVE_USBFS) {
-            onLog("ℹ️ Fastboot DATA transport: Native USBFS selected for production payload transfer.")
+            onLogVerbose("ℹ️ Fastboot DATA transport: Native USBFS selected for production payload transfer.")
             return transferDownloadPayloadNativeUsbfs(file, label, totalBytes, sourceFd ?: -1)
         }
 
@@ -1313,12 +1320,12 @@ class FastbootProtocol(
         var totalSent = 0L
         var lastLoggedProgress = -1
         var lastUiProgress = -1
-        var lastRateLogMs = System.currentTimeMillis()
+        var lastRateLogMs = android.os.SystemClock.elapsedRealtime()
         var lastUiUpdateMs = lastRateLogMs
         var lastRateLogBytes = 0L
         val startedMs = lastRateLogMs
 
-        onLog(
+        onLogVerbose(
             "Transfer $label: ${formatBytes(totalBytes)}. " +
                 "transport=UsbRequest, block=${formatBytes(blockBytes.toLong())}, " +
                 "watchdog=${formatDuration(DATA_REQUEST_WATCHDOG_MS)}. " +
@@ -1353,9 +1360,9 @@ class FastbootProtocol(
 
                         val absoluteOffset = totalSent
                         val requested = usbBuffer.remaining()
-                        val startedCallMs = System.currentTimeMillis()
+                        val startedCallMs = android.os.SystemClock.elapsedRealtime()
                         val result = queueDataOutRequest(request, conn, usbBuffer, absoluteOffset)
-                        val elapsedMs = System.currentTimeMillis() - startedCallMs
+                        val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedCallMs
 
                         if (debugLogging) {
                             onLogVerbose(
@@ -1382,7 +1389,7 @@ class FastbootProtocol(
                         totalSent += result.bytesSent
                     }
 
-                    val now = System.currentTimeMillis()
+                    val now = android.os.SystemClock.elapsedRealtime()
                     val progress = dataProgressPercent(totalSent, totalBytes)
                     val elapsedMs = (now - startedMs).coerceAtLeast(1L)
                     val avgBytesPerSec = (totalSent * 1000.0) / elapsedMs.toDouble()
@@ -1393,11 +1400,7 @@ class FastbootProtocol(
                         progress >= lastUiProgress + DiagnosticLogPolicy.uiProgressStepPercent() ||
                         now - lastUiUpdateMs >= DiagnosticLogPolicy.uiProgressIntervalMs()
                     if (shouldUpdateUi) {
-                        onProgress(
-                            progress,
-                            "${formatBytes(totalSent)} / ${formatBytes(totalBytes)}  ·  " +
-                                "avg ${formatBytesPerSecond(avgBytesPerSec)}  ·  ETA ${formatDuration(etaMs)}"
-                        )
+                        onProgress(NativeTransferProgress.calculate(totalSent, totalBytes, elapsedMs))
                         lastUiProgress = progress
                         lastUiUpdateMs = now
                     }
@@ -1467,7 +1470,7 @@ class FastbootProtocol(
         val blockBytes = NATIVE_USBFS_BLOCK_BYTES
         val pipelineDepth = NATIVE_USBFS_PIPELINE_DEPTH
         val profileLabel = NATIVE_USBFS_PROFILE_LABEL
-        onLog(
+        onLogVerbose(
             "Transfer $label: ${formatBytes(totalBytes)}. " +
                 "transport=${profileLabel}, depth=$pipelineDepth, block=${formatBytes(blockBytes.toLong())}, " +
                 "stall-timeout=${formatDuration(NATIVE_USBFS_URB_TIMEOUT_MS.toLong())}, " +
@@ -1478,12 +1481,9 @@ class FastbootProtocol(
                 "profile=${profileLabel} total=$totalBytes block=$blockBytes depth=$pipelineDepth " +
                 "stall_timeout_ms=$NATIVE_USBFS_URB_TIMEOUT_MS hard_timeout_ms=$NATIVE_USBFS_HARD_TIMEOUT_MS"
         )
-        onProgress(0, NativeTransferProgress.formatDetail(
-            NativeTransferProgress.calculate(0L, totalBytes, 0L),
-            profileLabel
-        ))
-        onLog("⏳ Native USBFS is waiting for the first URB completion: transferred 0 B/${formatBytes(totalBytes)}, speed=N/A")
-        val startedMs = System.currentTimeMillis()
+        onProgress(NativeTransferProgress.calculate(0L, totalBytes, 0L))
+        onLogVerbose("⏳ Native USBFS is waiting for the first URB completion: transferred 0 B/${formatBytes(totalBytes)}, speed=N/A")
+        val startedMs = android.os.SystemClock.elapsedRealtime()
         var lastNativeLoggedProgress = -1
         var lastNativeLogMs = startedMs
         val result = NativeUsbfsBackend.transferBulkOutUrb(
@@ -1502,13 +1502,13 @@ class FastbootProtocol(
                     totalBytes = snapshot.totalBytes.takeIf { it > 0L } ?: totalBytes,
                     elapsedMs = snapshot.elapsedMs
                 )
-                onProgress(metrics.percent, NativeTransferProgress.formatDetail(metrics, profileLabel))
-                val now = System.currentTimeMillis()
+                onProgress(metrics)
+                val now = android.os.SystemClock.elapsedRealtime()
                 val shouldLog = metrics.percent == 100 ||
                     metrics.percent >= lastNativeLoggedProgress + DiagnosticLogPolicy.progressLogStepPercent(debugLogging) ||
                     now - lastNativeLogMs >= DiagnosticLogPolicy.progressLogIntervalMs(debugLogging)
                 if (shouldLog) {
-                    onLog(
+                    onLogVerbose(
                         "Native USBFS: ${metrics.percent}% " +
                             "(${formatBytes(metrics.confirmedBytes)}/${formatBytes(metrics.totalBytes)}), " +
                             "avg=${formatBytesPerSecond(metrics.averageBytesPerSecond)}, " +
@@ -1521,7 +1521,7 @@ class FastbootProtocol(
                 }
             }
         )
-        val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
+        val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedMs).coerceAtLeast(1L)
         val speed = if (elapsedMs > 0) (result.bytesTransferred * 1000.0) / elapsedMs.toDouble() else 0.0
         onLogVerbose(
             "[fastboot-data-native-result] success=${result.success} " +
@@ -1546,11 +1546,7 @@ class FastbootProtocol(
             } else {
                 "avg=${formatBytesPerSecond(speed)}"
             }
-            onProgress(
-                failureMetrics.percent,
-                NativeTransferProgress.formatDetail(failureMetrics, profileLabel) +
-                    "  ·  stage=${NativeUsbfsBackend.stageLabel(result.stage)}"
-            )
+            onProgress(failureMetrics)
             val message = result.message + ", $speedLabel, profile=${profileLabel}. Retry/transport switch in this DATA session is forbidden; enter Fastboot again."
             // OPEN covers both the local image and descriptor duplication. On
             // OPEN/READ we have no proof of a transport fault: keep the original
@@ -1568,12 +1564,12 @@ class FastbootProtocol(
             markSessionBroken(message)
             return TransferResult(false, message = message, bytesTransferred = result.bytesTransferred)
         }
-        onLog(
+        onLogVerbose(
             "✅ Native USBFS Pipeline DATA payload sent: ${formatBytes(result.bytesTransferred)}, " +
                 "avg=${formatBytesPerSecond(speed)}, elapsed=${formatDuration(elapsedMs)}"
         )
         val finalMetrics = NativeTransferProgress.calculate(result.bytesTransferred, totalBytes, elapsedMs)
-        onProgress(100, NativeTransferProgress.formatDetail(finalMetrics, profileLabel))
+        onProgress(finalMetrics)
         return TransferResult(true, bytesTransferred = totalBytes)
     }
 
@@ -1595,11 +1591,11 @@ class FastbootProtocol(
         var totalSent = 0L
         var lastLoggedProgress = -1
         var lastUiProgress = -1
-        val startedMs = System.currentTimeMillis()
+        val startedMs = android.os.SystemClock.elapsedRealtime()
         var lastRateLogMs = startedMs
         var lastUiUpdateMs = startedMs
 
-        onLog(
+        onLogVerbose(
             "Transfer $label (sync): ${formatBytes(totalBytes)}. " +
                 "transport=bulkTransfer, block=16 KB. Do not background the app or disconnect OTG/cable."
         )
@@ -1661,7 +1657,7 @@ class FastbootProtocol(
                     }
                     totalSent += read
 
-                    val now = System.currentTimeMillis()
+                    val now = android.os.SystemClock.elapsedRealtime()
                     val progress = dataProgressPercent(totalSent, totalBytes)
                     val elapsedMs = (now - startedMs).coerceAtLeast(1L)
                     val avgBytesPerSec = (totalSent * 1000.0) / elapsedMs.toDouble()
@@ -1672,11 +1668,7 @@ class FastbootProtocol(
                         progress >= lastUiProgress + DiagnosticLogPolicy.uiProgressStepPercent() ||
                         now - lastUiUpdateMs >= DiagnosticLogPolicy.uiProgressIntervalMs()
                     if (shouldUpdateUi) {
-                        onProgress(
-                            progress,
-                            "${formatBytes(totalSent)} / ${formatBytes(totalBytes)}  ·  " +
-                                "avg ${formatBytesPerSecond(avgBytesPerSec)}  ·  ETA ${formatDuration(etaMs)}"
-                        )
+                        onProgress(NativeTransferProgress.calculate(totalSent, totalBytes, elapsedMs))
                         lastUiProgress = progress
                         lastUiUpdateMs = now
                     }
@@ -1842,7 +1834,7 @@ class FastbootProtocol(
     }
 
     private fun formatBytes(bytes: Long): String {
-        val units = arrayOf("B", "KB", "MB", "GB")
+        val units = arrayOf("B", "KiB", "MiB", "GiB")
         var value = bytes.toDouble()
         var unit = 0
         while (value >= 1024.0 && unit < units.lastIndex) {

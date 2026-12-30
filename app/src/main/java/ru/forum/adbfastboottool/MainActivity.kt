@@ -3258,6 +3258,15 @@ class MainActivity : AppCompatActivity() {
     internal fun showCurrentSessionSummaryDialog() {
         val snapshot = viewModel.currentDiagnosticSessionSummary()
         val none = getString(R.string.logs_none)
+        val lastOutcome = when (snapshot.lastOperationOutcome) {
+            "SUCCESS" -> getString(R.string.layout_operation_center_completed)
+            "FAILED" -> getString(R.string.layout_operation_center_failed)
+            "CANCELLED" -> getString(R.string.layout_operation_center_cancelled)
+            "VERIFY_PENDING" -> getString(R.string.layout_operation_center_verify_pending)
+            "INTERRUPTED" -> getString(R.string.rev20_operation_interrupted)
+            "RUNNING" -> getString(R.string.layout_operation_center_running)
+            else -> snapshot.lastOperationOutcome ?: none
+        }
         val summaryText = buildString {
             appendLine(getString(R.string.logs_summary_build, snapshot.buildId))
             appendLine(getString(R.string.logs_summary_session, snapshot.sessionId))
@@ -3288,7 +3297,7 @@ class MainActivity : AppCompatActivity() {
                 )
             )
             appendLine(getString(R.string.logs_summary_last_operation, snapshot.lastOperation ?: none))
-            appendLine(getString(R.string.logs_summary_last_outcome, snapshot.lastOperationOutcome ?: none))
+            appendLine(getString(R.string.logs_summary_last_outcome, lastOutcome))
             appendLine(getString(R.string.logs_summary_connection, snapshot.lastConnectionMode ?: none))
             snapshot.lastWarning?.let { appendLine(getString(R.string.logs_summary_last_warning, it)) }
             snapshot.lastError?.let { appendLine(getString(R.string.logs_summary_last_error, it)) }
@@ -3302,7 +3311,7 @@ class MainActivity : AppCompatActivity() {
             text(listOf(
                 getString(R.string.logs_summary_connection, snapshot.lastConnectionMode ?: none),
                 getString(R.string.logs_summary_last_operation, snapshot.lastOperation ?: none),
-                getString(R.string.logs_summary_last_outcome, snapshot.lastOperationOutcome ?: none)
+                getString(R.string.logs_summary_last_outcome, lastOutcome)
             ).joinToString("\n"))
             snapshot.lastError?.let { info(getString(R.string.panel_error), it, R.color.log_error) }
             snapshot.lastWarning?.let { info(getString(R.string.panel_warning), it, R.color.log_warning) }
@@ -5452,7 +5461,9 @@ class MainActivity : AppCompatActivity() {
         tvOperationCenterStepSummary.text = stepSummary.orEmpty()
         tvOperationCenterStepSummary.visibility = if (stepSummary != null) View.VISIBLE else View.GONE
 
-        val showLastEvent = hasAlert && when {
+        // An operation-owned detail is authoritative. A previous operation's global log line
+        // (including driver traces) is neither the current stage nor a second user failure.
+        val showLastEvent = hasAlert && effectiveProgress?.detail.isNullOrBlank() && when {
             operationRunning -> true
             progress?.finished == true -> progress.outcome == DeviceViewModel.OperationOutcomeKind.FAILED ||
                 progress.outcome == DeviceViewModel.OperationOutcomeKind.VERIFY_PENDING ||
@@ -5591,10 +5602,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvOperationStripTitle.text = headline
-        val fileReceipt = progress?.takeIf {
-            finished && it.success && (it.title == getString(R.string.adb_device_files_send_title) ||
-                it.title == getString(R.string.adb_device_files_download_title))
-        }?.detail
+        // The first line is the confirmed action, not the last transfer event. In particular,
+        // “command accepted; boot not verified” must survive in the collapsed result.
+        val fileReceipt = progress?.takeIf { finished && it.success }
+            ?.detail?.lineSequence()?.firstOrNull { it.isNotBlank() }
         tvOperationStripMeta.maxLines = if (fileReceipt == null) 1 else 2
         tvOperationStripMeta.text = fileReceipt ?: metaText
         tvOperationStripPercent.text = percent?.let {
