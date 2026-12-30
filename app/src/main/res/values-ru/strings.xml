@@ -8,9 +8,7 @@
     <string name="pro_review_flash">прошивка чувствительного раздела</string>
     <string name="pro_review_queue">очередь прошивки</string>
     <string name="pro_review_execute">ВЫПОЛНИТЬ</string>
-    <string name="pro_review_slot_default">по умолчанию / активный</string>
     <plurals name="pro_review_queue_count"><item quantity="one">В очереди: %1$d раздел</item><item quantity="few">В очереди: %1$d раздела</item><item quantity="many">В очереди: %1$d разделов</item><item quantity="other">В очереди: %1$d разделов</item></plurals>
-    <plurals name="pro_review_additional_targets"><item quantity="one">…и ещё %1$d раздел (полный список в очереди)</item><item quantity="few">…и ещё %1$d раздела (полный список в очереди)</item><item quantity="many">…и ещё %1$d разделов (полный список в очереди)</item><item quantity="other">…и ещё %1$d разделов (полный список в очереди)</item></plurals>
     <string name="pro_review_source_changed">Источник или очередь изменились. Проверь параметры ещё раз.</string>
     <string name="app_name">NekoFlash</string>
     <string name="app_name_neko">Neko</string>
@@ -623,8 +621,8 @@
     <string name="layout_sideload_no_file">ZIP-файл не выбран</string>
     <string name="layout_sideload_clear_selection">Снять выбор ZIP</string>
     <string name="layout_sideload_selection_cleared">Выбор ZIP для Sideload очищен. Исходный файл не изменён.</string>
-    <string name="layout_sideload_selected_file">Файл: %1$s</string>
-    <string name="layout_sideload_selected_details">Выбран ZIP: %1$s\nРазмер: %2$s</string>
+    <string name="layout_sideload_selected_file">Выбран файл: %1$s. Выбрать другой файл</string>
+    <string name="layout_sideload_selected_details">%1$s · %2$s</string>
     <string name="layout_sideload_size_unknown">размер неизвестен</string>
     <string name="layout_sideload_start">Начать Sideload</string>
     <string name="layout_sideload_confirm_title">Отправить ZIP в Recovery?</string>
@@ -710,7 +708,6 @@
     <string name="flash_rev7_slot_b">B</string>
     <string name="flash_rev7_slot_all">Все слоты</string>
     <string name="flash_rev7_file_chosen">Образ: %1$s</string>
-    <string name="flash_rev7_target_display">Цель записи: %1$s · %2$s</string>
     <string name="flash_rev7_queue_count">Операций: %1$d</string>
     <string name="flash_rev7_row_up">Вверх</string>
     <string name="flash_rev7_row_down">Вниз</string>
@@ -793,7 +790,7 @@
     <string name="rev21_preparing_plan">Подготовка плана Fastboot</string>
     <string name="rev23_preparing_image">Создаём и проверяем временную копию образа: %1$s</string>
     <string name="rev23_image_part">Часть %1$d/%2$d</string>
-    <string name="rev24_source_checking">Проверка образа: %1$s</string>
+    <string name="rev24_source_checking">Проверка образа…</string>
     <string name="rev24_source_unavailable">Образ недоступен: %1$s. %2$s. Выбери его заново или импортируй в рабочую папку.</string>
     <string name="rev24_source_transient">Провайдер файла не сохранил доступ после перезапуска. Если доступ пропадёт, выбери файл заново.</string>
     <string name="rev24_source_save_failed">Не удалось сохранить или восстановить выбранный образ: %1$s</string>
@@ -1096,7 +1093,6 @@
     <string name="terminal_clear">Очистить экран</string>
     <string name="document_reading_metadata">Чтение сведений о файле…</string>
     <string name="flash_picker_replace">%1$s. Выбрать другой файл</string>
-    <string name="flash_image_checking">Проверка образа…</string>
     <string name="flash_format_android_boot">Загрузочный образ Android</string>
     <string name="flash_format_vendor_boot">Образ Android Vendor Boot</string>
     <string name="flash_format_sparse">Android Sparse</string>

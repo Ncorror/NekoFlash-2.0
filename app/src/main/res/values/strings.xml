@@ -8,9 +8,7 @@
     <string name="pro_review_flash">flash sensitive target</string>
     <string name="pro_review_queue">flash queue</string>
     <string name="pro_review_execute">EXECUTE</string>
-    <string name="pro_review_slot_default">default / active</string>
     <plurals name="pro_review_queue_count"><item quantity="one">Queue: %1$d target</item><item quantity="other">Queue: %1$d targets</item></plurals>
-    <plurals name="pro_review_additional_targets"><item quantity="one">…and %1$d more target (see queue for full list)</item><item quantity="other">…and %1$d more targets (see queue for full list)</item></plurals>
     <string name="pro_review_source_changed">Source or queue changed. Review the current selection again.</string>
     <string name="app_name">NekoFlash</string>
     <string name="app_name_neko">Neko</string>
@@ -619,8 +617,8 @@ This cannot be undone.</string>
     <string name="layout_sideload_no_file">ZIP file not selected</string>
     <string name="layout_sideload_clear_selection">Clear ZIP selection</string>
     <string name="layout_sideload_selection_cleared">Sideload ZIP selection cleared; the file was not changed.</string>
-    <string name="layout_sideload_selected_file">File: %1$s</string>
-    <string name="layout_sideload_selected_details">Selected ZIP: %1$s\nSize: %2$s</string>
+    <string name="layout_sideload_selected_file">Selected file: %1$s. Choose another file</string>
+    <string name="layout_sideload_selected_details">%1$s · %2$s</string>
     <string name="layout_sideload_size_unknown">size unknown</string>
     <string name="layout_sideload_start">Start Sideload</string>
     <string name="layout_sideload_confirm_title">Send ZIP to Recovery?</string>
@@ -706,7 +704,6 @@ This cannot be undone.</string>
     <string name="flash_rev7_slot_b">B</string>
     <string name="flash_rev7_slot_all">All slots</string>
     <string name="flash_rev7_file_chosen">Image: %1$s</string>
-    <string name="flash_rev7_target_display">Target: %1$s · %2$s</string>
     <string name="flash_rev7_queue_count">Queue: %1$d</string>
     <string name="flash_rev7_row_up">Up</string>
     <string name="flash_rev7_row_down">Down</string>
@@ -789,7 +786,7 @@ This cannot be undone.</string>
     <string name="rev21_preparing_plan">Preparing Fastboot execution plan</string>
     <string name="rev23_preparing_image">Making and validating a private temporary copy: %1$s</string>
     <string name="rev23_image_part">Part %1$d/%2$d</string>
-    <string name="rev24_source_checking">Checking image: %1$s</string>
+    <string name="rev24_source_checking">Checking image…</string>
     <string name="rev24_source_unavailable">Image unavailable: %1$s. %2$s. Select it again or import it into the workspace.</string>
     <string name="rev24_source_transient">The file provider could not keep access after restart. Select the file again if access expires.</string>
     <string name="rev24_source_save_failed">Could not save or restore the selected image: %1$s</string>
@@ -1090,7 +1087,6 @@ This cannot be undone.</string>
     <string name="terminal_clear">Clear screen</string>
     <string name="document_reading_metadata">Reading file information…</string>
     <string name="flash_picker_replace">%1$s. Choose another file</string>
-    <string name="flash_image_checking">Checking image…</string>
     <string name="flash_format_android_boot">Android boot image</string>
     <string name="flash_format_vendor_boot">Android vendor boot image</string>
     <string name="flash_format_sparse">Android Sparse</string>

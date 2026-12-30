@@ -2361,9 +2361,12 @@ class MainActivity : AppCompatActivity() {
         val detail = when {
             documentLoads.loading("sideload") -> getString(R.string.document_reading_metadata)
             source == null -> getString(if (sideloadReselectRequired) R.string.sideload_reselect else R.string.layout_sideload_no_file)
-            else -> listOfNotNull(source.sizeHint?.takeIf { it > 0 }?.let { imageSize(it) },
-                if (source.displayName.endsWith(".zip", true)) "ZIP" else null)
-                .joinToString(" · ").ifBlank { getString(R.string.layout_sideload_size_unknown) }
+            else -> {
+                val size = source.sizeHint?.takeIf { it > 0 }?.let { imageSize(it) }
+                    ?: getString(R.string.layout_sideload_size_unknown)
+                if (source.displayName.endsWith(".zip", true))
+                    getString(R.string.layout_sideload_selected_details, "ZIP", size) else size
+            }
         }
         findViewById<TextView>(R.id.tvSideloadSelectedZip).apply {
             text = detail
@@ -3889,7 +3892,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindFirmwarePicker(button: MaterialButton, filename: String?, placeholder: Int) {
         button.text = filename ?: getString(placeholder)
-        button.contentDescription = filename?.let { getString(R.string.flash_picker_replace, it) }
+        button.contentDescription = filename?.let { getString(
+            if (button.id == R.id.btnAdbSideload) R.string.layout_sideload_selected_file else R.string.flash_picker_replace, it
+        ) }
         button.tooltipText = filename
     }
 
@@ -4012,7 +4017,7 @@ class MainActivity : AppCompatActivity() {
             selectedImage.setTextColor(getColor(if (state.error != null) R.color.log_error else R.color.text_secondary))
             selectedImage.text = when {
                 documentLoads.loading("quick") -> getString(R.string.document_reading_metadata)
-                state.checking -> getString(R.string.flash_image_checking)
+                state.checking -> getString(R.string.rev24_source_checking)
                 state.error != null -> state.error
                 state.selection != null -> listOfNotNull(state.selection.expectedSizeBytes?.let { imageSize(it) },
                     state.format?.let { format -> getString(when (format) {
@@ -4059,7 +4064,10 @@ class MainActivity : AppCompatActivity() {
         quickExecute.setOnClickListener {
             val proto = activeFlashSession() ?: return@setOnClickListener
             val partition = getQuickPartition() ?: return@setOnClickListener
-            val selection = viewModel.currentQuickFlashSelection() ?: return@setOnClickListener
+            val selection = viewModel.currentQuickFlashSelection() ?: run {
+                Toast.makeText(this, R.string.flash_rev7_no_file_error, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             val chosenSlot = quickSlot(partition)
             fun sameChoice() = canReviewQuick() && activeFlashSession() === proto &&
                 viewModel.currentQuickFlashSelection() == selection && getQuickPartition() == partition &&
@@ -4071,7 +4079,7 @@ class MainActivity : AppCompatActivity() {
                 if (receipt == null || !sameChoice()) { changed(); return@review }
                 val summary = buildString {
                     append(receipt.targets.joinToString(", "))
-                    append('\n').append(selection.displayName)
+                    append('\n').append(getString(R.string.flash_rev7_file_chosen, selection.displayName))
                     selection.expectedSizeBytes?.let { append('\n').append(resources.firmwareSourceSize(it)) }
                 }
                 reviewProfessionalOperation(ProfessionalOperationReviewPolicy.Action.QUICK_FLASH, summary) {
@@ -4117,7 +4125,8 @@ class MainActivity : AppCompatActivity() {
                 if (!sameChoice() || plan.isEmpty() || plan.any { it.target == null }) { changed(); return@review }
                 val receipt = ReviewedFlashTargets(proto, plan.map { requireNotNull(it.target) })
                 reviewProfessionalOperation(ProfessionalOperationReviewPolicy.Action.MASS_FLASH,
-                    massQueueUi.planRows(plan).joinToString("\n")) {
+                    resources.getQuantityString(R.plurals.pro_review_queue_count, plan.size, plan.size) +
+                        "\n" + massQueueUi.planRows(plan).joinToString("\n")) {
                     if (!sameChoice()) changed() else {
                         autoShowGuiOperation = true
                         viewModel.executeReviewedFlashQueue(original, effective, receipt)
