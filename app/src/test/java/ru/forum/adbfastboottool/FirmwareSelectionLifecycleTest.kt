@@ -153,6 +153,31 @@ class FirmwareSelectionLifecycleTest {
         assertEquals("latest.img", vm.currentQuickFlashSelection()!!.displayName)
     }
 
+    @Test fun realActivityRotationRetainsPendingDraftWithoutSubmittingIt() {
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val vm = DeviceSessionStore.get(app)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        journal(vm).submit { entered.countDown(); check(release.await(15, java.util.concurrent.TimeUnit.SECONDS)) }
+        try {
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            vm.addFlashQueueFile("recovery", image("rotation.img"))
+            assertTrue(vm.queueSourceState.value!!.saving)
+            screen.recreate()
+            val retained = DeviceSessionStore.get(screen.get().application)
+            assertSame(vm, retained)
+            assertTrue(retained.queueSourceState.value!!.saving)
+            assertEquals("rotation.img", retained.currentFlashOperationDraft().items.single().displayName)
+            assertFalse(screen.get().findViewById<android.view.View>(R.id.btnMassExecute).isEnabled)
+            assertFalse(retained.operationActive.value!!)
+        } finally {
+            release.countDown()
+            journal(vm).barrier()
+            screen.pause().stop().destroy()
+        }
+    }
+
     @Test fun failedQueuePersistenceIsVisibleAndRetryRestoresLatestChoiceWithoutExecuting() {
         val vm = DeviceSessionStore.get(app)
         val storeDir = File(app.filesDir, "execution-state")
