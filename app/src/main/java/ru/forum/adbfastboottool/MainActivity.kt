@@ -4076,7 +4076,11 @@ class MainActivity : AppCompatActivity() {
             review {
                 val reviewedSource = withContext(Dispatchers.IO) { selection.source() }
                 val receipt = viewModel.previewQuickFlashTargets(proto, partition, chosenSlot)
-                if (receipt == null || !sameChoice()) { changed(); return@review }
+                if (!sameChoice()) { changed(); return@review }
+                if (receipt == null) {
+                    Toast.makeText(this@MainActivity, R.string.flash_target_unconfirmed, Toast.LENGTH_LONG).show()
+                    return@review
+                }
                 val summary = buildString {
                     append(receipt.targets.joinToString(", "))
                     append('\n').append(getString(R.string.flash_rev7_file_chosen, selection.displayName))
@@ -4124,9 +4128,15 @@ class MainActivity : AppCompatActivity() {
                 val plan = viewModel.previewFlashQueueDraft(effective)
                 if (!sameChoice() || plan.isEmpty() || plan.any { it.target == null }) { changed(); return@review }
                 val receipt = ReviewedFlashTargets(proto, plan.map { requireNotNull(it.target) })
-                reviewProfessionalOperation(ProfessionalOperationReviewPolicy.Action.MASS_FLASH,
-                    resources.getQuantityString(R.plurals.pro_review_queue_count, plan.size, plan.size) +
-                        "\n" + massQueueUi.planRows(plan).joinToString("\n")) {
+                val rows = massQueueUi.planRows(plan)
+                val literalScope = effective.slot == null && !confirmedAOnly() &&
+                    plan.any { !FlashOperationDraftPolicy.isExplicitSlotTarget(it.source.partition) }
+                val summary = buildString {
+                    append(resources.getQuantityString(R.plurals.pro_review_queue_count, plan.size, plan.size))
+                    if (literalScope) append('\n').append(getString(R.string.flash_as_listed_scope))
+                    append('\n').append(rows.joinToString("\n"))
+                }
+                reviewProfessionalOperation(ProfessionalOperationReviewPolicy.Action.MASS_FLASH, summary) {
                     if (!sameChoice()) changed() else {
                         autoShowGuiOperation = true
                         viewModel.executeReviewedFlashQueue(original, effective, receipt)

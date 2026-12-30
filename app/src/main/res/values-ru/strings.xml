@@ -1098,4 +1098,6 @@
     <string name="flash_format_sparse">Android Sparse</string>
     <string name="flash_format_raw">Образ RAW</string>
     <string name="flash_review_changed">Устройство, образ или цель изменились либо не подтверждены. Запись не начата. Проверь выбор.</string>
+    <string name="flash_target_unconfirmed">Не удалось подтвердить слот. Укажи точный раздел, например boot_a, или обнови сведения об устройстве. Запись не начата.</string>
+    <string name="flash_as_listed_scope">Имена передаются как в списке. Имя без суффикса не задаёт конкретный слот.</string>
 </resources>

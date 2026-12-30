@@ -578,6 +578,7 @@ class P1IndependentFastbootWireTest {
             assertEquals(listOf("boot_a", "boot_b"), vm.previewQuickFlashTargets(proto, "boot", "all")?.targets)
             assertEquals(listOf("boot_b"), vm.previewQuickFlashTargets(proto, "boot_b", "a")?.targets)
             assertNull(vm.previewQuickFlashTargets(proto, "custom", "b"))
+            assertNull("A/B current must not resolve an unknown slot as a literal", vm.previewQuickFlashTargets(proto, "custom", null))
             peer.variables["has-slot:custom"] = "no"
             assertEquals(listOf("custom"), vm.previewQuickFlashTargets(proto, "custom", "b")?.targets)
         }

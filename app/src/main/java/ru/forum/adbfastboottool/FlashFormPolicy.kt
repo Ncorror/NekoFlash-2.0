@@ -2,25 +2,31 @@ package ru.forum.adbfastboottool
 
 /** Display evidence only. No getvar queries or storage work during a UI render. */
 internal object FlashFormPolicy {
-    fun confirmedAOnly(d: FastbootProtocol.DeviceDiagnostics?, inventory: FastbootPartitionInventory.Snapshot?): Boolean {
+    private val virtualAbKeys = setOf("virtual-ab", "virtual_ab", "virtual-ab-enabled", "ro.virtual_ab.enabled")
+    private val affirmative = setOf("yes", "true", "1")
+    fun hasMultiSlotEvidence(d: FastbootProtocol.DeviceDiagnostics?, inventory: FastbootPartitionInventory.Snapshot?): Boolean {
         val counts = listOf(d?.slotCount, inventory?.variables?.get("slot-count")).mapNotNull { it?.trim()?.toIntOrNull() }
         val hasSlotToken = listOf(d?.currentSlot, d?.slotSuffix, inventory?.currentSlot, inventory?.variables?.get("current-slot"),
             inventory?.variables?.get("slot-suffix"), inventory?.variables?.get("slot-suffixes"))
             .filterNotNull().flatMap { it.split(',', ' ') }.any { token ->
                 token.trim().removePrefix("_").singleOrNull()?.lowercaseChar()?.let { it in 'a'..'z' } == true
             }
-        val virtualAb = inventory?.variables.orEmpty().any { (key, value) ->
-            key.lowercase(java.util.Locale.ROOT) in setOf("virtual-ab", "virtual_ab", "virtual-ab-enabled", "ro.virtual_ab.enabled") &&
-                value.trim().lowercase(java.util.Locale.ROOT) in setOf("yes", "true", "1")
+        val virtualAb = virtualAbKeys.any { key ->
+            inventory?.variables?.get(key)?.trim()?.lowercase(java.util.Locale.ROOT) in affirmative
         } || listOf(d?.snapshotUpdateStatus, inventory?.variables?.get("snapshot-update-status")).any {
-            FastbootValueParser.parseSnapshotState(it) in setOf(FastbootValueParser.SnapshotState.SNAPSHOTTED,
-                FastbootValueParser.SnapshotState.MERGING)
+            when (FastbootValueParser.parseSnapshotState(it)) {
+                FastbootValueParser.SnapshotState.SNAPSHOTTED, FastbootValueParser.SnapshotState.MERGING -> true
+                else -> false
+            }
         }
-        if (virtualAb || hasSlotToken || counts.any { it >= 2 } ||
+        return virtualAb || hasSlotToken || counts.any { it >= 2 } ||
             inventory?.topology == FastbootPartitionInventory.SlotTopology.A_B ||
             inventory?.slotFamilies?.values?.any { it == true } == true ||
             inventory?.entries?.any { it.hasSlot == true || it.name.endsWith("_a", true) || it.name.endsWith("_b", true) } == true
-        ) return false
+    }
+    fun confirmedAOnly(d: FastbootProtocol.DeviceDiagnostics?, inventory: FastbootPartitionInventory.Snapshot?): Boolean {
+        if (hasMultiSlotEvidence(d, inventory)) return false
+        val counts = listOf(d?.slotCount, inventory?.variables?.get("slot-count")).mapNotNull { it?.trim()?.toIntOrNull() }
         return counts.any { it == 0 || it == 1 } || FastbootPartitionInventory.isLegacyAOnlyProduct(d?.product) ||
             inventory?.topology == FastbootPartitionInventory.SlotTopology.LEGACY_A_ONLY
     }

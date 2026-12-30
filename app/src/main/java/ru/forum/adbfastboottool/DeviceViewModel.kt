@@ -3215,22 +3215,27 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private fun reviewedSlotTargets(proto: FastbootProtocol, partition: String, slot: String?): List<String>? {
         if (FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) return listOf(partition)
         val resolved = proto.resolveSlotPartitionTargets(partition, slot) ?: return null
-        // Explicit slot selection may collapse to the unsuffixed target only on positive
-        // has-slot:no. An unanswered getvar must not silently discard the user's override.
-        if (slot != null && resolved == listOf(partition) &&
+        // A successful base-name match alone cannot distinguish an unslotted partition
+        // from an unsupported has-slot query. Keep legacy default compatibility, but
+        // never promise 'current' on a proven A/B device, or silently ignore an override.
+        if (resolved == listOf(partition) &&
+            (slot != null || FlashFormPolicy.hasMultiSlotEvidence(proto.currentDiagnostics(), currentFastbootPartitionInventory())) &&
             !proto.getVar("has-slot:${partition.substringBefore(':')}").equals("no", ignoreCase = true)) return null
         return resolved
     }
 
     internal suspend fun previewQuickFlashTargets(proto: FastbootProtocol, partition: String, slot: String?): ReviewedFlashTargets? =
         withContext(Dispatchers.IO) {
-            val live = synchronized(operationLaunchLock) {
-                proto === fastbootProtocol && proto.isConnected && !hasUnfinishedUsbOperation() && !viewModelCleared.get()
+            val generation = connectionGeneration.get()
+            fun live() = synchronized(operationLaunchLock) {
+                proto === fastbootProtocol && proto.isConnected && !proto.isSessionBroken &&
+                    !hasUnfinishedUsbOperation() && !viewModelCleared.get() &&
+                    connectionJob?.isCompleted != false && generation == connectionGeneration.get()
             }
-            if (!live) return@withContext null
+            if (!live()) return@withContext null
             val targets = reviewedSlotTargets(proto, partition, slot)
-            targets?.takeIf { it.isNotEmpty() && proto === fastbootProtocol && proto.isConnected }
-                ?.let { ReviewedFlashTargets(proto, it) }
+            ensureActive()
+            targets?.takeIf { it.isNotEmpty() && live() }?.let { ReviewedFlashTargets(proto, it) }
         }
 
     internal suspend fun previewFlashQueueDraft(draft: FlashOperationDraft): List<MassFlashPlan.Step> =
