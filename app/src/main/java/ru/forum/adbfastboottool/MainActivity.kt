@@ -2908,6 +2908,7 @@ class MainActivity : AppCompatActivity() {
         }
         enableOverlayProtection()
         viewModel.refreshQuickFlashSource()
+        viewModel.retryFailedDraftSave()
         viewModel.refreshLocalTerminalHome()
         if (selectedFastbootSection == 2) sparsePanel.refreshSpace()
         updateOtgStatus()
@@ -3995,7 +3996,7 @@ class MainActivity : AppCompatActivity() {
         fun canReviewQuick() = flashTransportReady() && !documentLoads.loading("quick") &&
             viewModel.currentQuickFlashSelection() != null && getQuickPartition() != null
         fun canReviewMass() = flashTransportReady() && !documentLoads.loadingMass() &&
-            viewModel.queueSourceState.value?.pending.isNullOrEmpty() &&
+            viewModel.queueSourceState.value?.let { it.pending.isEmpty() && !it.saving && it.saveError == null } == true &&
             viewModel.currentFlashOperationDraft().items.isNotEmpty()
         fun quickSlot(partition: String) = if (confirmedAOnly() || FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) null
             else slotChoices[quickSlotIndex].first
@@ -4108,7 +4109,7 @@ class MainActivity : AppCompatActivity() {
                 document = { getMassPartition()?.let(::startMassImageDocumentPicker) },
                 workspace = {
                     getMassPartition()?.let { partition ->
-                        showFileSelector { file -> documentLoads.cancel("mass:$partition"); viewModel.addFlashQueueFile(partition, file) }
+                        showFileSelector { file -> documentLoads.cancel("mass:$partition"); viewModel.addFlashQueueSource(partition, FirmwareSource.WorkspaceFile(file)) }
                     }
                 },
                 multipleDocuments = ::startMassBatchImagePicker

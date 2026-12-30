@@ -1094,4 +1094,5 @@ This cannot be undone.</string>
     <string name="flash_review_changed">The device, source or target changed or could not be verified. Nothing was written. Review your selection.</string>
     <string name="flash_target_unconfirmed">The target slot could not be verified. Select an exact partition such as boot_a, or refresh device information. Nothing was written.</string>
     <string name="flash_as_listed_scope">Names are sent exactly as listed. A name without a suffix does not select a specific slot.</string>
+    <string name="flash_saving_queue">Saving queue…</string>
 </resources>

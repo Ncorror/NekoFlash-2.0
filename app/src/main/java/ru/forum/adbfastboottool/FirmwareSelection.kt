@@ -77,4 +77,9 @@ internal data class QuickFlashSourceState(
     val error: String? = null
 )
 
-internal data class QueueSourceState(val pending: Set<String> = emptySet(), val error: String? = null)
+internal data class QueueSourceState(
+    val pending: Set<String> = emptySet(),
+    val error: String? = null,
+    val saving: Boolean = false,
+    val saveError: String? = null
+)

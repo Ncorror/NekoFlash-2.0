@@ -51,11 +51,19 @@ class FirmwareSelectionLifecycleTest {
             shadowOf(app).grantPermissions(permission)
         }
     }
+    private fun journal(vm: DeviceViewModel): OrderedIo =
+        DeviceViewModel::class.java.getDeclaredField("checkpointWriter").apply { isAccessible = true }.get(vm) as OrderedIo
+
     private fun finishReads(vm: DeviceViewModel, drainUi: Boolean = true) {
         val field = DeviceViewModel::class.java.getDeclaredField("transportScope").apply { isAccessible = true }
         val scope = field.get(vm) as CoroutineScope
         runBlocking { withTimeout(5000) { scope.coroutineContext[Job]!!.children.toList().joinAll() } }
-        if (drainUi) shadowOf(Looper.getMainLooper()).idle()
+        if (drainUi) {
+            shadowOf(Looper.getMainLooper()).idle()
+            // The UI can stage queue changes, but readiness is acknowledged after FIFO fsync.
+            journal(vm).barrier()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
     @After fun clearSession() {
         DeviceSessionStore.viewModelStore.clear()
@@ -116,6 +124,51 @@ class FirmwareSelectionLifecycleTest {
         assertEquals("new.img", vm.quickFlashSource.value!!.selection!!.displayName)
         assertEquals("new.img", OperationRecoveryStore(File(app.filesDir, "execution-state")).readQuickSource()!!.displayName)
     }
+    @Test fun blockedJournalNeverBlocksNewChoicesOrPublishesUndurableReadiness() {
+        val vm = DeviceSessionStore.get(app)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val slow = journal(vm).submit {
+            entered.countDown()
+            check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        }
+        try {
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            vm.addFlashQueueFile("boot", image("boot.img"))
+            vm.setFlashQueueSlot("b")
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(image("previous.img")))
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(image("latest.img")))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(vm.queueSourceState.value!!.saving)
+            assertFalse(slow.isDone)
+            assertNull(vm.currentQuickFlashSelection())
+            assertNull(OperationRecoveryStore(File(app.filesDir, "execution-state")).readDraft())
+        } finally { release.countDown() }
+        finishReads(vm)
+        val store = OperationRecoveryStore(File(app.filesDir, "execution-state"))
+        assertFalse(vm.queueSourceState.value!!.saving)
+        assertNull(vm.queueSourceState.value!!.saveError)
+        assertEquals("b", store.readDraft()!!.slot)
+        assertEquals("latest.img", store.readQuickSource()!!.displayName)
+        assertEquals("latest.img", vm.currentQuickFlashSelection()!!.displayName)
+    }
+
+    @Test fun failedQueuePersistenceIsVisibleAndRetryRestoresLatestChoiceWithoutExecuting() {
+        val vm = DeviceSessionStore.get(app)
+        val storeDir = File(app.filesDir, "execution-state")
+        val obstruct = File(storeDir, "flash-draft.txt").apply { mkdirs() }
+        vm.addFlashQueueFile("boot", image("boot.img"))
+        finishReads(vm)
+        assertFalse(vm.queueSourceState.value!!.saving)
+        assertNotNull(vm.queueSourceState.value!!.saveError)
+        assertTrue(obstruct.delete())
+        vm.retryFailedDraftSave()
+        finishReads(vm)
+        assertNull(vm.queueSourceState.value!!.saveError)
+        assertEquals("boot", OperationRecoveryStore(storeDir).readDraft()!!.items.single().partition)
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
     @Test fun removingPendingQueueSourceCannotResurrectItOrStartWork() {
         val vm = DeviceSessionStore.get(app)
         vm.addFlashQueueSource("boot_a", FirmwareSource.WorkspaceFile(image()))

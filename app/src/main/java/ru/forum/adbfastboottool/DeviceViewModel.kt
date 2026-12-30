@@ -265,6 +265,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val quickFlashSource: LiveData<QuickFlashSourceState> = _quickFlashSource
     private var queueSourceGeneration = 0L
     private val pendingQueueSources = mutableMapOf<String, Long>()
+    private var queueInputError: String? = null
+    private var draftWriteSequence = 0L
+    private var draftWrite: java.util.concurrent.Future<Unit>? = null
+    private var draftSaving = false
+    private var draftSaveError: String? = null
     private val _queueSourceState = MutableLiveData(QueueSourceState())
     internal val queueSourceState: LiveData<QueueSourceState> = _queueSourceState
 
@@ -3093,16 +3098,29 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun publishQuickSource(generation: Long, state: QuickFlashSourceState, persist: Boolean = false) {
+        // Submit in generation order. The worker may block on fsync, but no selecting
+        // or rendering thread ever needs the worker's monitor. Only IO callers persist.
+        val write = synchronized(quickSourceLock) {
+            if (generation != quickSourceGeneration || viewModelCleared.get()) return
+            if (persist) checkpointWriter.submit { recoveryStore.writeQuickSource(requireNotNull(state.selection)) } else null
+        }
+        val published = try {
+            write?.get()
+            state
+        } catch (error: java.util.concurrent.ExecutionException) {
+            val cause = error.cause ?: error
+            val message = text(R.string.rev24_source_save_failed, cause.message ?: cause.javaClass.simpleName)
+            log(message)
+            state.copy(checking = false, ready = false, error = message)
+        }
         synchronized(quickSourceLock) {
             if (generation != quickSourceGeneration || viewModelCleared.get()) return
-            if (persist) runCatching { recoveryStore.writeQuickSource(requireNotNull(state.selection)) }
-                .onFailure { log(text(R.string.rev24_source_save_failed, it.message ?: it.javaClass.simpleName)) }
-            quickSourceSnapshot = state
-            mainHandler.post {
-                synchronized(quickSourceLock) {
-                    if (generation == quickSourceGeneration && !viewModelCleared.get()) _quickFlashSource.value = state
-                }
-            }
+            quickSourceSnapshot = published
+        }
+        mainHandler.post {
+            if (synchronized(quickSourceLock) {
+                    generation == quickSourceGeneration && !viewModelCleared.get() && quickSourceSnapshot === published
+                }) _quickFlashSource.value = published
         }
     }
 
@@ -3155,7 +3173,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun publishQueueSourceState(error: String? = null) {
-        _queueSourceState.value = QueueSourceState(synchronized(flashDraftLock) { pendingQueueSources.keys.toSet() }, error)
+        queueInputError = error
+        refreshQueueSourceState()
+    }
+
+    private fun refreshQueueSourceState() {
+        _queueSourceState.value = synchronized(flashDraftLock) {
+            QueueSourceState(pendingQueueSources.keys.toSet(), queueInputError, saving = draftSaving, saveError = draftSaveError)
+        }
     }
 
     private fun invalidatePendingQueueSource(partition: String? = null) {
@@ -3271,16 +3296,47 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun publishFlashOperationDraft(draft: FlashOperationDraft, persist: Boolean) {
-        synchronized(flashDraftLock) { flashDraftSnapshot = draft }
-        if (persist) {
-            runCatching { recoveryStore.writeDraft(draft) }
-                .onFailure { log(text(R.string.rev20_draft_save_failed, it.message ?: it.javaClass.simpleName)) }
+        synchronized(flashDraftLock) {
+            flashDraftSnapshot = draft
+            if (persist) {
+                val sequence = ++draftWriteSequence
+                draftSaving = true
+                draftSaveError = null
+                draftWrite = checkpointWriter.submit {
+                    var failure: String? = null
+                    try { recoveryStore.writeDraft(draft) }
+                    catch (error: Exception) {
+                        val message = text(R.string.rev20_draft_save_failed, error.message ?: error.javaClass.simpleName)
+                        failure = message
+                        log(message)
+                        throw error
+                    } finally {
+                        mainHandler.post {
+                            if (!viewModelCleared.get() && synchronized(flashDraftLock) {
+                                    if (sequence != draftWriteSequence) false else {
+                                        draftSaving = false
+                                        draftSaveError = failure
+                                        true
+                                    }
+                                }) refreshQueueSourceState()
+                        }
+                    }
+                }
+            }
         }
+        refreshQueueSourceState()
         _flashOperationDraft.value = draft
     }
 
+    internal fun retryFailedDraftSave() {
+        if (synchronized(flashDraftLock) { draftSaveError != null && !draftSaving })
+            publishFlashOperationDraft(currentFlashOperationDraft(), persist = true)
+    }
+
     internal fun executeReviewedFlashQueue(original: FlashOperationDraft, effective: FlashOperationDraft, reviewed: ReviewedFlashTargets) {
-        if (currentFlashOperationDraft() != original || synchronized(flashDraftLock) { pendingQueueSources.isNotEmpty() } ||
+        if (currentFlashOperationDraft() != original || synchronized(flashDraftLock) {
+                draftSaving || draftSaveError != null || pendingQueueSources.isNotEmpty()
+            } ||
             reviewed.transport !== fastbootProtocol || !reviewed.transport.isConnected) {
             log(text(R.string.flash_review_changed))
             return
@@ -3289,6 +3345,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun runFlashQueue(draft: FlashOperationDraft, reviewed: ReviewedFlashTargets? = null) {
+        val durableSnapshot = synchronized(flashDraftLock) { draftWrite }
         val ordered = draft.items
         val requested = MassFlashPlan.resolve(draft.copy(slot = null)) { _, _ -> null }
         fun publishQueueSteps(targets: List<MassFlashPlan.Step>) {
@@ -3322,6 +3379,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 failOperation("$reason\n$summary")
             }
 
+            // Non-UI callers can submit while the snapshot is still queued. Wait in the
+            // operation worker, never on main, and never write with a failed save.
+            try { durableSnapshot?.get() }
+            catch (error: java.util.concurrent.ExecutionException) {
+                val cause = error.cause ?: error
+                failOperation(text(R.string.rev20_draft_save_failed, cause.message ?: cause.javaClass.simpleName))
+            }
             publishQueueSteps(requested)
             try {
                 val proto = fastbootProtocol
