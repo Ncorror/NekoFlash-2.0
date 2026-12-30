@@ -1464,7 +1464,8 @@ class AdbProtocol private constructor(
         )
         onLog("-> adb pull " + remotePath + " " + localFile.absolutePath)
         onLog("Remote file size: " + stableStat.size + " bytes")
-        onDiagnostic("ℹ️ Large-file Pull: up to 4 MiB per verified range, manual-reconnect resume enabled")
+        val maxRangeBytes = if (isWireless) AdbCheckpointedPullPolicy.RANGE_BYTES else AdbCheckpointedPullPolicy.WINDOW_BYTES
+        onDiagnostic("ℹ️ Large-file Pull: up to $maxRangeBytes bytes per verified range, manual-reconnect resume enabled")
         onLog("ℹ️ Remote SHA-256: " + remoteSha256)
 
         val cursor = AdbPullCursor(checkpoint, stableStat.size) { probe.cursorFsyncs++ }
@@ -1500,7 +1501,7 @@ class AdbProtocol private constructor(
                 }
                 while (!cancelled) {
                     transferGate.check(checkCancelled)
-                    val range = AdbCheckpointedPullPolicy.nextRange(stableStat.size, committed) ?: break
+                    val range = AdbCheckpointedPullPolicy.nextRange(stableStat.size, committed, wireless = isWireless) ?: break
                     raf.seek(range.offset)
                     var durable = false
                     try {

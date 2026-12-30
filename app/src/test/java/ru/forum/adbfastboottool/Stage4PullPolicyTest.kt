@@ -27,6 +27,13 @@ class Stage4PullPolicyTest {
         }
     }
 
+    @Test fun wirelessNeverExpandsItsVerifiedWindowOnHighLatencyPeers() {
+        val total = 5L * 1024 * 1024 * 1024
+        for (off in listOf(0L, 256L * 1024, 4L * 1024 * 1024, 1L shl 32)) {
+            assertEquals(256 * 1024, requireNotNull(AdbCheckpointedPullPolicy.nextRange(total, off, wireless = true)).length)
+        }
+    }
+
     @Test fun api26And27RetainLegacyUsbPayloadLimit() {
         assertEquals(16384, AdbCheckpointedPullPolicy.usbInputLimit(26))
         assertEquals(16384, AdbCheckpointedPullPolicy.usbInputLimit(27))

@@ -512,7 +512,11 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
 abstract class WirelessDaemonFixture {
     @get:Rule val temporary = TemporaryFolder()
 
-    protected fun ServerSocket.acceptWithTimeout(): Socket = accept().apply { soTimeout = 10_000 }
+    protected open val daemonTcpNoDelay: Boolean get() = false
+    protected fun ServerSocket.acceptWithTimeout(): Socket = accept().apply {
+        soTimeout = 10_000
+        tcpNoDelay = daemonTcpNoDelay
+    }
 
     protected data class Packet(val command: String, val arg0: Int, val arg1: Int, val rawPayload: ByteArray) {
         val payload: String get() = rawPayload.toString(Charsets.UTF_8)

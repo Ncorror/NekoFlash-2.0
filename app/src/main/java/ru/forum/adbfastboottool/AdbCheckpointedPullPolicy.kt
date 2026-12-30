@@ -25,13 +25,15 @@ internal object AdbCheckpointedPullPolicy {
     fun shouldUse(isDeviceMode: Boolean, supportsShellV2: Boolean, fileSize: Long): Boolean =
         isDeviceMode && supportsShellV2 && fileSize >= MIN_FILE_BYTES
 
-    fun nextRange(totalBytes: Long, committedBytes: Long): Range? {
+    fun nextRange(totalBytes: Long, committedBytes: Long, wireless: Boolean = false): Range? {
         require(totalBytes >= 0L)
         require(committedBytes >= 0L)
         require(committedBytes <= totalBytes)
         if (committedBytes == totalBytes) return null
         val remaining = totalBytes - committedBytes
-        val span = if (committedBytes == 0L) RANGE_BYTES.toLong()
+        // Peer TCP delayed ACK/Nagle can penalize long uninterrupted shell streams.
+        // On Wi-Fi keep the proven cadence; select by transport, never switch mid-operation.
+        val span = if (wireless || committedBytes == 0L) RANGE_BYTES.toLong()
             else WINDOW_BYTES.toLong() - committedBytes % WINDOW_BYTES
         return Range(committedBytes, minOf(remaining, span).toInt())
     }

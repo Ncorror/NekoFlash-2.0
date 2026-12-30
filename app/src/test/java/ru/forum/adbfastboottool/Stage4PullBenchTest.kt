@@ -12,21 +12,22 @@ import org.junit.Test
 
 /** End-to-end fake adbd comparison: exact same TLS wire, 64 KiB frames and 3 ms/helper setup
  * on both revisions. Only the helper OPEN delay is artificially imposed. No timing threshold. */
-class Stage4PullBenchTest : WirelessDaemonFixture() {
-    private val source = ByteArray(16 * 1024 * 1024) { (it * 31 + it / 257).toByte() }
-    private val remote = "/sdcard/pull-bench.bin"
-    private val sha = MessageDigest.getInstance("SHA-256").digest(source).joinToString("") { "%02x".format(it) }
-    private val release = CountDownLatch(1)
-    private var helpers = 0
-    private var interruptRange = false
-    private var rejectedTail = false
-    private val rangeReady = CountDownLatch(1)
-    private var resumedAt = -1
+abstract class Stage4PullWireFixture : WirelessDaemonFixture() {
+    protected val source = ByteArray(16 * 1024 * 1024) { (it * 31 + it / 257).toByte() }
+    protected val remote = "/sdcard/pull-bench.bin"
+    protected val sha = MessageDigest.getInstance("SHA-256").digest(source).joinToString("") { "%02x".format(it) }
+    protected val release = CountDownLatch(1)
+    override var daemonTcpNoDelay: Boolean = false
+    protected var helpers = 0
+    protected var interruptRange = false
+    protected var rejectedTail = false
+    protected val rangeReady = CountDownLatch(1)
+    protected var resumedAt = -1
 
     private fun frame(id: Int, bytes: ByteArray) = ByteBuffer.allocate(5 + bytes.size).order(ByteOrder.LITTLE_ENDIAN)
         .put(id.toByte()).putInt(bytes.size).put(bytes).array()
 
-    private fun serve(input: DataInputStream, raw: OutputStream) {
+    protected fun serve(input: DataInputStream, raw: OutputStream) {
         // Coalesce the test server's header and body, as the normal ADB/TLS writer does.
         val out = raw.buffered(128 * 1024)
         var stats = 0
@@ -101,7 +102,17 @@ class Stage4PullBenchTest : WirelessDaemonFixture() {
         check(release.await(10, TimeUnit.SECONDS))
     }
 
-    @Test fun transferUsesExactDataAndProducesComparableSoftwareMeasurement() {
+}
+
+class Stage4PullBenchTest : Stage4PullWireFixture() {
+    @Test fun transferUsesExactDataAndProducesComparableSoftwareMeasurement() = measureComplete()
+
+    @Test fun transferWithPeerTcpNoDelay() {
+        daemonTcpNoDelay = true
+        measureComplete()
+    }
+
+    private fun measureComplete() {
         val dst = temporary.newFile()
         val diag = mutableListOf<String>()
         withWirelessServer(banner = "device::features=stat_v2,shell_v2", maxdata = 1024 * 1024, serve = ::serve) { host, port ->
@@ -113,8 +124,8 @@ class Stage4PullBenchTest : WirelessDaemonFixture() {
                 assertTrue(diag.toString(), p.pullFiles(listOf(remote), dst))
                 val elapsed = System.nanoTime() - started
                 assertArrayEquals(source, dst.readBytes())
-                assertFalse(dst.parentFile!!.list()!!.any { it.endsWith(".part") })
-                println("PULL_BENCH bytes=${source.size} elapsedNs=$elapsed helpers=$helpers setupMs=3 " +
+                assertFalse(dst.parentFile!!.list()!!.any { it.endsWith(".part") || it.endsWith(".cursor") || it.endsWith(".cursor-new") })
+                println("PULL_BENCH bytes=${source.size} elapsedNs=$elapsed helpers=$helpers setupMs=3 peerTcpNoDelay=$daemonTcpNoDelay " +
                     "frameBytes=65536 " + diag.filter { it.startsWith("ADB Pull profile:") })
             } finally { release.countDown(); p.disconnect() }
         }
@@ -143,7 +154,7 @@ class Stage4PullBenchTest : WirelessDaemonFixture() {
                 assertEquals(256 * 1024, resumedAt)
                 assertArrayEquals(source, dst.readBytes())
                 assertEquals(2, diag.count { it.startsWith("ADB Pull profile:") })
-                assertTrue(diag.any { "result=success" in it && "helpers=4 " in it && "dataFsyncs=4 " in it && "cursorFsyncs=4 " in it })
+                assertTrue(diag.any { "result=success" in it && "helpers=63 " in it && "dataFsyncs=63 " in it && "cursorFsyncs=63 " in it })
                 assertFalse(diag.any { "read timeout" in it })
             } finally { release.countDown(); p.disconnect(); exec.shutdownNow() }
         }
