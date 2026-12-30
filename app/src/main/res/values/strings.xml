@@ -139,7 +139,7 @@
     <string name="op_flash_targets_done">Partitions flashed successfully: %1$s</string>
     <string name="op_writing">Writing the partition. Waiting for the bootloader response.</string>
     <string name="op_preparing_image">Preparing to flash %1$s</string>
-    <string name="op_flash_queue">Flashing partitions · %1$d images</string>
+    <string name="op_flash_queue">Flashing partitions · Images: %1$d</string>
     <string name="op_preparing_queue">Preparing and checking the flash queue</string>
     <string name="op_image_transfer">Sending image</string>
     <string name="op_download_receipt">Image transferred: %1$s. Bootloader accepted the command: %2$s.</string>
