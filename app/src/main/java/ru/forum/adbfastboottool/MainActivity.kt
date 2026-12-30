@@ -2977,11 +2977,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRebootMenu() {
-        if (viewModel.fastbootProtocol?.isConnected != true) {
-            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_no_reboot))
-            return
+        val session = viewModel.fastbootProtocol
+        fun reasonUnavailable(): Int? = when {
+            session == null || !session.isConnected ||
+                viewModel.connectionState.value != DeviceViewModel.ConnectionState.FASTBOOT -> R.string.notice_no_reboot
+            session !== viewModel.fastbootProtocol -> R.string.notice_usb_changing
+            viewModel.operationActive.value == true -> R.string.notice_usb_busy
+            session.isSessionBroken -> R.string.notice_fastboot_unready
+            else -> null
         }
-        showFastbootRebootChoices(this) { command -> viewModel.runFastbootCommand(command) }
+        fun ready() = reasonUnavailable()?.let { message ->
+            viewModel.log(DiagnosticLogPolicy.Level.WARNING, getString(message))
+            false
+        } ?: true
+        if (!ready() || session == null) return
+        showFastbootRebootChoices(this) { command ->
+            // The picker may outlive a physical attachment. Never redirect a stale choice to its replacement.
+            if (ready()) viewModel.runFastbootCommand(command, expectedProtocol = session)
+        }
     }
 
     private fun activeDiagnosticLogsDirectory(): File =
