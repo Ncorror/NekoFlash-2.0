@@ -148,6 +148,7 @@
     <string name="op_reboot_bootloader">Reboot to bootloader</string>
     <string name="op_reboot_recovery">Reboot to Recovery</string>
     <string name="op_reboot_fastbootd">Reboot to Fastbootd</string>
+    <string name="op_reboot_edl">Reboot to EDL</string>
     <string name="op_sending_reboot">Sending reboot command</string>
     <string name="op_reboot_accepted">Bootloader accepted the reboot command. Boot not verified.</string>
     <string name="op_adb_reboot_named">Reboot to %1$s</string>

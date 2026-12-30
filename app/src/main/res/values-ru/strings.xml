@@ -148,6 +148,7 @@
     <string name="op_reboot_bootloader">Перезагрузка в загрузчик</string>
     <string name="op_reboot_recovery">Перезагрузка в Recovery</string>
     <string name="op_reboot_fastbootd">Перезагрузка в Fastbootd</string>
+    <string name="op_reboot_edl">Перезагрузка в EDL</string>
     <string name="op_sending_reboot">Отправка команды перезагрузки</string>
     <string name="op_reboot_accepted">Загрузчик принял команду перезагрузки. Загрузка не проверена.</string>
     <string name="op_adb_reboot_named">Перезагрузка в %1$s</string>

@@ -41,12 +41,13 @@ internal fun Context.flashReceipt(targets: List<String>, image: String, imageByt
 }.joinToString("\n")
 
 /** Exact wire verbs only. Never infer a reboot or its receipt from free-form console text. */
-internal fun fastbootRebootTitle(command: String): Int? = when (command) {
-    "reboot" -> R.string.op_reboot_system
-    "reboot-bootloader" -> R.string.op_reboot_bootloader
-    "reboot-recovery" -> R.string.op_reboot_recovery
-    "reboot-fastboot", "reboot:fastboot" -> R.string.op_reboot_fastbootd
-    else -> null
+internal fun fastbootRebootTitle(command: String): Int? = when (FastbootRebootTarget.fromWire(command)) {
+    FastbootRebootTarget.SYSTEM -> R.string.op_reboot_system
+    FastbootRebootTarget.BOOTLOADER -> R.string.op_reboot_bootloader
+    FastbootRebootTarget.RECOVERY -> R.string.op_reboot_recovery
+    FastbootRebootTarget.FASTBOOTD -> R.string.op_reboot_fastbootd
+    FastbootRebootTarget.EDL -> R.string.op_reboot_edl
+    null -> null
 }
 
 /** Don't promote free-form OEM arguments or credentials into lock-screen notification titles

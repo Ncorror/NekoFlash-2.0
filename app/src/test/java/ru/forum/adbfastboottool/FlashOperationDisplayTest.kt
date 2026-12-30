@@ -52,6 +52,10 @@ class FlashOperationDisplayTest {
 
     @Test fun rebootLabelsCoverExactWireCommandsAndNeverClaimABoot() {
         for (c in listOf("reboot","reboot-recovery","reboot-bootloader","reboot-fastboot")) assertNotNull(fastbootRebootTitle(c))
+        assertEquals(fastbootRebootTitle("reboot-recovery"), fastbootRebootTitle("reboot:recovery"))
+        assertEquals(fastbootRebootTitle("reboot-bootloader"), fastbootRebootTitle("reboot:bootloader"))
+        assertEquals(fastbootRebootTitle("reboot-fastboot"), fastbootRebootTitle("reboot:fastboot"))
+        assertEquals("Reboot to EDL", lang("en").fastbootOperationTitle("reboot-edl"))
         assertEquals("Перезагрузка в Recovery", lang("ru").getString(fastbootRebootTitle("reboot-recovery")!!))
         for (c in listOf("getvar:reboot", "oem reboot", "reboot-recovery x")) assertNull(fastbootRebootTitle(c))
         assertTrue(lang("ru").getString(R.string.op_reboot_accepted).contains("Загрузка не проверена"))
