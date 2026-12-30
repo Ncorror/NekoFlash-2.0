@@ -1,0 +1,264 @@
+package ru.forum.adbfastboottool
+
+import android.app.Application
+import android.hardware.usb.*
+import android.os.Looper
+import android.view.View
+import android.widget.TextView
+import java.io.File
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+
+/** Independent acceptance fixture. Every USB call is intercepted. Writes other than
+ * getvar, the simulated reboot command, and our exact in-memory flash are rejected. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en", shadows = [Stage4QaInteractionTest.Manager::class, Stage4QaInteractionTest.Wire::class])
+class Stage4QaInteractionTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Implements(UsbManager::class)
+    class Manager {
+        @Implementation protected fun openDevice(device: UsbDevice): UsbDeviceConnection {
+            check(device.deviceName.startsWith("/dev/bus/usb/qa"))
+            return Shadow.newInstanceOf(UsbDeviceConnection::class.java)
+        }
+    }
+
+    @Implements(UsbDeviceConnection::class)
+    class Wire {
+        companion object {
+            @Volatile var rebootReply = "OKAY"
+            @Volatile var flashReply = "OKAY"
+        }
+        private val rx = ArrayDeque<String>()
+        private var remain = 0
+        @Implementation protected fun claimInterface(iface: UsbInterface, force: Boolean) = force && iface.id == 0
+        @Implementation protected fun releaseInterface(iface: UsbInterface) = iface.id == 0
+        @Implementation protected fun close() = Unit
+        @Implementation protected fun bulkTransfer(ep: UsbEndpoint, buf: ByteArray, len: Int, timeout: Int) =
+            bulkTransfer(ep, buf, 0, len, timeout)
+        @Implementation protected fun bulkTransfer(ep: UsbEndpoint, buf: ByteArray, off: Int, len: Int, timeout: Int): Int {
+            check(timeout >= 0)
+            if (ep.direction == UsbConstants.USB_DIR_OUT) {
+                if (remain > 0) {
+                    check(len <= remain && (off until off + len).all { buf[it] == 0x4e.toByte() })
+                    remain -= len
+                    if (remain == 0) rx.addLast("OKAY")
+                    return len
+                }
+                val command = String(buf, off, len, Charsets.US_ASCII)
+                rx.addLast(when (command) {
+                    "getvar:product" -> "OKAYqa-board"
+                    "getvar:serialno" -> "OKAYqa-serial"
+                    "getvar:is-userspace" -> "OKAYno"
+                    "getvar:slot-count" -> "OKAY2"
+                    "getvar:current-slot" -> "OKAYa"
+                    "getvar:has-slot:boot" -> "OKAYyes"
+                    "getvar:max-download-size" -> "OKAY0x02000000"
+                    "reboot-recovery" -> rebootReply
+                    "download:00010000" -> { remain = 65536; "DATA00010000" }
+                    "flash:recovery_a" -> flashReply
+                    else -> { check(command.startsWith("getvar:")) { "unexpected virtual command: $command" }; "FAILunsupported" }
+                })
+                return len
+            }
+            val reply = rx.removeFirst().toByteArray(Charsets.US_ASCII)
+            check(reply.size <= len)
+            reply.copyInto(buf, off)
+            return reply.size
+        }
+    }
+
+    private val app: Application get() = RuntimeEnvironment.getApplication()
+    private val vm: DeviceViewModel get() = DeviceSessionStore.get(app)
+
+    private fun until(reason: String, ok: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+        do {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (ok()) return
+            Thread.sleep(5)
+        } while (System.nanoTime() < deadline)
+        fail(reason + ": " + vm.logSnapshot().takeLast(10))
+    }
+
+    private fun device(name: String, sub: Int = 0x42, protocol: Int = 3): UsbDevice {
+        fun endpoint(address: Int): UsbEndpoint = ReflectionHelpers.callConstructor(UsbEndpoint::class.java,
+            ClassParameter.from(Int::class.javaPrimitiveType, address),
+            ClassParameter.from(Int::class.javaPrimitiveType, UsbConstants.USB_ENDPOINT_XFER_BULK),
+            ClassParameter.from(Int::class.javaPrimitiveType, 64),
+            ClassParameter.from(Int::class.javaPrimitiveType, 0))
+        val iface = Shadow.newInstanceOf(UsbInterface::class.java).apply {
+            ReflectionHelpers.setField(this, "mClass", 255)
+            ReflectionHelpers.setField(this, "mSubclass", sub)
+            ReflectionHelpers.setField(this, "mProtocol", protocol)
+            ReflectionHelpers.setField(this, "mEndpoints", arrayOf(endpoint(0x81), endpoint(1)))
+        }
+        return Shadow.newInstanceOf(UsbDevice::class.java).apply {
+            ReflectionHelpers.setField(this, "mName", "/dev/bus/usb/qa$name")
+            ReflectionHelpers.setField(this, "mVendorId", 0x0a9d)
+            ReflectionHelpers.setField(this, "mProductId", 0xff40)
+            ReflectionHelpers.setField(this, "mProductName", "Virtual QA peer")
+            ReflectionHelpers.setField(this, "mInterfaces", arrayOf(iface))
+        }
+    }
+
+    private fun connect(d: UsbDevice) {
+        vm.connectDevice(app.getSystemService(UsbManager::class.java), requireNotNull(UsbDeviceInspector.selectPrimaryCandidate(d)))
+        until("virtual Fastboot handshake") {
+            vm.connectionState.value == DeviceViewModel.ConnectionState.FASTBOOT && vm.runWorkspaceMaintenanceIfIdle {}
+        }
+    }
+
+    private fun clear() { DeviceSessionStore.viewModelStore.clear(); shadowOf(Looper.getMainLooper()).idle() }
+
+    @Test fun startupDoesNotAutoProbeGenericPrinterStyleBulkPairButKeepsCanonicalDevice() {
+        val generic = device("1", 255, 0)
+        val canonical = device("2")
+        assertTrue("unrelated vendor pair must not be auto-probed as Fastboot",
+            UsbDeviceInspector.findAutoConnectCandidates(listOf(generic)).isEmpty())
+        val auto = UsbDeviceInspector.findAutoConnectCandidates(listOf(generic, canonical))
+        assertEquals(listOf(canonical.deviceName), auto.map { it.device.deviceName })
+    }
+
+    @Test fun selectionSurvivesRecreationAndReplacementWithoutDuplicatingTheName() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            fun select(name: String) {
+                val file = temp.newFile(name).apply { writeBytes(ByteArray(4096) { 0x4e }) }
+                vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(file))
+                until("source asynchronously verified") { vm.quickFlashSource.value?.let { it.ready && it.selection?.displayName == name } == true }
+            }
+            fun inspect(name: String) {
+                val activity = screen.get()
+                val picker = activity.findViewById<TextView>(R.id.btnQuickSelectImage)
+                assertEquals("file name inside picker, not hidden below it", name, picker.text.toString())
+                assertTrue("offline replacement remains available", picker.isEnabled)
+                val below = activity.findViewById<TextView>(R.id.tvQuickSelectedImage)
+                assertFalse("metadata must not duplicate the file name", below?.text?.contains(name) == true)
+                assertTrue("verified size should remain visible below the field", below?.text?.let { '4' in it } == true)
+            }
+            val name = "recovery-" + "long-".repeat(12) + "original.img"
+            select(name); inspect(name)
+            screen.recreate()
+            until("selection still verified after rotation") { vm.quickFlashSource.value?.ready == true }
+            inspect(name)
+            select("replacement.img"); inspect("replacement.img")
+        } finally { screen.pause().stop().destroy(); clear() }
+    }
+
+    @Test fun readySourceAndPreparedQueueRemainSelectableButNotExecutableAfterDetach() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val a = screen.get()
+            val f = temp.newFile("qa-boot.img").apply { writeBytes(ByteArray(128) { 0x4e }) }
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(f))
+            vm.addFlashQueueFile("boot", f)
+            until("sources ready") { vm.quickFlashSource.value?.ready == true && vm.currentFlashOperationDraft().items.size == 1 }
+            fun guards(online: Boolean) {
+                for (id in listOf(R.id.btnQuickExecute, R.id.btnMassExecute, R.id.btnQuickReboot, R.id.btnMassReboot)) {
+                    assertEquals(a.resources.getResourceEntryName(id), online, a.findViewById<View>(id).isEnabled)
+                }
+                assertTrue(a.findViewById<View>(R.id.btnQuickSelectImage).isEnabled)
+            }
+            val d = device("12")
+            connect(d); guards(true)
+            assertTrue(vm.disconnectIfCurrentUsbDevice(d))
+            until("actual detach") { vm.connectionState.value == DeviceViewModel.ConnectionState.NONE }
+            guards(false)
+            assertEquals(f.name, vm.currentQuickFlashSelection()?.displayName)
+            assertEquals(1, vm.currentFlashOperationDraft().items.size)
+        } finally { screen.pause().stop().destroy(); clear() }
+    }
+
+    private fun runThroughService(command: () -> Unit): DeviceViewModel.OperationProgress {
+        val controller = Robolectric.buildService(FlashOperationService::class.java).create()
+        try {
+            command()
+            val intent = generateSequence { shadowOf(app).nextStartedService }
+                .first { it.component?.className == FlashOperationService::class.java.name }
+            controller.get().onStartCommand(intent, 0, 1)
+            until("service operation has drained") {
+                vm.operationProgress.value?.finished == true && vm.operationActive.value == false &&
+                    vm.runWorkspaceMaintenanceIfIdle {}
+            }
+            return requireNotNull(vm.operationProgress.value)
+        } finally { controller.destroy() }
+    }
+
+    private fun detach(drop: UsbDevice): List<String> {
+        val before = vm.logSnapshot().size
+        assertTrue(vm.disconnectIfCurrentUsbDevice(drop))
+        until("detached") { vm.connectionState.value == DeviceViewModel.ConnectionState.NONE && vm.runWorkspaceMaintenanceIfIdle {} }
+        return vm.logSnapshot().drop(before)
+    }
+
+    @Test fun acknowledgedRebootSuppressesOnlyItsOwnCableWarning() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        try {
+            val first = device("13"); connect(first)
+            Wire.rebootReply = "OKAY"
+            assertTrue(runThroughService { vm.runFastbootCommand("reboot-recovery") }.success)
+            val cableWarning = app.getString(R.string.link_usb_detached)
+            val rebootDetach = detach(first)
+            assertFalse(rebootDetach.toString(), rebootDetach.any { cableWarning in it })
+            val second = device("14"); connect(second)
+            val realDetach = detach(second)
+            assertTrue("previous receipt leaked to a different generation: $realDetach", realDetach.any { cableWarning in it })
+        } finally { clear() }
+    }
+
+    @Test fun rejectedRebootNeverSuppressesARealUnplugAndNeverReportsSuccess() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        try {
+            val d = device("15"); connect(d)
+            Wire.rebootReply = "FAILoperator-denied"
+            val rejected = runThroughService { vm.runFastbootCommand("reboot-recovery") }
+            assertFalse(rejected.toString(), rejected.success)
+            assertEquals(DeviceViewModel.OperationOutcomeKind.FAILED, rejected.outcome)
+            val realDetach = detach(d)
+            assertTrue(realDetach.toString(), realDetach.any { app.getString(R.string.link_usb_detached) in it })
+        } finally { Wire.rebootReply = "OKAY"; clear() }
+    }
+
+    @Test fun terminalFlashReceiptIdentifiesExactPartitionAndImageButNotTransportInternals() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        try {
+            connect(device("16"))
+            // In-memory sink: exactly 64 KiB of a fixed pattern; never touches a real endpoint.
+            val f = temp.newFile("qa-signed-image.img").apply { writeBytes(ByteArray(65536) { 0x4e }) }
+            vm.fastbootProtocol!!.dataTransportMode = FastbootProtocol.DataTransportMode.SYNC_BULK
+            Wire.flashReply = "OKAY"
+            val receipt = runThroughService { vm.runFlash("recovery_a", f) }
+            assertTrue(receipt.toString(), receipt.success)
+            val presentation = receipt.title + "\n" + receipt.detail
+            assertTrue("missing concrete target: $presentation", "recovery_a" in presentation)
+            assertTrue("missing image identity: $presentation", f.name in presentation)
+            for (technical in listOf("USBFS", "bulkTransfer", "pipeline", "ETA")) {
+                assertFalse(presentation, presentation.contains(technical, ignoreCase = true))
+            }
+            Wire.flashReply = "FAILwrite-refused"
+            val failure = runThroughService { vm.runFlash("recovery_a", f) }
+            assertFalse(failure.toString(), failure.success)
+            assertEquals(DeviceViewModel.OperationOutcomeKind.FAILED, failure.outcome)
+        } finally { Wire.flashReply = "OKAY"; clear() }
+    }
+}
