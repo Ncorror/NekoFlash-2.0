@@ -180,6 +180,7 @@ class FirmwareSelectionLifecycleTest {
 
     @Test fun failedQueuePersistenceIsVisibleAndRetryRestoresLatestChoiceWithoutExecuting() {
         val vm = DeviceSessionStore.get(app)
+        finishReads(vm) // Drain pre-existing work before installing the isolated journal.
         // Use a private real journal and a non-empty conflicting target. An unchecked
         // mkdirs() on a normal journal left by a neighbouring lifecycle test does
         // not actually inject a failed save.
