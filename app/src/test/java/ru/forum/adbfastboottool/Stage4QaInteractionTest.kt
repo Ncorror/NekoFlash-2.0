@@ -306,9 +306,10 @@ class Stage4QaInteractionTest {
             val presentation = visibleText(requireNotNull(sheet.window).decorView)
             assertTrue("missing concrete target: $presentation", "recovery_a" in presentation)
             assertTrue("missing image identity: $presentation", f.name in presentation)
-            for (technical in listOf("USBFS", "bulkTransfer", "pipeline", "ETA")) {
+            for (technical in listOf("USBFS", "bulkTransfer", "pipeline")) {
                 assertFalse(presentation, presentation.contains(technical, ignoreCase = true))
             }
+            assertFalse(presentation, Regex("""\bETA\b""", RegexOption.IGNORE_CASE).containsMatchIn(presentation))
             sheet.dismiss()
             Wire.flashReply = "FAILwrite-refused"
             val failure = runThroughService { vm.runFlash("recovery_a", f) }
