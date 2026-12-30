@@ -21,7 +21,7 @@ internal class FastbootRebootDetach(private val nowNs: () -> Long = System::nano
 
     /** Only final OKAY of a known reboot command, never intent, USB OUT, INFO, DATA or FAIL. */
     @Synchronized fun accepted(command: String) {
-        if (!detached && command in rebootCommands) accepted = Receipt(command, nowNs())
+        if (!detached && FastbootRebootTarget.fromWire(command) != null) accepted = Receipt(command, nowNs())
     }
 
     @Synchronized fun detach(): String? {
@@ -45,7 +45,5 @@ internal class FastbootRebootDetach(private val nowNs: () -> Long = System::nano
         // A later unrelated cable removal must not be masked if a device acknowledged reboot
         // but remained enumerated. The POCO trace detached within the same second as OKAY.
         internal const val MAX_RECEIPT_AGE_NS = 10_000_000_000L
-        private val rebootCommands = setOf("reboot", "reboot-bootloader", "reboot-recovery", "reboot-fastboot",
-            "reboot:bootloader", "reboot:recovery", "reboot:fastboot", "reboot-edl")
     }
 }
