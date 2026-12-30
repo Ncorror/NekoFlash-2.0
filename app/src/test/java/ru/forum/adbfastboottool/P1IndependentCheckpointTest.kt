@@ -72,7 +72,7 @@ class P1IndependentCheckpointTest : WirelessDaemonFixture() {
                     val pull = AdbProtocol::class.java.declaredMethods.single { it.name == "pullFileCheckpointed" }
                         .apply { isAccessible = true }
                     val outcome = try {
-                        pull.invoke(proto, remote, old, stat, sha, { Unit })
+                        pull.invoke(proto, remote, old, stat, sha, { Unit }, AdbPullProbe())
                     } catch (e: java.lang.reflect.InvocationTargetException) {
                         if (cancel && e.cause is java.util.concurrent.CancellationException) false else throw e
                     }
