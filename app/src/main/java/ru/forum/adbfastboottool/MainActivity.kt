@@ -2953,11 +2953,6 @@ class MainActivity : AppCompatActivity() {
 
 
     /**
-     * Единое меню перезагрузки (BottomSheet). Собирает все варианты reboot
-     * в одну панель вместо разбросанных кнопок. Вызывает существующую логику —
-     * скрытые кнопки btnReboot* остаются обработчиками той же команды.
-     */
-    /**
      * A one-time operator review for destructive GUI actions. This never
      * intercepts expert terminal commands, changes protocol semantics,
      * truncates output, or sanitizes the diagnostic journal.
@@ -2985,23 +2980,7 @@ class MainActivity : AppCompatActivity() {
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.notice_no_reboot))
             return
         }
-        val items = listOf(
-            R.string.layout_reboot_system to "reboot",
-            R.string.layout_reboot_bootloader to "reboot-bootloader",
-            R.string.layout_reboot_recovery to "reboot-recovery",
-            R.string.layout_reboot_fastbootd to "reboot-fastboot"
-        )
-        AppPanel(this, R.string.layout_reboot_menu, R.drawable.ic_panel_reboot).apply {
-            items.forEach { (label, cmd) ->
-                val icon = when (label) {
-                    R.string.layout_reboot_system -> R.drawable.ic_nav_home
-                    R.string.layout_reboot_bootloader -> R.drawable.ic_nav_settings
-                    R.string.layout_reboot_recovery -> R.drawable.ic_panel_reboot
-                    else -> R.drawable.ic_nav_flash
-                }
-                row(getString(label), icon) { viewModel.runFastbootCommand(cmd) }
-            }
-        }.show()
+        showFastbootRebootChoices(this) { command -> viewModel.runFastbootCommand(command) }
     }
 
     private fun activeDiagnosticLogsDirectory(): File =
@@ -5946,3 +5925,16 @@ class MainActivity : AppCompatActivity() {
             "state_operation_strip_dismissed_signature"
     }
 }
+
+/** The same manual reboot picker is opened from Quick and Mass. A choice only sends the command. */
+internal fun showFastbootRebootChoices(context: Context, onCommand: (String) -> Unit) =
+    AppPanel(context, R.string.layout_reboot_menu, R.drawable.ic_reboot_system).apply {
+        fun choice(@androidx.annotation.DrawableRes icon: Int, destination: Pair<Int, String>) {
+            val (label, command) = destination
+            row(context.getText(label), icon, iconSizeDp = 24) { onCommand(command) }
+        }
+        choice(R.drawable.ic_reboot_system, R.string.layout_reboot_system to "reboot")
+        choice(R.drawable.ic_reboot_bootloader, R.string.layout_reboot_bootloader to "reboot-bootloader")
+        choice(R.drawable.ic_reboot_recovery, R.string.layout_reboot_recovery to "reboot-recovery")
+        choice(R.drawable.ic_reboot_fastbootd, R.string.layout_reboot_fastbootd to "reboot-fastboot")
+    }.show()

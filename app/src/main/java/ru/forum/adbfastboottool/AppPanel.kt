@@ -92,6 +92,7 @@ internal class AppPanel(private val context: Context, title: Int, icon: Int, pri
         icon: Int,
         detail: CharSequence? = null,
         destructive: Boolean = false,
+        iconSizeDp: Int = 20,
         click: () -> Unit
     ) {
         val tint = if (destructive) R.color.log_error else R.color.accent
@@ -122,7 +123,7 @@ internal class AppPanel(private val context: Context, title: Int, icon: Int, pri
             imageTintList = ColorStateList.valueOf(context.getColor(color))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        row.addView(image(icon, tint), LinearLayout.LayoutParams(dp(20), dp(20)))
+        row.addView(image(icon, tint), LinearLayout.LayoutParams(dp(iconSizeDp), dp(iconSizeDp)))
         row.addView(column().apply {
             setPaddingRelative(dp(10), 0, dp(4), 0)
             addView(textView(label, 15f, if (destructive) tint else R.color.text_primary, !compact))
