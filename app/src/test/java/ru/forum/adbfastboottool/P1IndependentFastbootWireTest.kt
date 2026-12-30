@@ -128,11 +128,15 @@ class P1IndependentFastbootWireTest {
     private fun fixture(
         user: (String) -> Unit = {},
         trace: (String) -> Unit = {},
-        failed: ((FastbootProtocol.SessionFailure) -> Unit)? = null
+        failed: ((FastbootProtocol.SessionFailure) -> Unit)? = null,
+        progress: (NativeTransferProgress.Metrics) -> Unit = {},
+        writing: (String) -> Unit = {},
+        clockNs: () -> Long = System::nanoTime
     ): Pair<FastbootProtocol, Peer> {
         val c = Shadow.newInstanceOf(UsbDeviceConnection::class.java)
         val p = FastbootProtocol(RuntimeEnvironment.getApplication().getSystemService(UsbManager::class.java),
-            Shadow.newInstanceOf(UsbDevice::class.java), user, onLogVerbose = trace, onSessionFailure = failed)
+            Shadow.newInstanceOf(UsbDevice::class.java), user, onLogVerbose = trace, onSessionFailure = failed,
+            onProgress = progress, onWritingPartition = writing, dataClockNs = clockNs)
         fun ep(addr: Int): UsbEndpoint = ReflectionHelpers.callConstructor(UsbEndpoint::class.java,
             ClassParameter.from(Int::class.javaPrimitiveType, addr),
             ClassParameter.from(Int::class.javaPrimitiveType, UsbConstants.USB_ENDPOINT_XFER_BULK),
@@ -177,6 +181,26 @@ class P1IndependentFastbootWireTest {
         peer.liveReplyOverride = "OKAYvayu"
         assertEquals("vayu", p.getVar("product"))
         assertNull(p.rebootDetach.detach())
+    }
+
+    @Test fun dataCompletionPrecedesPartitionWriteAndIsNotASuccessReceipt() {
+        for (acceptWrite in listOf(false, true)) {
+            val events = mutableListOf<String>()
+            var now = 0L
+            val (p, peer) = fixture(progress = { if (it.percent == 100) events += "data:${it.confirmedBytes}" },
+                writing = { events += "write:$it"; now += 20_000_000_000L }, clockNs = { now })
+            peer.onData = {
+                now += 3_000_000_000L
+                if (!acceptWrite) peer.liveReplyOverride = "FAILpartition is read-only"
+            }
+            val payload = tmp.newFile().also { it.writeBytes(ByteArray(4096)) }
+            val result = p.flashPartitionDetailed("recovery", payload)
+            assertEquals(listOf("data:4096", "write:recovery"), events)
+            assertEquals(acceptWrite, result.success)
+            assertEquals(4096L, result.dataBytesTransferred)
+            if (acceptWrite) assertEquals(3_000_000_000L, result.dataElapsedNs) else
+                assertEquals(FastbootProtocol.FlashFailureKind.PROTOCOL, result.failureKind)
+        }
     }
 
     @Test fun ambiguousCommandSendPublishesOneIncidentAndKeepsTechnicalDetailOffTranscript() {
@@ -423,6 +447,38 @@ class P1IndependentFastbootWireTest {
         runBlocking { withTimeout(8000) { task.finished.await() } }
         shadowOf(Looper.getMainLooper()).idle()
         return task
+    }
+
+    @Test fun quickFlashReceiptFollowsBootloaderVerdictInPersistedResultAndUi() = withQueuePeer { vm, peer ->
+        val img = tmp.newFile("recovery.img").apply { writeBytes(ByteArray(4096)) }
+        for (ok in listOf(false, true)) {
+            peer.onData = { if (!ok) peer.liveReplyOverride = "FAILthe device rejected this partition" }
+            val task = execute(vm) { vm.runFlash("boot_b", img) }
+            val persistent = requireNotNull(vm.lastPersistedOperation(task.id))
+            val shown = requireNotNull(vm.operationProgress.value)
+            assertEquals(ok, shown.success)
+            assertEquals(shown.detail, persistent.detail)
+            assertEquals("Flashing boot_b", persistent.title)
+            if (ok) {
+                assertTrue(shown.detail, "Partition boot_b flashed successfully" in shown.detail)
+                assertTrue(shown.detail, "Image: recovery.img" in shown.detail)
+            } else {
+                assertNull(task.confirmedSuccessMessage)
+                assertTrue(shown.detail, "the device rejected this partition" in shown.detail)
+            }
+        }
+    }
+
+    @Test fun rebootReceiptRequiresOkayAndDoesNotConfirmBoot() = withQueuePeer { vm, peer ->
+        for (ok in listOf(false, true)) {
+            peer.liveReplyOverride = if (ok) "OKAY" else "FAILunsupported"
+            val task = execute(vm) { vm.runFastbootCommand("reboot-recovery") }
+            assertEquals("Reboot to Recovery", task.title)
+            assertEquals(ok, task.confirmedSuccessMessage != null)
+            val ui = requireNotNull(vm.operationProgress.value)
+            assertEquals(ok, ui.success)
+            if (ok) assertEquals("Bootloader accepted the reboot command. Boot not verified.", ui.detail)
+        }
     }
 
     @Test fun replacementOfCheckedWorkspaceNameCannotChangeWireBytes() = withQueuePeer { vm, peer ->
