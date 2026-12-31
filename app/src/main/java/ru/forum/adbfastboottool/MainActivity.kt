@@ -432,6 +432,11 @@ class MainActivity : AppCompatActivity() {
             savedInstanceState?.getBoolean(STATE_FORM_HAS_QUICK) == true,
             savedInstanceState?.getBoolean(STATE_FORM_HAS_MASS) == true)
         viewModelReady = true
+        if (savedInstanceState?.getString(STATE_FORM_OWNER)?.let { it != viewModel.formOwner } == true) {
+            massPicker = MassPickerGate.restore(null)
+            (supportFragmentManager.findFragmentByTag(MassFlashImageMappingDialog.RESULT_KEY) as? MassFlashImageMappingDialog)
+                ?.dismissAllowingStateLoss()
+        }
         if (savedInstanceState == null) restoreTerminalDraft()
         findViewById<TextView>(R.id.btnTerminalSessions).apply {
             updateSessionNumber()
@@ -454,10 +459,11 @@ class MainActivity : AppCompatActivity() {
         }
         updateOtgStatus()
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
-        sideloadReselectRequired = savedInstanceState?.getBoolean(STATE_SIDELOAD_RESELECT) == true
-        sideloadPickerOpen = savedInstanceState?.getBoolean(STATE_SIDELOAD_PICKER_OPEN) == true
+        val sameFormOwner = savedInstanceState?.getString(STATE_FORM_OWNER) == viewModel.formOwner
+        sideloadReselectRequired = sameFormOwner && savedInstanceState?.getBoolean(STATE_SIDELOAD_RESELECT) == true
+        sideloadPickerOpen = sameFormOwner && savedInstanceState?.getBoolean(STATE_SIDELOAD_PICKER_OPEN) == true
         discardOutstandingSideloadResult = sideloadPickerOpen && savedInstanceState?.getBoolean(STATE_SIDELOAD_DISCARD_PICKER) == true
-        restoreSideloadSelection(savedInstanceState)
+        restoreSideloadSelection(if (sameFormOwner) savedInstanceState else null)
         viewModel.installedSideloadChoice.observe(this) { used ->
             if ((selectedSideloadSource as? FirmwareSource.SafDocument)?.sideloadChoice?.id == used ||
                 pendingSideloadReview?.id == used) discardSideloadSelection()
@@ -626,8 +632,8 @@ class MainActivity : AppCompatActivity() {
         registerAdbPushDocumentLauncher()
         // Fixed registry key: new pickers must not renumber any #1042 request.
         registerOneShotImagePicker()
-        quickPickerOutstanding = savedInstanceState?.getBoolean("quick_picker_open") == true
-        discardQuickPickerResult = savedInstanceState?.getBoolean("quick_picker_discard") == true
+        quickPickerOutstanding = sameFormOwner && savedInstanceState?.getBoolean("quick_picker_open") == true
+        discardQuickPickerResult = quickPickerOutstanding && savedInstanceState?.getBoolean("quick_picker_discard") == true
         homeDetailsExpanded = savedInstanceState?.getBoolean(STATE_HOME_DETAILS_EXPANDED) == true
         unlockOptionsExpanded = savedInstanceState?.getBoolean(STATE_UNLOCK_OPTIONS) == true
         setupButtons()
@@ -2360,7 +2366,7 @@ class MainActivity : AppCompatActivity() {
         sideloadReselectRequired = false
         pendingSideloadReview = restoring
         documentLoads.readChecked("sideload", uri, { info, _, signal ->
-            val display = WorkspaceImportNaming.sanitizeImportedFileName(
+            val display = WorkspaceImportNaming.sourceDisplayName(
                 info.name ?: getString(R.string.rev12_sideload_unnamed))
             val source = FirmwareSource.SafDocument(uri, display, info.bytes)
             try {
@@ -2569,7 +2575,7 @@ class MainActivity : AppCompatActivity() {
         } else Toast.makeText(this, R.string.document_reading_metadata, Toast.LENGTH_SHORT).show()
         documentLoads.read(key, uri) { metadata, grant ->
             if (!grant) viewModel.log(getString(R.string.rev24_source_transient))
-            val name = WorkspaceImportNaming.sanitizeImportedFileName(metadata.name ?: getString(R.string.rev13_unnamed_image))
+            val name = WorkspaceImportNaming.sourceDisplayName(metadata.name ?: getString(R.string.rev13_unnamed_image))
             ready(FirmwareSource.SafDocument(uri, name, metadata.bytes))
             renderFlashActions()
         }
@@ -4440,7 +4446,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.saf_image_read_failed, Toast.LENGTH_LONG).show()
             }
         }) { metadata, _ ->
-            val name = WorkspaceImportNaming.sanitizeImportedFileName(metadata.name ?: getString(R.string.rev13_unnamed_image))
+            val name = WorkspaceImportNaming.sourceDisplayName(metadata.name ?: getString(R.string.rev13_unnamed_image))
             val source = FirmwareSource.SafDocument(uri, name, metadata.bytes)
             lifecycleScope.launch {
                 try {

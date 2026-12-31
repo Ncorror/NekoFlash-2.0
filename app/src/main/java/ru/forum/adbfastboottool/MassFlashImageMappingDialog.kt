@@ -118,7 +118,7 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
                             val grant = runCatching {
                                 resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }.isSuccess
-                            WorkspaceImportNaming.sanitizeImportedFileName(name) to grant
+                            WorkspaceImportNaming.sourceDisplayName(name) to grant
                         }
                     }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
