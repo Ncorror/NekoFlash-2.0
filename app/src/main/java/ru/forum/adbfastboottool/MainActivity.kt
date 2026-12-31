@@ -158,11 +158,15 @@ class MainActivity : AppCompatActivity() {
     // Selection is independent from execution: picking a ZIP never sends ADB writes.
     private var quickSlotIndex = 0
     private var selectedSideloadSource: FirmwareSource? = null
+    private var sideloadPickerOpen = false
     private var sideloadReselectRequired = false
     private val oneShotReview by lazy { androidx.lifecycle.ViewModelProvider(this)[OneShotImageReview::class.java] }
     private lateinit var oneShotImageLauncher: ActivityResultLauncher<Intent>
     private var quickPickerOutstanding = false
     private var discardQuickPickerResult = false
+    private var sideloadProblem: SideloadPackage.Problem? = null
+    // Also retained while the original task is revalidating its choice after rotation.
+    private var pendingSideloadReview: SideloadPackage.Choice? = null
     private lateinit var quickImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massBatchImageLauncher: ActivityResultLauncher<Array<String>>
@@ -430,7 +434,12 @@ class MainActivity : AppCompatActivity() {
         updateOtgStatus()
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
         sideloadReselectRequired = savedInstanceState?.getBoolean(STATE_SIDELOAD_RESELECT) == true
-        selectedSideloadSource = restoreSideloadSelection(savedInstanceState)
+        sideloadPickerOpen = savedInstanceState?.getBoolean(STATE_SIDELOAD_PICKER_OPEN) == true
+        restoreSideloadSelection(savedInstanceState)
+        viewModel.installedSideloadChoice.observe(this) { used ->
+            if ((selectedSideloadSource as? FirmwareSource.SafDocument)?.sideloadChoice?.id == used ||
+                pendingSideloadReview?.id == used) discardSideloadSelection()
+        }
         // Android can restore a Bundle from a dead process. Its dismissal,
         // cancel and progress state belong exclusively to the old session.
         val sameOperationSession = operationSessionId != null &&
@@ -704,18 +713,20 @@ class MainActivity : AppCompatActivity() {
             })
         }
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
+        outState.putBoolean(STATE_SIDELOAD_PICKER_OPEN, sideloadPickerOpen)
         outState.putBoolean(STATE_SIDELOAD_RESELECT, sideloadReselectRequired)
         outState.putBoolean("quick_picker_open", quickPickerOutstanding)
         outState.putBoolean("quick_picker_discard", discardQuickPickerResult)
         outState.putInt("quick_slot", quickSlotIndex)
-        (selectedSideloadSource as? FirmwareSource.WorkspaceFile)?.let {
-            outState.putString("sideload_workspace_name", it.file.name)
-        }
         (selectedSideloadSource as? FirmwareSource.SafDocument)?.let { source ->
             outState.putString(STATE_SIDELOAD_URI, source.uri.toString())
-            outState.putString(STATE_SIDELOAD_NAME, source.displayName)
-            source.sizeHint?.let { outState.putLong(STATE_SIDELOAD_SIZE, it) }
         }
+        ((selectedSideloadSource as? FirmwareSource.SafDocument)?.sideloadChoice ?: pendingSideloadReview)?.let {
+            outState.putString(STATE_SIDELOAD_CHOICE, it.id)
+            outState.putString(STATE_SIDELOAD_HASH, it.review.directoryHash)
+            outState.putLong(STATE_SIDELOAD_SIZE, it.review.bytes)
+        }
+        sideloadProblem?.let { outState.putString(STATE_SIDELOAD_ERROR, it.name) }
         outState.putBoolean(STATE_HOME_DETAILS_EXPANDED, homeDetailsExpanded)
         outState.putBoolean(STATE_UNLOCK_OPTIONS, unlockOptionsExpanded)
         outState.putString(STATE_SELECTED_WINDOW, selectedWindow)
@@ -808,21 +819,12 @@ class MainActivity : AppCompatActivity() {
 
         // Selection and execution are separate: the picker is NEVER a flash trigger.
         findViewById<Button>(R.id.btnAdbSideload).setOnClickListener {
-            chooseImageSource(document = { startDirectSideloadFilePicker() }, workspace = {
-                showFileSelector(zipOnly = true) { file ->
-                    getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE).edit { clear() }
-                    documentLoads.cancel("sideload")
-                    selectedSideloadSource = FirmwareSource.WorkspaceFile(file)
-                    sideloadReselectRequired = false
-                    updateSideloadSelectionUi()
-                    viewModel.log(getString(R.string.rev12_sideload_source_selected, file.name))
-                }
-            }, sideload = true)
+            startDirectSideloadFilePicker()
         }
         findViewById<Button>(R.id.btnStartAdbSideload).setOnClickListener {
             startSelectedSideloadWithConfirmation()
         }
-        findViewById<Button>(R.id.btnClearSideloadSelection).setOnClickListener {
+        findViewById<View>(R.id.btnClearSideloadSelection).setOnClickListener {
             clearSideloadSelection()
         }
         updateSideloadSelectionUi()
@@ -2293,6 +2295,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun registerDirectSideloadLauncher() {
         sideloadZipLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (!sideloadPickerOpen) return@registerForActivityResult // cleared while picker was outstanding
+            sideloadPickerOpen = false
             if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
             val uri = result.data?.data ?: run {
                 viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev12_sideload_no_uri))
@@ -2303,88 +2307,90 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readSideloadChoice(uri: Uri) {
-        documentLoads.read("sideload", uri) { metadata, persistentGrant ->
-            val display = WorkspaceImportNaming.sanitizeImportedFileName(
-                metadata.name ?: getString(R.string.rev12_sideload_unnamed))
-            if (!display.endsWith(".zip", ignoreCase = true)) viewModel.log(getString(R.string.layout_sideload_zip_required))
-            val size = metadata.bytes
-            if (size != null && size <= 0L) {
-                Toast.makeText(this, R.string.layout_sideload_empty_zip, Toast.LENGTH_LONG).show()
-                updateSideloadSelectionUi()
-                return@read
-            }
-            if (!persistentGrant) viewModel.logFileOnly("SAF selected ZIP has only temporary permission")
-            val source = FirmwareSource.SafDocument(uri, display, size)
-            sideloadReselectRequired = false
-            selectedSideloadSource = source
-            // Persist only if the SAF permission actually survives app restarts.
-            // Never restore a stale URI and accidentally choose a different ZIP.
-            val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
-            prefs.edit {
-                clear()
-                if (persistentGrant) {
-                    putString(SIDELOAD_SELECTED_URI, uri.toString())
-                    putString(SIDELOAD_SELECTED_NAME, display)
-                    size?.let { putLong(SIDELOAD_SELECTED_SIZE, it) }
-                }
-            }
-            updateSideloadSelectionUi()
-            viewModel.log(getString(R.string.rev12_sideload_source_selected, display))
-        }
-        updateSideloadSelectionUi()
-        // Selecting a document must never start a transfer.
+        readSideloadChoice(uri, null)
     }
 
-    private fun restoreSideloadSelection(savedInstanceState: Bundle?): FirmwareSource? {
-        savedInstanceState?.getString("sideload_workspace_name")?.let { name ->
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), folderName)
-            val file = File(dir, name)
-            if (name == file.name && name.endsWith(".zip", true) && file.isFile && file.canRead() && file.length() > 0) {
-                sideloadReselectRequired = false
-                return FirmwareSource.WorkspaceFile(file)
-            }
-            sideloadReselectRequired = true
-            return null
-        }
-        val prefs = getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE)
-        val activityUri = savedInstanceState?.getString(STATE_SIDELOAD_URI)
-        val persistedUri = prefs.getString(SIDELOAD_SELECTED_URI, null)
-        val savedUri = activityUri ?: persistedUri ?: return null
-        val uri = savedUri.toUri()
-        // A restored Bundle can outlive a temporary SAF grant. Retain the ZIP
-        // only if Android still grants access. Never open the package on the UI thread.
-        val hasPersistentGrant = try {
-            contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
-        } catch (_: SecurityException) {
-            null
-        }
-        val hasTemporaryGrant = activityUri != null && hasPersistentGrant != true &&
-            checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
-        if (hasPersistentGrant != true && !hasTemporaryGrant) {
-            if (hasPersistentGrant == false && savedUri == persistedUri) prefs.edit { clear() }
-            sideloadReselectRequired = true
-            return null
-        }
-        // Never mix the name or byte count of a different document into a restored selection.
-        val display = (if (activityUri != null) savedInstanceState?.getString(STATE_SIDELOAD_NAME)
-            else prefs.getString(SIDELOAD_SELECTED_NAME, null))?.takeIf { it.isNotBlank() } ?: return null
-        val size = (if (activityUri != null) savedInstanceState?.getLong(STATE_SIDELOAD_SIZE)
-            else prefs.getLong(SIDELOAD_SELECTED_SIZE, 0L))?.takeIf { it > 0L }
-        sideloadReselectRequired = false
-        return FirmwareSource.SafDocument(uri, display, size)
-    }
-
-    // Clear only the app's stored choice. Never delete the original SAF ZIP or
-    // revoke its document permission: other screens may still reference this URI.
-    private fun clearSideloadSelection() {
-        if ((selectedSideloadSource == null && !documentLoads.loading("sideload")) || viewModel.operationActive.value == true) return
-        documentLoads.cancel("sideload")
-        sideloadReselectRequired = false
+    private fun readSideloadChoice(uri: Uri, restoring: SideloadPackage.Choice?) {
         selectedSideloadSource = null
-        getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE).edit { clear() }
+        sideloadProblem = null
+        sideloadReselectRequired = false
+        pendingSideloadReview = restoring
+        documentLoads.readChecked("sideload", uri, { info, _, signal ->
+            val display = WorkspaceImportNaming.sanitizeImportedFileName(
+                info.name ?: getString(R.string.rev12_sideload_unnamed))
+            val source = FirmwareSource.SafDocument(uri, display, info.bytes)
+            try {
+                SideloadPackage.checkName(display)
+                if (info.bytes == 0L) throw SideloadPackage.Invalid(SideloadPackage.Problem.EMPTY)
+                val review = source.open(contentResolver, signal).use { fd ->
+                    SideloadPackage.inspect(display, info.bytes, fd, signal::throwIfCanceled)
+                }
+                if (restoring != null && review != restoring.review)
+                    throw SideloadPackage.Invalid(SideloadPackage.Problem.CHANGED)
+                val choice = restoring ?: SideloadPackage.Choice(java.util.UUID.randomUUID().toString(), review)
+                source.copy(sizeHint = review.bytes, sideloadChoice = choice) to null
+            } catch (e: SideloadPackage.Invalid) {
+                null to e.problem
+            } catch (e: Exception) {
+                signal.throwIfCanceled()
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                viewModel.logFileOnly("Sideload input could not be opened/read: ${e.javaClass.simpleName}")
+                null to SideloadPackage.Problem.UNREADABLE
+            }
+        }) { (source, problem) ->
+            pendingSideloadReview = null
+            if (source != null && source.sideloadChoice?.id == viewModel.installedSideloadChoice.value) {
+                discardSideloadSelection()
+                return@readChecked
+            }
+            selectedSideloadSource = source
+            sideloadProblem = problem
+            if (source != null) viewModel.log(getString(R.string.rev12_sideload_source_selected, source.displayName))
+            else if (problem != null) viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(problem.label))
+            updateSideloadSelectionUi()
+        }
         updateSideloadSelectionUi()
+    }
+
+    private fun restoreSideloadSelection(savedInstanceState: Bundle?) {
+        // Migrate only the pre-Stage-5 UI preference. The attempt-bound recovery journal
+        // is separate, and the original document/grant can belong to other operations.
+        if (savedInstanceState == null) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                getSharedPreferences(SIDELOAD_SELECTION_PREFS, Context.MODE_PRIVATE).edit { clear() }
+            }
+            return
+        }
+        sideloadProblem = savedInstanceState.getString(STATE_SIDELOAD_ERROR)?.let { tag ->
+            SideloadPackage.Problem.entries.find { it.name == tag }
+        }
+        val uri = savedInstanceState.getString(STATE_SIDELOAD_URI)?.toUri()
+        val id = savedInstanceState.getString(STATE_SIDELOAD_CHOICE)
+        val hash = savedInstanceState.getString(STATE_SIDELOAD_HASH)
+        val size = savedInstanceState.getLong(STATE_SIDELOAD_SIZE)
+        if (id != null && hash != null && size > 0) {
+            pendingSideloadReview = SideloadPackage.Choice(id, SideloadPackage.Review(size, hash))
+            if (uri?.scheme == "content") readSideloadChoice(uri, pendingSideloadReview)
+        } else if (uri != null || savedInstanceState.containsKey("sideload_workspace_name")) {
+            // Old Bundles did not carry a validated receipt; never auto-admit them.
+            sideloadReselectRequired = true
+        }
+    }
+
+    private fun clearSideloadSelection() {
+        if (viewModel.operationActive.value == true) return
+        discardSideloadSelection()
         viewModel.log(getString(R.string.layout_sideload_selection_cleared))
+    }
+
+    private fun discardSideloadSelection() {
+        sideloadPickerOpen = false
+        documentLoads.cancel("sideload")
+        selectedSideloadSource = null
+        pendingSideloadReview = null
+        sideloadReselectRequired = false
+        sideloadProblem = null
+        updateSideloadSelectionUi()
     }
 
     private fun updateSideloadSelectionUi() {
@@ -2393,6 +2399,7 @@ class MainActivity : AppCompatActivity() {
         bindFirmwarePicker(findViewById(R.id.btnAdbSideload), source?.displayName, R.string.layout_choose_zip_sideload)
         val detail = when {
             checking -> getString(R.string.document_reading_metadata)
+            sideloadProblem != null -> getString(requireNotNull(sideloadProblem).label)
             source == null -> getString(if (sideloadReselectRequired) R.string.sideload_reselect else R.string.layout_sideload_no_file)
             else -> {
                 val size = source.sizeHint?.takeIf { it > 0 }?.let { imageSize(it) }
@@ -2403,13 +2410,13 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.tvSideloadSelectedZip).apply {
             text = detail
-            setTextColor(getColor(if (sideloadReselectRequired) R.color.log_warning else R.color.text_secondary))
+            setTextColor(getColor(if (sideloadReselectRequired || sideloadProblem != null) R.color.log_warning else R.color.text_secondary))
         }
-        findViewById<Button>(R.id.btnClearSideloadSelection).apply {
-            isVisible = source != null || checking
+        findViewById<View>(R.id.btnClearSideloadSelection).apply {
+            isVisible = source != null || checking || sideloadReselectRequired || sideloadProblem != null
             isEnabled = isVisible && viewModel.operationActive.value != true
         }
-        val canStart = !checking && source != null && viewModel.operationActive.value != true &&
+        val canStart = !checking && (source as? FirmwareSource.SafDocument)?.sideloadChoice != null && viewModel.operationActive.value != true &&
             viewModel.adbProtocol?.let { it.isConnected && it.peerMode == AdbProtocol.PeerMode.SIDELOAD } == true &&
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB &&
             viewModel.adbPeerMode.value == AdbProtocol.PeerMode.SIDELOAD
@@ -2427,7 +2434,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun startSelectedSideloadWithConfirmation() {
         if (documentLoads.loading("sideload")) return
-        val source = selectedSideloadSource ?: return
+        val source = selectedSideloadSource as? FirmwareSource.SafDocument ?: return
+        if (source.sideloadChoice == null) return
         val protocol = viewModel.adbProtocol
         if (protocol?.isConnected != true || protocol.peerMode != AdbProtocol.PeerMode.SIDELOAD ||
             viewModel.operationActive.value == true ||
@@ -2469,7 +2477,7 @@ class MainActivity : AppCompatActivity() {
             type = "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
                 "application/zip", "application/x-zip-compressed",
-                "application/octet-stream", "*/*"
+                "application/octet-stream"
             ))
             addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -2477,8 +2485,10 @@ class MainActivity : AppCompatActivity() {
             )
         }
         try {
+            sideloadPickerOpen = true
             sideloadZipLauncher.launch(intent)
         } catch (error: Exception) {
+            sideloadPickerOpen = false
             viewModel.log(
                 DiagnosticLogPolicy.Level.ERROR,
                 getString(R.string.rev11_picker_open_failed, error.message ?: error.javaClass.simpleName)
@@ -2521,7 +2531,7 @@ class MainActivity : AppCompatActivity() {
             val data = Intent().setData(uri)
             when {
                 key == "quick" -> readImageSelection(key, data, ::publishQuickChoice)
-                key == "sideload" -> readSideloadChoice(uri)
+                key == "sideload" -> readSideloadChoice(uri, pendingSideloadReview)
                 // Old (1042) metadata entries are not consent to silently queue a source.
                 // New forms restore the mapping DialogFragment, never a pending write.
             }
@@ -6136,15 +6146,15 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_LANGUAGE_TAG = "language_tag"
         private const val PREF_LAST_WINDOW = "last_window"
         private const val SIDELOAD_SELECTION_PREFS = "sideload_selected_document"
-        private const val SIDELOAD_SELECTED_URI = "uri"
-        private const val SIDELOAD_SELECTED_NAME = "name"
-        private const val SIDELOAD_SELECTED_SIZE = "size"
+        private const val STATE_SIDELOAD_PICKER_OPEN = "sideload_picker_open"
         private const val STATE_SIDELOAD_URI = "sideload_source_uri"
         private const val STATE_SIDELOAD_RESELECT = "sideload_reselect"
         private const val STATE_FORM_OWNER = "stage5.form.owner"
         private const val STATE_FORM_HAS_QUICK = "stage5.form.quick"
         private const val STATE_FORM_HAS_MASS = "stage5.form.mass"
-        private const val STATE_SIDELOAD_NAME = "sideload_source_name"
+        private const val STATE_SIDELOAD_CHOICE = "sideload_choice_id"
+        private const val STATE_SIDELOAD_ERROR = "sideload_choice_error"
+        private const val STATE_SIDELOAD_HASH = "sideload_review_hash"
         private const val STATE_SIDELOAD_SIZE = "sideload_source_size"
         private const val STATE_HOME_DETAILS_EXPANDED = "home_details_expanded"
         private const val STATE_UNLOCK_OPTIONS = "unlock_options_expanded"

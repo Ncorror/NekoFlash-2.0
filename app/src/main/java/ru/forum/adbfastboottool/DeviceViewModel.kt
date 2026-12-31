@@ -293,7 +293,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val boundary: RecoveryLogBoundary?,
         val transferFinished: Boolean,
         val sourceRecovery: SideloadRecoveryTransitionPolicy.Identity?,
-        val recoveryTransitionObserved: Boolean
+        val recoveryTransitionObserved: Boolean,
+        val choiceId: String?
     )
 
     private data class PreparedRecoveryLog(
@@ -303,6 +304,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     @Volatile private var preparedRecoveryLog: PreparedRecoveryLog? = null
+    private val _installedSideloadChoice = MutableLiveData<String>()
+    internal val installedSideloadChoice: LiveData<String> = _installedSideloadChoice
     @Volatile private var sideloadGuiAttemptId: String? = null
 
     private fun text(resId: Int, vararg args: Any): String =
@@ -3710,12 +3713,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }?.boundary
         val attempt = PendingSideloadVerification(
             UUID.randomUUID().toString(), source.displayName, source.sizeHint ?: -1L,
-            serial, now, boundary, false, sourceRecovery, false
+            serial, now, boundary, false, sourceRecovery, false, (source as? FirmwareSource.SafDocument)?.sideloadChoice?.id
         )
         sideloadGuiAttemptId = attempt.attemptId
         @Suppress("UseKtx")
         val saved = sideloadVerificationPrefs().edit().clear()
             .putString(SIDELOAD_VERIFY_ATTEMPT_ID, attempt.attemptId)
+            .putString(SIDELOAD_VERIFY_CHOICE_ID, attempt.choiceId)
             .putString(SIDELOAD_VERIFY_PACKAGE, attempt.packageName)
             .putLong(SIDELOAD_VERIFY_PACKAGE_SIZE, attempt.packageSize)
             .putString(SIDELOAD_VERIFY_SERIAL, serial)
@@ -3767,7 +3771,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     prefs.getInt(SIDELOAD_VERIFY_RECOVERY_PID, -1)
                 )
             },
-            recoveryTransitionObserved = prefs.getBoolean(SIDELOAD_VERIFY_RECOVERY_CHANGED, false)
+            recoveryTransitionObserved = prefs.getBoolean(SIDELOAD_VERIFY_RECOVERY_CHANGED, false),
+            choiceId = prefs.getString(SIDELOAD_VERIFY_CHOICE_ID, null)
         )
     }
 
@@ -3887,6 +3892,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         when (verification.verdict) {
             RecoveryInstallVerifier.Verdict.SUCCESS -> {
                 clearPendingSideloadVerification(pending.attemptId)
+                pending.choiceId?.let(_installedSideloadChoice::postValue)
                 log(text(R.string.notice_recovery_ok, verification.message))
                 publishSideloadRecoveryVerdict(
                     pending.attemptId,
@@ -4016,7 +4022,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val attempt = persistPendingSideloadVerification(source, proto)
             var awaitingVerdict = false
             try {
-                when (val result = proto.sideloadZip(source, getApplication<Application>().contentResolver)) {
+                val review = (source as? FirmwareSource.SafDocument)?.sideloadChoice?.review
+                val result = try {
+                    proto.sideloadZip(source, getApplication<Application>().contentResolver) { fd, stopped ->
+                        val actual = SideloadPackage.inspect(source.displayName, source.sizeHint, fd) {
+                            if (stopped()) throw CancellationException("Sideload validation stopped")
+                        }
+                        if (review != null && review != actual) throw SideloadPackage.Invalid(SideloadPackage.Problem.CHANGED)
+                    }
+                } catch (e: SideloadPackage.Invalid) {
+                    failOperation(text(e.problem.label))
+                } catch (e: IOException) {
+                    logFileOnly("Sideload input preflight: ${e.javaClass.simpleName}")
+                    failOperation(text(R.string.rev12_sideload_saf_unsupported))
+                }
+                when (result) {
                     AdbProtocol.SideloadResult.TransferComplete -> {
                         markSideloadTransferFinished(attempt.attemptId)
                         awaitingVerdict = true
@@ -4450,6 +4470,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         private const val MI_UNLOCK_VERIFY_EXPECTED_UNLOCKED = "expected_unlocked"
         private const val MI_UNLOCK_VERIFY_OPERATION_LABEL = "operation_label"
         private const val MI_UNLOCK_VERIFY_CREATED_AT = "created_at"
+        private const val SIDELOAD_VERIFY_CHOICE_ID = "choice_id"
         private const val SIDELOAD_VERIFY_PACKAGE = "package_name"
         private const val SIDELOAD_VERIFY_PACKAGE_SIZE = "package_size"
         private const val SIDELOAD_VERIFY_ATTEMPT_ID = "attempt_id"

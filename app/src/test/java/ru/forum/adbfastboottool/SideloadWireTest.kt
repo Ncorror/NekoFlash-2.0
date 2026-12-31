@@ -3,12 +3,54 @@ package ru.forum.adbfastboottool
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 
 /** Runs the production sideload service against a real loopback ADB/TLS fake Recovery. */
 class SideloadWireTest : WirelessDaemonFixture() {
+    @Test fun preflightRejectsBeforeOpenAndRecoveryReceivesTheDescriptorThatWasChecked() {
+        val original = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zip ->
+                zip.putNextEntry(ZipEntry("META-INF/com/google/android/update-binary"))
+                zip.write("dummy recovery fixture".toByteArray())
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        val file = temporary.newFile("update.zip").apply { writeText("not a ZIP file") }
+        val source = FirmwareSource.WorkspaceFile(file)
+        withWirelessServer(banner = "sideload::", serve = { input, out ->
+            val opened = input.readPacket()
+            assertEquals("sideload-host:${original.size}:65536\u0000", opened.payload)
+            val id = opened.arg0
+            out.sendPacket("OKAY", 7, id)
+            out.sendPacket("WRTE", 7, id, "00000000")
+            assertEquals("OKAY", input.readPacket().command)
+            assertArrayEquals(original, input.readPacket().rawPayload)
+            out.sendPacket("OKAY", 7, id)
+            out.sendPacket("WRTE", 7, id, "DONEDONE")
+            assertEquals("OKAY", input.readPacket().command)
+            assertEquals("CLSE", input.readPacket().command)
+        }) { host, port ->
+            val p = AdbProtocol(AdbKeyStore(temporary.newFolder()) {}, host, port, {}, rawShellLogsDir = temporary.newFolder())
+            try {
+                assertTrue(p.connect())
+                assertThrows(SideloadPackage.Invalid::class.java) {
+                    p.sideloadZip(source) { fd, _ -> SideloadPackage.inspect(file.name, null, fd) }
+                }
+                file.writeBytes(original)
+                val result = p.sideloadZip(source) { fd, _ ->
+                    SideloadPackage.inspect(file.name, original.size.toLong(), fd)
+                    assertTrue(file.renameTo(java.io.File(file.parentFile, "reviewed.zip")))
+                    file.writeText("a different object at the same path")
+                }
+                assertEquals(AdbProtocol.SideloadResult.TransferComplete, result)
+            } finally { p.disconnect() }
+        }
+    }
+
     @Test fun smallAndLargeMaxdataPreserveFuseBlocksAndPartialTail() {
         for (limit in listOf(4096, 65536)) {
             val file = temporary.newFile()

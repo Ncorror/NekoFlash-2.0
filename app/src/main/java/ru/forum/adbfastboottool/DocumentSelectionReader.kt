@@ -61,19 +61,25 @@ internal class DocumentSelectionReader(private val scope: CoroutineScope, privat
     }
     fun close() = pending.keys.toList().forEach(::cancel)
     fun read(key: String, uri: Uri, failed: ((Exception) -> Unit)? = null, ready: (DocumentInfo, Boolean) -> Unit) {
+        readChecked(key, uri, { info, grant, _ -> info to grant }, failed) { (info, grant) -> ready(info, grant) }
+    }
+    /** Optional IO validation is part of the same cancellable, generation-fenced selection. */
+    fun <T> readChecked(key: String, uri: Uri, check: (DocumentInfo, Boolean, CancellationSignal) -> T,
+                        failed: ((Exception) -> Unit)? = null, ready: (T) -> Unit) {
         cancel(key)
         val current = Request(uri)
         pending[key] = current
         current.job = scope.launch {
             try {
-                val (info, grant) = try { withContext(Dispatchers.IO) {
+                val checked = try { withContext(Dispatchers.IO) {
                     try {
                         val metadata = queryDocumentInfo(resolver, uri, current.signal)
                         current.signal.throwIfCanceled()
                         ensureActive()
-                        metadata to runCatching {
+                        val grant = runCatching {
                             resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }.isSuccess
+                        check(metadata, grant, current.signal)
                     } catch (error: OperationCanceledException) {
                         // Android's OperationCanceledException is not a coroutine
                         // cancellation. A normal SAF stop can otherwise escape a
@@ -95,7 +101,7 @@ internal class DocumentSelectionReader(private val scope: CoroutineScope, privat
                 }
                 if (pending[key] === current) {
                     pending.remove(key)
-                    ready(info, grant)
+                    ready(checked)
                 }
             } finally {
                 if (pending[key] === current) pending.remove(key)

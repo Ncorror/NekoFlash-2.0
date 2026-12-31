@@ -646,7 +646,8 @@ class AdbProtocol private constructor(
 
     internal fun sideloadZip(
         source: FirmwareSource,
-        resolver: android.content.ContentResolver? = null
+        resolver: android.content.ContentResolver? = null,
+        validateOpened: ((FirmwareSource.Opened, () -> Boolean) -> Unit)? = null
     ): SideloadResult {
         if (!isConnected) {
             return SideloadResult.Failed(SideloadFailureKind.TRANSPORT, "No ADB connection")
@@ -675,6 +676,21 @@ class AdbProtocol private constructor(
             return SideloadResult.Failed(SideloadFailureKind.FILE, "ZIP is empty or has unknown length")
         }
 
+        // A GUI-reviewed document can change between picker and transfer. Inspect this exact
+        // open descriptor before the first A_OPEN; never reopen it after validation.
+        if (validateOpened != null) {
+            var validated = false
+            try {
+                validateOpened(opened) { cancelled }
+                validated = true
+            } catch (stop: CancellationException) {
+                if (!cancelled) throw stop
+                return if (isConnected) SideloadResult.Cancelled
+                       else SideloadResult.Failed(SideloadFailureKind.TRANSPORT, "ADB transport disconnected during package validation")
+            } finally {
+                if (!validated) opened.close()
+            }
+        }
         if (cancelled) return opened.use {
             if (isConnected) SideloadResult.Cancelled
             else SideloadResult.Failed(SideloadFailureKind.TRANSPORT, "ADB transport disconnected before sideload OPEN")
