@@ -1,0 +1,131 @@
+package ru.forum.adbfastboottool
+
+import android.app.Activity
+import android.app.Application
+import android.content.Intent
+import android.os.Looper
+import android.view.View
+import android.widget.TextView
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+
+/**
+ * Acceptance tests against public UI interactions and the process session, not a second
+ * implementation of the UI's rules. No fake or real USB peer, no service submission.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class Stage5IndependentFormTest {
+    private val app: Application get() = RuntimeEnvironment.getApplication()
+    private val vm: DeviceViewModel get() = DeviceSessionStore.get(app)
+
+    private fun until(description: String, ok: () -> Boolean) {
+        val deadline = System.nanoTime() + 8_000_000_000L
+        do {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (ok()) return
+            Thread.sleep(8)
+        } while (System.nanoTime() < deadline)
+        fail(description)
+    }
+
+    private fun expectPicker(a: MainActivity, view: View, multiple: Boolean = false): Int {
+        assertTrue("offline selection is accessible", view.isEnabled)
+        assertTrue("picker field accepts click", view.performClick())
+        shadowOf(Looper.getMainLooper()).idle()
+        val launched = checkNotNull(shadowOf(a).nextStartedActivityForResult) {
+            "The field must open SAF directly, without a second source-selection dialog"
+        }
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, launched.intent.action)
+        assertTrue(launched.intent.hasCategory(Intent.CATEGORY_OPENABLE))
+        assertEquals(multiple, launched.intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
+        return launched.requestCode
+    }
+
+    private fun boot() = Robolectric.buildActivity(MainActivity::class.java).setup()
+    private fun prep() { RobolectricStorageFixture.installPrimaryExternalDirectory(); OnboardingGate.complete() }
+    private fun clean() {
+        DeviceSessionStore.viewModelStore.clear()
+        DeviceSessionStore.checkpointWriter.barrier()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun cancelSystemQuickPickerPreservesTheExactSourceAndClearSurvivesRecreation() {
+        prep()
+        val screen = boot()
+        val file = File.createTempFile("verified-", ".img", app.filesDir).apply { writeBytes(ByteArray(4096){0x47}) }
+        val original = file.readBytes()
+        try {
+            val a = screen.get()
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(file))
+            until("selection ready") { vm.currentQuickFlashSelection()?.displayName == file.name }
+            val picker = a.findViewById<TextView>(R.id.btnQuickSelectImage)
+            val rc = expectPicker(a, picker)
+            assertTrue(a.activityResultRegistry.dispatchResult(rc, Activity.RESULT_CANCELED, null))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(file.name, picker.text.toString())
+            // Dynamic lookup lets this same contract compile and run (RED) against #1042.
+            val clear = a.resources.getIdentifier("btnQuickClearImage", "id", a.packageName)
+            assertNotEquals("accessible clear control in Quick", 0, clear)
+            assertTrue(a.findViewById<View>(clear).performClick())
+            until("state/metadata must be empty") { vm.quickFlashSource.value?.selection == null }
+            screen.recreate()
+            until("clear survives recreation") {
+                val b = screen.get()
+                file.name != b.findViewById<TextView>(R.id.btnQuickSelectImage).text.toString() &&
+                    !b.findViewById<View>(R.id.btnQuickExecute).isEnabled && vm.quickFlashSource.value?.selection == null
+            }
+            assertArrayEquals("clear never unlinks or truncates source", original, file.readBytes())
+            assertFalse(vm.operationActive.value == true)
+        } finally { screen.pause().stop().destroy(); clean(); file.delete() }
+    }
+
+    @Test fun sideloadDirectPickerCancelDoesNotAdmitAnyOfflineTransfer() {
+        prep(); val screen = boot()
+        try {
+            val a = screen.get()
+            val rc = expectPicker(a, a.findViewById(R.id.btnAdbSideload))
+            assertTrue(a.activityResultRegistry.dispatchResult(rc, Activity.RESULT_CANCELED, null))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(a.findViewById<View>(R.id.btnStartAdbSideload).isEnabled)
+            assertFalse(vm.operationActive.value == true)
+        } finally { screen.pause().stop().destroy(); clean() }
+    }
+
+    @Test fun finishingTheTaskNotBackgroundingItDropsOnlyTemporaryFilesAndQueue() {
+        prep()
+        var screen = boot()
+        val f = File.createTempFile("independent-", ".img", app.filesDir).apply { writeBytes(ByteArray(8192){0x39}) }
+        try {
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(f))
+            vm.addFlashQueueFile("recovery", f)
+            until("both drafts exist") {
+                vm.currentQuickFlashSelection()?.displayName == f.name &&
+                    vm.currentFlashOperationDraft().items.singleOrNull()?.displayName == f.name &&
+                    vm.queueSourceState.value?.saving == false
+            }
+            screen.pause().stop().restart().start().resume().visible()
+            assertEquals(f.name, vm.currentQuickFlashSelection()?.displayName)
+            assertEquals("recovery", vm.currentFlashOperationDraft().items.single().partition)
+            screen.recreate()
+            until("rotation is not a new task") { vm.currentQuickFlashSelection()?.displayName == f.name &&
+                vm.currentFlashOperationDraft().items.singleOrNull()?.partition == "recovery" }
+            screen.get().finish()
+            screen.pause().stop().destroy()
+            // Deliberately keep the process alive. New launcher launches need not restart it.
+            screen = boot()
+            until("fresh task must not revive the finished task's sources") {
+                vm.quickFlashSource.value?.selection == null && vm.currentFlashOperationDraft().items.isEmpty()
+            }
+            assertEquals(8192L, f.length())
+            assertFalse(vm.operationActive.value == true)
+        } finally { screen.pause().stop().destroy(); clean(); f.delete() }
+    }
+}

@@ -49,8 +49,33 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         waitForUi("closing $name") { it.hasWindowFocus() }
     }
 
+    /** SAF owns the top window. A stopped activity cannot post screenshot frames. */
+    private fun systemPicker(name: String, button: Int) {
+        waitForUi("focus before $name") { it.hasWindowFocus() }
+        click(button)
+        // These are the platform DocumentsUI packages on the API 26/34 Google APIs AVDs.
+        // Do not count the app's former chooser, launcher or System UI as a successful pick.
+        val documents = setOf("com.android.documentsui", "com.google.android.documentsui")
+        val end = SystemClock.uptimeMillis() + 15_000
+        while (automation.rootInActiveWindow?.packageName?.toString() !in documents) {
+            check(SystemClock.uptimeMillis() < end) { "System document picker did not open for $name" }
+            SystemClock.sleep(40)
+        }
+        try {
+            AndroidUiCapture.saveDisplay("$name.png")
+        } finally {
+            assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        }
+        val returned = SystemClock.uptimeMillis() + 15_000
+        while (automation.rootInActiveWindow?.packageName?.toString() != instrumentation.targetContext.packageName) {
+            check(SystemClock.uptimeMillis() < returned) { "SAF cancellation did not return to NekoFlash" }
+            SystemClock.sleep(40)
+        }
+        waitForUi("return from $name") { it.hasWindowFocus() }
+    }
+
     fun navigation() {
-        panel("mass-source") { click(R.id.btnMassSelectImage) }
+        systemPicker("mass-source", R.id.btnMassSelectImage)
         panel("mass-slot") { click(R.id.btnMassSlot) }
         lateinit var mapping: MassFlashImageMappingDialog
         scenario.onActivity { activity ->
@@ -67,10 +92,10 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         capture("mass-mapping")
         scenario.onActivity { mapping.dismissNow() }
         click(R.id.btnFastbootSectionQuick)
-        panel("quick-source") { click(R.id.btnQuickSelectImage) }
+        systemPicker("quick-source", R.id.btnQuickSelectImage)
         panel("quick-slots") { click(R.id.btnQuickSlot) }
         click(R.id.tabAdb)
-        panel("sideload-source") { click(R.id.btnAdbSideload) }
+        systemPicker("sideload-source", R.id.btnAdbSideload)
         click(R.id.tabHome)
         click(R.id.cardHomeDeviceInfo)
         capture("home-expanded")
