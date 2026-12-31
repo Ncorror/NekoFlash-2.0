@@ -2,6 +2,7 @@ package ru.forum.adbfastboottool
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -132,6 +133,45 @@ class DocumentSelectionCancellationTest {
                 // The old provider must not re-select or send a ZIP after Clear.
                 assertFalse(start.isEnabled)
                 assertNull(ReflectionHelpers.getField<FirmwareSource?>(activity, "selectedSideloadSource"))
+            } finally { provider.release.countDown(); screen.pause().stop().destroy() }
+        }
+
+    @Test fun outstandingSideloadChooserIsDrainedAfterClearAndCancelPreservesPriorChoice() =
+        withReader { _, provider, _, _, base ->
+            RobolectricStorageFixture.installPrimaryExternalDirectory()
+            OnboardingGate.complete()
+            val screen = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
+            try {
+                val activity = screen.get()
+                val picker = activity.findViewById<android.view.View>(R.id.btnAdbSideload)
+                val clear = activity.findViewById<android.view.View>(R.id.btnClearSideloadSelection)
+                val shadow = shadowOf(activity)
+                assertTrue(picker.performClick())
+                val first = requireNotNull(shadow.nextStartedActivityForResult)
+                assertEquals(Intent.ACTION_OPEN_DOCUMENT, first.intent.action)
+                assertFalse(picker.isEnabled)
+                assertEquals(android.view.View.VISIBLE, clear.visibility)
+                assertTrue(clear.performClick())
+                // A late first result must never fill a second selection. Programmatic
+                // double-clicks also cannot launch another chooser during this interval.
+                picker.performClick()
+                assertNull(shadow.nextStartedActivityForResult)
+                assertTrue(activity.activityResultRegistry.dispatchResult(first.requestCode, android.app.Activity.RESULT_OK,
+                    Intent().setData(Uri.withAppendedPath(base, "late.zip"))))
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(1L, provider.entered.count)
+                assertEquals(android.view.View.GONE, clear.visibility)
+                assertTrue(picker.isEnabled)
+                val selected = FirmwareSource.SafDocument(Uri.withAppendedPath(base, "previous.zip"), "previous.zip", 10L,
+                    SideloadPackage.Choice("previous", SideloadPackage.Review(10L, "fixture")))
+                ReflectionHelpers.setField(activity, "selectedSideloadSource", selected)
+                assertTrue(picker.performClick())
+                val next = requireNotNull(shadow.nextStartedActivityForResult)
+                assertTrue(activity.activityResultRegistry.dispatchResult(next.requestCode,
+                    android.app.Activity.RESULT_CANCELED, null))
+                shadowOf(Looper.getMainLooper()).idle()
+                assertSame(selected, ReflectionHelpers.getField<FirmwareSource?>(activity, "selectedSideloadSource"))
+                assertEquals(1L, provider.entered.count)
             } finally { provider.release.countDown(); screen.pause().stop().destroy() }
         }
 

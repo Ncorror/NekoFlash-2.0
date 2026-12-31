@@ -159,6 +159,7 @@ class MainActivity : AppCompatActivity() {
     private var quickSlotIndex = 0
     private var selectedSideloadSource: FirmwareSource? = null
     private var sideloadPickerOpen = false
+    private var discardOutstandingSideloadResult = false
     private var sideloadReselectRequired = false
     private val oneShotReview by lazy { androidx.lifecycle.ViewModelProvider(this)[OneShotImageReview::class.java] }
     private lateinit var oneShotImageLauncher: ActivityResultLauncher<Intent>
@@ -435,6 +436,7 @@ class MainActivity : AppCompatActivity() {
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
         sideloadReselectRequired = savedInstanceState?.getBoolean(STATE_SIDELOAD_RESELECT) == true
         sideloadPickerOpen = savedInstanceState?.getBoolean(STATE_SIDELOAD_PICKER_OPEN) == true
+        discardOutstandingSideloadResult = sideloadPickerOpen && savedInstanceState?.getBoolean(STATE_SIDELOAD_DISCARD_PICKER) == true
         restoreSideloadSelection(savedInstanceState)
         viewModel.installedSideloadChoice.observe(this) { used ->
             if ((selectedSideloadSource as? FirmwareSource.SafDocument)?.sideloadChoice?.id == used ||
@@ -714,6 +716,7 @@ class MainActivity : AppCompatActivity() {
         }
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
         outState.putBoolean(STATE_SIDELOAD_PICKER_OPEN, sideloadPickerOpen)
+        outState.putBoolean(STATE_SIDELOAD_DISCARD_PICKER, discardOutstandingSideloadResult)
         outState.putBoolean(STATE_SIDELOAD_RESELECT, sideloadReselectRequired)
         outState.putBoolean("quick_picker_open", quickPickerOutstanding)
         outState.putBoolean("quick_picker_discard", discardQuickPickerResult)
@@ -2295,15 +2298,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun registerDirectSideloadLauncher() {
         sideloadZipLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (!sideloadPickerOpen) return@registerForActivityResult // cleared while picker was outstanding
-            sideloadPickerOpen = false
-            if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-            val uri = result.data?.data ?: run {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev12_sideload_no_uri))
-                return@registerForActivityResult
-            }
-            readSideloadChoice(uri)
+            finishSideloadPicker(result.resultCode, result.data?.data)
         }
+    }
+
+    private fun finishSideloadPicker(resultCode: Int, uri: Uri?) {
+        if (!sideloadPickerOpen) return
+        val ignore = discardOutstandingSideloadResult
+        sideloadPickerOpen = false
+        discardOutstandingSideloadResult = false
+        updateSideloadSelectionUi()
+        if (ignore || resultCode != Activity.RESULT_OK) return // cancellation keeps prior choice
+        if (uri == null) {
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev12_sideload_no_uri))
+        } else readSideloadChoice(uri)
     }
 
     private fun readSideloadChoice(uri: Uri) {
@@ -2337,6 +2345,12 @@ class MainActivity : AppCompatActivity() {
                 viewModel.logFileOnly("Sideload input could not be opened/read: ${e.javaClass.simpleName}")
                 null to SideloadPackage.Problem.UNREADABLE
             }
+        }, failed = { failure ->
+            pendingSideloadReview = null
+            sideloadProblem = SideloadPackage.Problem.UNREADABLE
+            viewModel.logFileOnly("Sideload provider metadata failed: ${failure.javaClass.simpleName}")
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(SideloadPackage.Problem.UNREADABLE.label))
+            updateSideloadSelectionUi()
         }) { (source, problem) ->
             pendingSideloadReview = null
             if (source != null && source.sideloadChoice?.id == viewModel.installedSideloadChoice.value) {
@@ -2384,7 +2398,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun discardSideloadSelection() {
-        sideloadPickerOpen = false
+        // Android may already own the chooser. Keep its slot reserved up to delivery,
+        // so an older result cannot be mistaken for a second launch after clear.
+        if (sideloadPickerOpen) discardOutstandingSideloadResult = true
         documentLoads.cancel("sideload")
         selectedSideloadSource = null
         pendingSideloadReview = null
@@ -2396,7 +2412,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateSideloadSelectionUi() {
         val source = selectedSideloadSource
         val checking = documentLoads.loading("sideload")
-        bindFirmwarePicker(findViewById(R.id.btnAdbSideload), source?.displayName, R.string.layout_choose_zip_sideload)
+        val picker = findViewById<com.google.android.material.button.MaterialButton>(R.id.btnAdbSideload)
+        bindFirmwarePicker(picker, source?.displayName, R.string.layout_choose_zip_sideload)
+        picker.isEnabled = !sideloadPickerOpen
         val detail = when {
             checking -> getString(R.string.document_reading_metadata)
             sideloadProblem != null -> getString(requireNotNull(sideloadProblem).label)
@@ -2413,10 +2431,11 @@ class MainActivity : AppCompatActivity() {
             setTextColor(getColor(if (sideloadReselectRequired || sideloadProblem != null) R.color.log_warning else R.color.text_secondary))
         }
         findViewById<View>(R.id.btnClearSideloadSelection).apply {
-            isVisible = source != null || checking || sideloadReselectRequired || sideloadProblem != null
+            isVisible = source != null || checking || (sideloadPickerOpen && !discardOutstandingSideloadResult) ||
+                sideloadReselectRequired || sideloadProblem != null
             isEnabled = isVisible && viewModel.operationActive.value != true
         }
-        val canStart = !checking && (source as? FirmwareSource.SafDocument)?.sideloadChoice != null && viewModel.operationActive.value != true &&
+        val canStart = !sideloadPickerOpen && !checking && (source as? FirmwareSource.SafDocument)?.sideloadChoice != null && viewModel.operationActive.value != true &&
             viewModel.adbProtocol?.let { it.isConnected && it.peerMode == AdbProtocol.PeerMode.SIDELOAD } == true &&
             viewModel.connectionState.value == DeviceViewModel.ConnectionState.ADB &&
             viewModel.adbPeerMode.value == AdbProtocol.PeerMode.SIDELOAD
@@ -2433,7 +2452,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startSelectedSideloadWithConfirmation() {
-        if (documentLoads.loading("sideload")) return
+        if (sideloadPickerOpen || documentLoads.loading("sideload")) return
         val source = selectedSideloadSource as? FirmwareSource.SafDocument ?: return
         if (source.sideloadChoice == null) return
         val protocol = viewModel.adbProtocol
@@ -2454,7 +2473,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel_upper, null)
             .setPositiveButton(R.string.layout_sideload_start) { _, _ ->
                 // Re-check identity and state after the dialog, never reuse a replaced choice.
-                if (documentLoads.loading("sideload") || selectedSideloadSource != source ||
+                if (sideloadPickerOpen || documentLoads.loading("sideload") || selectedSideloadSource != source ||
                     viewModel.adbProtocol !== protocol || !protocol.isConnected || protocol.peerMode != AdbProtocol.PeerMode.SIDELOAD ||
                     viewModel.operationActive.value == true ||
                     viewModel.adbPeerMode.value != AdbProtocol.PeerMode.SIDELOAD ||
@@ -2472,6 +2491,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startDirectSideloadFilePicker() {
+        if (sideloadPickerOpen) return
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -2486,9 +2506,12 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             sideloadPickerOpen = true
+            discardOutstandingSideloadResult = false
+            updateSideloadSelectionUi()
             sideloadZipLauncher.launch(intent)
         } catch (error: Exception) {
             sideloadPickerOpen = false
+            updateSideloadSelectionUi()
             viewModel.log(
                 DiagnosticLogPolicy.Level.ERROR,
                 getString(R.string.rev11_picker_open_failed, error.message ?: error.javaClass.simpleName)
@@ -6111,6 +6134,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_LANGUAGE_TAG = "language_tag"
         private const val PREF_LAST_WINDOW = "last_window"
         private const val SIDELOAD_SELECTION_PREFS = "sideload_selected_document"
+        private const val STATE_SIDELOAD_DISCARD_PICKER = "sideload_picker_discard_outstanding"
         private const val STATE_SIDELOAD_PICKER_OPEN = "sideload_picker_open"
         private const val STATE_SIDELOAD_URI = "sideload_source_uri"
         private const val STATE_SIDELOAD_RESELECT = "sideload_reselect"
