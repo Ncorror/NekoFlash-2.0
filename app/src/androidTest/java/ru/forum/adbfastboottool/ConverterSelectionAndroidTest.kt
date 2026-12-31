@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -91,6 +92,15 @@ class ConverterSelectionAndroidTest {
                             assertEquals("edited-name.img", editor.text.toString())
                             WindowInsetsControllerCompat(activity.window, editor).hide(WindowInsetsCompat.Type.ime())
                         }
+                        scenario.onActivity { it.findViewById<View>(R.id.tabHome).performClick() }
+                        scenario.moveToState(Lifecycle.State.CREATED)
+                        scenario.moveToState(Lifecycle.State.RESUMED)
+                        scenario.onActivity {
+                            it.findViewById<View>(R.id.tabFastboot).performClick()
+                            it.findViewById<View>(R.id.btnFastbootSectionTools).performClick()
+                            assertEquals(file.name, it.findViewById<TextView>(R.id.sparseSource).text.toString())
+                            assertEquals("edited-name.img", it.findViewById<EditText>(R.id.sparseOutput).text.toString())
+                        }
                         scenario.recreate()
                         until(scenario) { it.findViewById<EditText>(R.id.sparseOutput).text.toString() == "edited-name.img" }
                     }
@@ -100,8 +110,15 @@ class ConverterSelectionAndroidTest {
                     }
                 }
                 scenario.recreate()
-                scenario.onActivity { expectEmpty(it) }
+                scenario.onActivity {
+                    expectEmpty(it)
+                    it.sparsePanel.changeMode(ImageTool.DECODE)
+                    it.sparsePanel.select(Uri.fromFile(sparse))
+                }
+                until(scenario) { it.findViewById<TextView>(R.id.sparseSource).text.toString() == sparse.name }
             }
+            // No instance-state bundle: a new launch must not resurrect the previous editor.
+            ActivityScenario.launch(MainActivity::class.java).use { fresh -> fresh.onActivity { expectEmpty(it) } }
             original.forEach { (file, bytes) -> assertArrayEquals(bytes, file.readBytes()) }
         } finally { dir.deleteRecursively() }
     }
