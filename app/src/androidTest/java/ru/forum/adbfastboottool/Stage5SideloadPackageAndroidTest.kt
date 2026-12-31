@@ -59,7 +59,8 @@ class Stage5SideloadPackageAndroidTest {
         val masked = archive(File(dir, "renamed-update.zip"),
             "AndroidManifest.xml" to "fixture", "classes.dex" to "dex", "assets/fixture" to "1")
         val cut = File(dir, "incomplete.zip").apply { writeBytes(accepted.readBytes().dropLast(17).toByteArray()) }
-        val inputs = listOf(accepted, masked, cut).associateWith { it.readBytes() }
+        val photos = archive(File(dir, "photos.zip"), "IMG-001.jpg" to "fixture-data-only")
+        val inputs = listOf(accepted, masked, cut, photos).associateWith { it.readBytes() }
         try {
             ActivityScenario.launch(MainActivity::class.java).use { s ->
                 s.onActivity { it.findViewById<View>(R.id.tabAdb).performClick() }
@@ -67,7 +68,8 @@ class Stage5SideloadPackageAndroidTest {
                 awaitUi(s, "accepted valid ZIP") {
                     it.findViewById<TextView>(R.id.btnAdbSideload).text.toString() == accepted.name
                 }
-                for ((invalid, reason) in listOf(masked to "sideload_zip_is_apk", cut to "sideload_zip_invalid")) {
+                for ((invalid, reason) in listOf(masked to "sideload_zip_is_apk", cut to "sideload_zip_invalid",
+                        photos to "sideload_zip_not_update")) {
                     pick(s, invalid)
                     awaitUi(s, "specific localized rejection of ${invalid.name}") { a ->
                         val id = a.resources.getIdentifier(reason, "string", a.packageName)
