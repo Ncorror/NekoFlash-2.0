@@ -32,3 +32,8 @@ footer{border-top:1px solid #ffffff0c;padding:25px 0 29px;color:#6f8595;font-siz
 .brand-banner a{display:block;width:min(100%,960px);margin-inline:auto}
 .brand-banner img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid #233440;box-shadow:0 12px 35px #0005}
 @media(max-width:900px){.brand-banner{padding:18px 0 0}.brand-banner img{border-radius:9px}}
+
+/* Keep all eight screens visible without horizontal scrolling. */
+.gallery-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}
+.gallery-tabs button{min-width:0;white-space:normal;overflow-wrap:anywhere;min-height:40px;padding:6px 2px;color:#a6bbc9}
+@media(max-width:480px){.gallery-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
