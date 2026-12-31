@@ -2596,6 +2596,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** GUI-only SAF boot: verify and send an immutable snapshot, on the transport the user reviewed. */
+    internal fun runSafBoot(source: FirmwareSource.SafDocument, expectedBytes: Long, expected: FastbootProtocol) {
+        startOperation(text(R.string.op_image_transfer), text(R.string.op_image, source.displayName),
+            expectedProtocol = expected, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+            val proto = fastbootProtocol?.takeIf { it === expected && it.isConnected }
+                ?: failOperation(text(R.string.flash_review_changed))
+            val context = kotlinx.coroutines.currentCoroutineContext()
+            prepareFlashSource(proto, source, expectedSizeBytes = expectedBytes) { context.ensureActive() }.use { prepared ->
+                context.ensureActive()
+                if (!proto.bootPrepared(prepared)) failFastbootResult(proto, text(R.string.rev11_fastboot_download_failed, "boot"))
+                confirmSuccess(text(R.string.op_download_receipt, source.displayName, "boot"))
+            }
+        }
+    }
+
     fun inspectFastbootLogicalPartition(partition: String, expectedSerial: String? = null) {
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))

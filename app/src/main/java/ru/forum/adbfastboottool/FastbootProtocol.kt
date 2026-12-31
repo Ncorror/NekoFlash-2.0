@@ -1131,7 +1131,22 @@ class FastbootProtocol(
 
 
 
-    fun downloadAndRun(file: File, commandAfterDownload: String): Boolean = transactionLock.withLock {
+    fun downloadAndRun(file: File, commandAfterDownload: String): Boolean =
+        downloadAndRunInternal(file, file.name, file.length(), commandAfterDownload)
+
+    /** Borrow the validated private snapshot: the transfer must not reopen the provider after service preflight. */
+    internal fun bootPrepared(prepared: PreparedFlashSource): Boolean {
+        if (dataTransportMode != DataTransportMode.NATIVE_USBFS) {
+            return downloadAndRunInternal(null, prepared.displayName, prepared.sizeBytes, "boot", prepared)
+        }
+        // Native duplicates the borrowed fd. Both owners outlive the complete operation.
+        return android.os.ParcelFileDescriptor.dup(prepared.fileDescriptor).use {
+            downloadAndRunInternal(null, prepared.displayName, prepared.sizeBytes, "boot", prepared, it.fd)
+        }
+    }
+
+    private fun downloadAndRunInternal(file: File?, name: String, size: Long, commandAfterDownload: String,
+        prepared: PreparedFlashSource? = null, sourceFd: Int? = null): Boolean = transactionLock.withLock {
         if (!isConnected) return false
 
         val command = commandAfterDownload.trim()
@@ -1144,31 +1159,31 @@ class FastbootProtocol(
             return false
         }
 
-        if (!file.exists() || !file.isFile || !file.canRead()) {
-            onLog("❌ ERROR: file is unavailable: ${file.name}")
+        if (file != null && (!file.exists() || !file.isFile || !file.canRead())) {
+            onLog("❌ ERROR: file is unavailable: $name")
             return false
         }
         val sizeRejection = FastbootDownloadSizePolicy.validate(
-            file.length(),
+            size,
             effectiveMaxDownloadSizeBytes()
         )
         if (sizeRejection != null) {
             val message = when (sizeRejection.reason) {
                 FastbootDownloadSizePolicy.Reason.EMPTY ->
-                    "file is empty: ${file.name}"
+                    "file is empty: $name"
                 FastbootDownloadSizePolicy.Reason.WIRE_LIMIT ->
-                    "download:%08x cannot encode ${file.length()} bytes"
+                    "download:%08x cannot encode $size bytes"
                 FastbootDownloadSizePolicy.Reason.DEVICE_LIMIT ->
-                    "file size ${file.length()} exceeds device max-download-size ${sizeRejection.maxBytes}"
+                    "file size $size exceeds device max-download-size ${sizeRejection.maxBytes}"
             }
             onLog("❌ ERROR: $message")
             return false
         }
 
-        val fileSizeMb = file.length().toDouble() / 1024.0 / 1024.0
-        onLog("Fastboot download: ${file.name} (${"%.2f".format(fileSizeMb)} MiB), then command: $command")
+        val fileSizeMb = size.toDouble() / 1024.0 / 1024.0
+        onLog("Fastboot download: $name (${"%.2f".format(fileSizeMb)} MiB), then command: $command")
 
-        val hexSize = String.format("%08x", file.length())
+        val hexSize = String.format("%08x", size)
         if (!writeCommand("download:$hexSize", 5000)) {
             if (sessionFailure != null) reportSessionDetail("ERROR: Failed to send download command") else onLog("ERROR: Failed to send download command")
             return false
@@ -1177,14 +1192,14 @@ class FastbootProtocol(
         val downloadPacket = readUntilDataOrFinal(10000) ?: return false
         when (downloadPacket.type) {
             "DATA" -> {
-                if (!verifyDownloadDataReply(downloadPacket.payload, file.length())) return false
+                if (!verifyDownloadDataReply(downloadPacket.payload, size)) return false
                 onLog("Bootloader is ready to receive the file: ${downloadPacket.payload}")
             }
             "FAIL" -> { logFastbootFailure("Bootloader rejected download", downloadPacket.payload); return false }
             else   -> { onLog("ERROR: expected DATA, got ${downloadPacket.raw}"); return false }
         }
 
-        if (!transferDownloadPayload(file, "download + $command").success) return false
+        if (!transferDownloadPayload(file, "download + $command", size, prepared, sourceFd).success) return false
         sessionState = SessionState.AWAITING_DATA_FINAL
 
         if (cancelled) {

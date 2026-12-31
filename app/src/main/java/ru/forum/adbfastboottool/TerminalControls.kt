@@ -326,6 +326,7 @@ internal class TerminalControls(
         dialog.setOnDismissListener { lookup?.cancel() }
         update()
         dialog.show()
+        dialog.enableEditorIme()
         return dialog
     }
 

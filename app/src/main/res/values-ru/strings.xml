@@ -1102,4 +1102,7 @@
     <string name="flash_target_unconfirmed">Не удалось подтвердить слот. Укажи точный раздел, например boot_a, или обнови сведения об устройстве. Запись не начата.</string>
     <string name="flash_as_listed_scope">Имена передаются как в списке. Имя без суффикса не задаёт конкретный слот.</string>
     <string name="flash_saving_queue">Сохранение очереди…</string>
+    <string name="file_clear_selection">Очистить выбор файла</string>
+    <string name="saf_boot_review">Временно загрузить этот образ?\n%1$s</string>
+    <string name="saf_boot_title">Временная загрузка</string>
 </resources>

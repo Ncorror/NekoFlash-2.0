@@ -12,7 +12,6 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Looper
 import android.provider.OpenableColumns
-import androidx.activity.result.ActivityResultLauncher
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -86,9 +85,10 @@ class Stage2QaUiBehaviorTest {
     }
 
     @Test fun resultOfQuickImagePickerNeverQueriesProviderOnMain() = withScreen { act, provider, auth ->
-        val launcher = ReflectionHelpers.getField<ActivityResultLauncher<Intent>>(act, "quickImageLauncher")
-        launcher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"))
+        assertTrue(act.findViewById<android.view.View>(R.id.btnQuickSelectImage).performClick())
         val request = requireNotNull(shadowOf(act).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.intent.action)
+        assertTrue(request.intent.hasCategory(Intent.CATEGORY_OPENABLE))
         val uri = Uri.parse("content://" + auth + "/quick")
         assertTrue(act.activityResultRegistry.dispatchResult(request.requestCode, Activity.RESULT_OK,
             Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)))
@@ -96,6 +96,25 @@ class Stage2QaUiBehaviorTest {
         assertTrue("result callback never read metadata", provider.lookup.await(5, TimeUnit.SECONDS))
         assertTrue("main-thread provider query: " + provider.queries,
             provider.queries.none { it.second })
+    }
+
+    @Test fun clearQuickCancelsUnsettledSafMetadataAndKeepsExecuteUnavailable() = withScreen { act, provider, auth ->
+        val vm = DeviceSessionStore.get(act.application)
+        provider.block = true
+        act.findViewById<android.view.View>(R.id.btnQuickSelectImage).performClick()
+        val request = requireNotNull(shadowOf(act).nextStartedActivityForResult)
+        assertTrue(act.activityResultRegistry.dispatchResult(request.requestCode, Activity.RESULT_OK,
+            Intent().setData(Uri.parse("content://$auth/stalled-quick"))))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(provider.lookup.await(5, TimeUnit.SECONDS))
+        val clear = act.findViewById<android.view.View>(R.id.btnQuickClearImage)
+        assertEquals(android.view.View.VISIBLE, clear.visibility)
+        assertTrue(clear.performClick())
+        assertTrue(provider.stopped.await(2, TimeUnit.SECONDS))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(vm.currentQuickFlashSelection())
+        assertEquals(android.view.View.GONE, clear.visibility)
+        assertFalse(act.findViewById<android.view.View>(R.id.btnQuickExecute).isEnabled)
     }
 
     @Test fun cancellingPreviewCancelsProviderMetadataRequest() = withScreen { act, provider, auth ->

@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContentResolver
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -158,6 +159,10 @@ class MainActivity : AppCompatActivity() {
     private var quickSlotIndex = 0
     private var selectedSideloadSource: FirmwareSource? = null
     private var sideloadReselectRequired = false
+    private val oneShotReview by lazy { androidx.lifecycle.ViewModelProvider(this)[OneShotImageReview::class.java] }
+    private lateinit var oneShotImageLauncher: ActivityResultLauncher<Intent>
+    private var quickPickerOutstanding = false
+    private var discardQuickPickerResult = false
     private lateinit var quickImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massBatchImageLauncher: ActivityResultLauncher<Array<String>>
@@ -586,10 +591,15 @@ class MainActivity : AppCompatActivity() {
         }
         registerMassBatchImageLauncher()
         registerAdbPushDocumentLauncher()
+        // Append, do not shift existing launcher registrations across upgrades.
+        registerOneShotImagePicker()
+        quickPickerOutstanding = savedInstanceState?.getBoolean("quick_picker_open") == true
+        discardQuickPickerResult = savedInstanceState?.getBoolean("quick_picker_discard") == true
         homeDetailsExpanded = savedInstanceState?.getBoolean(STATE_HOME_DETAILS_EXPANDED) == true
         unlockOptionsExpanded = savedInstanceState?.getBoolean(STATE_UNLOCK_OPTIONS) == true
         setupButtons()
         setupFastbootWorkflowUi()
+        oneShotReview.reading?.let { uri -> oneShotReview.pending?.let { readOneShotImage(it, uri) } }
         if (savedInstanceState?.getString(STATE_FORM_OWNER) == viewModel.formOwner)
             restorePendingFirmwareMetadata(savedInstanceState?.getBundle("flash_picker_metadata"))
         initializeOperationCenterDialog()
@@ -692,6 +702,8 @@ class MainActivity : AppCompatActivity() {
         }
         outState.putBoolean(STATE_ADB_WIFI_OPEN, adbWifiDialog?.isShowing == true)
         outState.putBoolean(STATE_SIDELOAD_RESELECT, sideloadReselectRequired)
+        outState.putBoolean("quick_picker_open", quickPickerOutstanding)
+        outState.putBoolean("quick_picker_discard", discardQuickPickerResult)
         outState.putInt("quick_slot", quickSlotIndex)
         (selectedSideloadSource as? FirmwareSource.WorkspaceFile)?.let {
             outState.putString("sideload_workspace_name", it.file.name)
@@ -2472,7 +2484,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readImageSelection(key: String, data: Intent?, ready: (FirmwareSource.SafDocument) -> Unit) {
-        val uri = data?.data ?: run {
+        val uri = data?.data?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT } ?: run {
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev13_picker_no_document))
             return
         }
@@ -2526,7 +2538,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun registerQuickImageLauncher() {
         quickImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK) readImageSelection("quick", result.data) { publishQuickChoice(it) }
+            val accept = quickPickerOutstanding && !discardQuickPickerResult
+            quickPickerOutstanding = false
+            discardQuickPickerResult = false
+            if (accept && result.resultCode == Activity.RESULT_OK) readImageSelection("quick", result.data) { publishQuickChoice(it) }
+            renderFlashActions()
         }
     }
 
@@ -2576,7 +2592,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startQuickImageDocumentPicker() {
+        if (quickPickerOutstanding) return
+        quickPickerOutstanding = true
+        discardQuickPickerResult = false
         runCatching { quickImageLauncher.launch(imageDocumentIntent()) }.onFailure {
+            quickPickerOutstanding = false
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
     }
@@ -2602,9 +2622,6 @@ class MainActivity : AppCompatActivity() {
         }.show()
     }
 
-    private fun chooseQuickImageSource() = chooseImageSource(::startQuickImageDocumentPicker, workspace = {
-        showFileSelector { documentLoads.cancel("quick"); viewModel.selectQuickFlashSource(FirmwareSource.WorkspaceFile(it)) }
-    })
 
     internal lateinit var sparsePanel: SparsePanel
         private set
@@ -4069,7 +4086,13 @@ class MainActivity : AppCompatActivity() {
                 else -> ""
             }
             selectedImage.isVisible = selectedImage.text.isNotEmpty()
+            findViewById<View>(R.id.btnQuickClearImage).apply {
+                isVisible = state.selection != null || state.checking || state.error != null || documentLoads.loading("quick")
+                isEnabled = viewModel.operationActive.value != true
+            }
             quickExecute.isEnabled = canReviewQuick() && reviewing?.isActive != true
+            findViewById<View>(R.id.btnToolBoot).isEnabled = flashTransportReady()
+
             rebootButtons.forEach { button ->
                 button.isEnabled = flashTransportReady() && reviewing?.isActive != true
                 button.alpha = if (button.isEnabled) 1f else 0.45f
@@ -4092,7 +4115,14 @@ class MainActivity : AppCompatActivity() {
             reviewing?.invokeOnCompletion { if (!isDestroyed) runOnUiThread { renderFlashActions() } }
         }
         fun changed() = Toast.makeText(this, R.string.flash_review_changed, Toast.LENGTH_SHORT).show()
-        imageButton.setOnClickListener { chooseQuickImageSource() }
+        imageButton.setOnClickListener { startQuickImageDocumentPicker() }
+        findViewById<View>(R.id.btnQuickClearImage).setOnClickListener {
+            if (viewModel.operationActive.value == true) return@setOnClickListener
+            if (quickPickerOutstanding) discardQuickPickerResult = true
+            documentLoads.cancel("quick")
+            viewModel.clearQuickFlashSource()
+            renderFlashActions()
+        }
         slotButton.setOnClickListener {
             ConnectionUi(this).dialog()
                 .setSingleChoiceItems(slotNames.toTypedArray(), quickSlotIndex) { dialog, which ->
@@ -4238,10 +4268,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<View>(R.id.btnToolBoot).setOnClickListener {
-            showFileSelector { file ->
-                autoShowGuiOperation = true
-                viewModel.runFastbootDownloadAndRun(file, "boot")
-            }
+            activeFlashSession()?.let { beginOneShotImagePicker(OneShotImageReview.Request(it, null, null)) }
         }
         findViewById<View>(R.id.btnToolSetSlotA).setOnClickListener {
             autoShowGuiOperation = true
@@ -4282,10 +4309,98 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startDirectFlash(partition: String) {
+        val session = activeFlashSession() ?: return
+        if (!flashTransportReady()) return
         chooseQuickFlashSlotTarget(partition) { slot ->
-            showFileSelector { file ->
-                autoShowGuiOperation = true
-                viewModel.runFlash(partition, file, slot)
+            beginOneShotImagePicker(OneShotImageReview.Request(session, partition, slot))
+        }
+    }
+
+    private fun beginOneShotImagePicker(request: OneShotImageReview.Request) {
+        if (oneShotReview.pending != null || !flashTransportReady() || activeFlashSession() !== request.session) return
+        oneShotReview.pending = request
+        runCatching { oneShotImageLauncher.launch(imageDocumentIntent()) }.onFailure {
+            oneShotReview.reset()
+            viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
+        }
+    }
+
+    private fun registerOneShotImagePicker() {
+        oneShotImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val request = oneShotReview.pending ?: return@registerForActivityResult
+            val uri = result.data?.data
+            if (result.resultCode != Activity.RESULT_OK || uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
+                oneShotReview.reset()
+            } else {
+                oneShotReview.reading = uri
+                readOneShotImage(request, uri)
+            }
+        }
+    }
+
+    private fun readOneShotImage(request: OneShotImageReview.Request, uri: Uri) {
+        fun stillCurrent() = !isFinishing && !isDestroyed && flashTransportReady() && activeFlashSession() === request.session
+        if (oneShotReview.pending !== request) return
+        if (!stillCurrent()) {
+            oneShotReview.reset()
+            Toast.makeText(this, R.string.flash_review_changed, Toast.LENGTH_LONG).show()
+            return
+        }
+        documentLoads.read("tool-image", uri) { metadata, _ ->
+            val name = WorkspaceImportNaming.sanitizeImportedFileName(metadata.name ?: getString(R.string.rev13_unnamed_image))
+            val source = FirmwareSource.SafDocument(uri, name, metadata.bytes)
+            lifecycleScope.launch {
+                try {
+                    if (oneShotReview.pending !== request) return@launch
+                    if (!stillCurrent()) {
+                        Toast.makeText(this@MainActivity, R.string.flash_review_changed, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    val checked = withContext(Dispatchers.IO) { FirmwareSelection.from(source).verify(contentResolver) }
+                    val bytes = requireNotNull(checked.expectedSizeBytes)
+                    val target = request.partition
+                    val review = target?.let { viewModel.previewQuickFlashTargets(request.session, it, request.slot) }
+                    if (target != null && review == null) {
+                        Toast.makeText(this@MainActivity, R.string.flash_target_unconfirmed, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    if (oneShotReview.pending !== request || !stillCurrent()) {
+                        Toast.makeText(this@MainActivity, R.string.flash_review_changed, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    fun confirmed(run: () -> Unit) {
+                        if (stillCurrent()) { autoShowGuiOperation = true; run() }
+                        else Toast.makeText(this@MainActivity, R.string.flash_review_changed, Toast.LENGTH_LONG).show()
+                    }
+                    val detail = name + "\n" + resources.firmwareSourceSize(bytes)
+                    if (target != null && review != null) {
+                        reviewProfessionalOperation(ProfessionalOperationReviewPolicy.Action.QUICK_FLASH,
+                            review.targets.joinToString(", ") + "\n" + detail) {
+                            confirmed { viewModel.runFlash(target, source, request.slot, expectedSizeBytes = bytes, reviewed = review) }
+                        }
+                    } else {
+                        flashConfirmationDialog?.dismiss()
+                        val dialog = ConnectionUi(this@MainActivity).dialog()
+                            .setMessage(getString(R.string.saf_boot_review, detail))
+                            .setNegativeButton(R.string.cancel_upper, null)
+                            .setPositiveButton(R.string.continue_upper) { _, _ ->
+                                confirmed { viewModel.runSafBoot(source, bytes, request.session) }
+                            }
+                            .createPanel(getString(R.string.saf_boot_title), R.drawable.ic_nav_flash)
+                        flashConfirmationDialog = dialog
+                        dialog.setOnDismissListener { if (flashConfirmationDialog === dialog) flashConfirmationDialog = null }
+                        dialog.show()
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (error: Exception) {
+                    viewModel.logFileOnly("SAF image review: ${error.javaClass.simpleName}: ${error.message}")
+                    Toast.makeText(this@MainActivity, getString(R.string.rev24_source_unavailable, name,
+                        error.localizedMessage ?: error.javaClass.simpleName), Toast.LENGTH_LONG).show()
+                } finally {
+                    // Lifecycle cancellation during rotation leaves only the pending URI/peer
+                    // for the replacement Activity; never restore a confirmation or a command.
+                    if (oneShotReview.pending === request && !isChangingConfigurations) oneShotReview.reset()
+                }
             }
         }
     }
@@ -4450,11 +4565,12 @@ class MainActivity : AppCompatActivity() {
             minHeight = dp(48)
             setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
             hint = getString(R.string.quick_flash_manual_hint)
-            inputType = InputType.TYPE_CLASS_TEXT
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         }
         ConnectionUi(this).dialog()
-            .setView(input)
+            .setView(ScrollView(this).apply { addView(input) })
             .setNegativeButton(getString(R.string.cancel_upper), null)
             .setPositiveButton(getString(R.string.continue_upper)) { _, _ ->
                 val partition = input.text?.toString()?.trim().orEmpty()
@@ -4465,6 +4581,7 @@ class MainActivity : AppCompatActivity() {
                 startDirectFlash(partition)
             }
             .showPanel(getString(R.string.quick_flash_manual_title), R.drawable.ic_panel_terminal)
+            .also { it.enableEditorIme() }
     }
 
     private fun refreshDeviceDataFromUi() {

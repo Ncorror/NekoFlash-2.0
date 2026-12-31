@@ -638,6 +638,7 @@ internal class AdbWifiDialog(
         }
         render()
         dialog.show()
+        dialog.enableEditorIme()
         context.lifecycle.addObserver(observer)
         viewModel.connectionState.observe(context, connected)
         return dialog

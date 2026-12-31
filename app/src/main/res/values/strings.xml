@@ -1096,4 +1096,7 @@ This cannot be undone.</string>
     <string name="flash_target_unconfirmed">The target slot could not be verified. Select an exact partition such as boot_a, or refresh device information. Nothing was written.</string>
     <string name="flash_as_listed_scope">Names are sent exactly as listed. A name without a suffix does not select a specific slot.</string>
     <string name="flash_saving_queue">Saving queue…</string>
+    <string name="file_clear_selection">Clear file selection</string>
+    <string name="saf_boot_review">Boot this image temporarily?\n%1$s</string>
+    <string name="saf_boot_title">Temporary boot</string>
 </resources>
