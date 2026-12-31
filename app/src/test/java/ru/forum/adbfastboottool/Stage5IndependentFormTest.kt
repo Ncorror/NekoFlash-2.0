@@ -111,7 +111,9 @@ class Stage5IndependentFormTest {
             fun control(name: String): View {
                 val id = a.resources.getIdentifier(name, "id", a.packageName)
                 assertNotEquals("Missing $name", 0, id)
-                return requireNotNull(ui.header.findViewById<View>(id)) { "Missing header action $name" }
+                // Queue title/clear may live outside RecyclerView in portrait. In
+                // Robolectric the list header can exist before its first mock layout.
+                return requireNotNull(a.findViewById<View>(id) ?: ui.header.findViewById<View>(id)) { "Missing action $name" }
             }
             for ((button, many) in listOf("btnMassSelectImage" to false, "btnMassSelectMultiple" to true)) {
                 val rc = expectPicker(a, control(button), many)
