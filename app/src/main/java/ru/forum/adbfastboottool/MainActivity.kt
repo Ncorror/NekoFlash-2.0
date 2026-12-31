@@ -3030,6 +3030,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // Android can deliver a pre-death legacy permission result to the gate
+        // holder. The authorized screen will read the actual grants on resume.
+        if (!viewModelReady) return
         when (requestCode) {
             100 -> {
                 if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
