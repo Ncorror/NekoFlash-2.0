@@ -28,6 +28,7 @@ import java.io.File
 @Config(sdk = [26, 34])
 class FirmwareSelectionLifecycleTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
+    class GateLauncherFixture : ComponentActivity()
     class Screen : ComponentActivity() {
         lateinit var session: DeviceViewModel
         internal var seen: QuickFlashSourceState? = null
@@ -155,10 +156,20 @@ class FirmwareSelectionLifecycleTest {
         val item = FirmwareSelection.from(FirmwareSource.WorkspaceFile(file)).verify()
         val store = OperationRecoveryStore(File(app.filesDir, "execution-state"))
         store.writeQuickSource(item, owner)
-        val state = Bundle().apply {
-            putString("stage5.form.owner", owner)
-            putBoolean("stage5.form.quick", true)
-        }
+        // Preserve a platform request that predates process death. Its result arrives while
+        // the gate holder deliberately has no screen callbacks registered for this key.
+        val key = "test.pending-document"
+        val contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        val old = Robolectric.buildActivity(GateLauncherFixture::class.java).setup()
+        val state = Bundle()
+        val code = try {
+            val a = old.get()
+            a.activityResultRegistry.register(key, contract) { fail("unexpected old Activity callback") }
+                .launch(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("*/*"))
+            requireNotNull(shadowOf(a).nextStartedActivityForResult).requestCode
+        } finally { old.pause().saveInstanceState(state).stop().destroy() }
+        state.putString("stage5.form.owner", owner)
+        state.putBoolean("stage5.form.quick", true)
         OnboardingGate.endSession()
         val holder = Robolectric.buildActivity(MainActivity::class.java).create(state).start().resume().visible()
         val deferred = Bundle()
@@ -168,6 +179,8 @@ class FirmwareSelectionLifecycleTest {
             assertFalse("finishing loses the pending SAF target", holder.get().isFinishing)
             assertNull(holder.get().findViewById<android.view.View>(R.id.btnQuickExecute))
             assertNull(shadowOf(app).nextStartedService)
+            val picked = android.content.Intent().setData(android.net.Uri.parse("content://qa/chosen"))
+            assertTrue(holder.get().activityResultRegistry.dispatchResult(code, android.app.Activity.RESULT_OK, picked))
             holder.pause().saveInstanceState(deferred).stop()
         } finally { holder.destroy() }
         // Also simulate a second process death while the mandatory gate was on top.
@@ -179,6 +192,9 @@ class FirmwareSelectionLifecycleTest {
             assertEquals(owner, vm.formOwner)
             assertEquals(item, vm.currentQuickFlashSelection())
             assertFalse(vm.operationActive.value!!)
+            val deliveries = mutableListOf<String>()
+            reopened.get().activityResultRegistry.register(key, contract) { deliveries += it.data?.data.toString() }
+            assertEquals(listOf("content://qa/chosen"), deliveries)
         } finally { reopened.pause().stop().destroy() }
     }
 
