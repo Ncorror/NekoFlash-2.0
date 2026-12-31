@@ -37,9 +37,12 @@ class Stage5MappingImeAndroidTest {
      * IME window is actually shown. Run dumpsys off the activity/main thread. */
     private fun platformImeShown(): Boolean {
         val pfd = ins.uiAutomation.executeShellCommand("dumpsys input_method")
-        return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().useLines { lines ->
-            lines.any { it.contains("mInputShown=true") }
-        }
+        // API 26 UiAutomationConnection treats EPIPE in its shell-output
+        // copier as fatal. Drain the complete finite dumpsys response before
+        // closing the descriptor, even when the matching line appears early.
+        val dump = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)
+            .bufferedReader().use { it.readText() }
+        return dump.lineSequence().any { it.contains("mInputShown=true") }
     }
 
     private fun visibleScreenRect(editor: EditText, out: Rect): Boolean {
