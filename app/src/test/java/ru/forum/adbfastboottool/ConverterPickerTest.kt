@@ -35,6 +35,19 @@ class ConverterPickerTest {
 
     @Test fun pickerGoesStraightToSafAndDoesNotApplyAnInvalidatedResult() {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
+        // Robolectric API 26–32 does not automatically grant the merged AndroidX
+        // signature permission. Assert it exists before granting it in the simulator.
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            val permission = "${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+            val info = app.packageManager.getPermissionInfo(permission, 0)
+            assertEquals(android.content.pm.PermissionInfo.PROTECTION_SIGNATURE,
+                info.protectionLevel and android.content.pm.PermissionInfo.PROTECTION_MASK_BASE)
+            @Suppress("DEPRECATION")
+            assertTrue(app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS)
+                .requestedPermissions.orEmpty().contains(permission))
+            shadowOf(app).grantPermissions(permission)
+        }
         OnboardingGate.complete()
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = screen.get()
