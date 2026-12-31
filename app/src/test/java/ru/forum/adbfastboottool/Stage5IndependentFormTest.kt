@@ -99,6 +99,46 @@ class Stage5IndependentFormTest {
         } finally { screen.pause().stop().destroy(); clean() }
     }
 
+    @Test @Config(qualifiers = "ru-rRU-w320dp-h480dp-land-night")
+    fun massSingleAndMultipleUseSafAndClearRequiresPositiveConsent() {
+        prep(); val screen = boot()
+        val file = File.createTempFile("kept-", ".img", app.filesDir).apply { writeBytes(ByteArray(4096){0x47}) }
+        try {
+            val a = screen.get()
+            a.findViewById<View>(R.id.tabFastboot).performClick()
+            a.findViewById<View>(R.id.btnFastbootSectionMass).performClick()
+            val ui = org.robolectric.util.ReflectionHelpers.getField<MassFlashQueueUi>(a, "massQueueUi")
+            fun control(name: String): View {
+                val id = a.resources.getIdentifier(name, "id", a.packageName)
+                assertNotEquals("Missing $name", 0, id)
+                return requireNotNull(ui.header.findViewById<View>(id)) { "Missing header action $name" }
+            }
+            for ((button, many) in listOf("btnMassSelectImage" to false, "btnMassSelectMultiple" to true)) {
+                val rc = expectPicker(a, control(button), many)
+                assertTrue(a.activityResultRegistry.dispatchResult(rc, Activity.RESULT_CANCELED, null))
+                assertTrue(vm.currentFlashOperationDraft().items.isEmpty())
+            }
+            vm.addFlashQueueFile("recovery", file)
+            until("queue fully verified") { vm.currentFlashOperationDraft().items.size == 1 &&
+                vm.queueSourceState.value?.saving == false }
+            val before = vm.currentFlashOperationDraft().items
+            fun ask(): androidx.appcompat.app.AlertDialog {
+                val button = control("btnMassClearQueue")
+                assertTrue(button.isEnabled && button.performClick())
+                shadowOf(Looper.getMainLooper()).idle()
+                return org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            }
+            ask().getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(before, vm.currentFlashOperationDraft().items)
+            ask().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            until("confirmation cleared queue") { vm.currentFlashOperationDraft().items.isEmpty() }
+            assertEquals(4096L, file.length())
+            assertFalse(ui.execute.isEnabled)
+            assertFalse(vm.operationActive.value == true)
+        } finally { screen.pause().stop().destroy(); clean(); file.delete() }
+    }
+
     @Test fun finishingTheTaskNotBackgroundingItDropsOnlyTemporaryFilesAndQueue() {
         prep()
         var screen = boot()
