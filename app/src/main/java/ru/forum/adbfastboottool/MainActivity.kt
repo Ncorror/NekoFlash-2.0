@@ -291,7 +291,7 @@ class MainActivity : AppCompatActivity() {
         // AndroidX has restored the *current* pending Activity results. Independently
         // carry the original screen/field hierarchy through the required Welcome gate.
         val suspended = savedInstanceState?.getBundle(STATE_GATED_FORM)
-        if (suspended != null && savedInstanceState != null) {
+        if (suspended != null) {
             savedInstanceState.remove(STATE_GATED_FORM)
             savedInstanceState.putAll(suspended)
         }
