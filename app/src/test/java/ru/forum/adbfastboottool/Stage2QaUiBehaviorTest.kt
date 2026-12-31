@@ -123,6 +123,32 @@ class Stage2QaUiBehaviorTest {
         assertFalse(act.findViewById<android.view.View>(R.id.btnQuickExecute).isEnabled)
     }
 
+    @Test fun manualPartitionDialogKeepsEditableInvalidValueAndDoesNotBlockIme() = withScreen { act, _, _ ->
+        val hostFields = listOf(R.id.edQuickManualPartition, R.id.edGetvarKey, R.id.edToolPartition, R.id.edToolLogicalPartition)
+        hostFields.forEach { id ->
+            val editor = act.findViewById<android.widget.EditText>(id)
+            assertTrue(editor.onCheckIsTextEditor())
+            assertTrue(editor.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI != 0)
+        }
+        assertTrue(act.findViewById<android.view.View>(R.id.btnFlashManual).performClick())
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        val window = requireNotNull(dialog.window)
+        val flags = android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        assertEquals(0, window.attributes.flags and flags)
+        assertEquals(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            window.attributes.softInputMode and android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
+        val frame = dialog.findViewById<android.view.ViewGroup>(androidx.appcompat.R.id.custom)!!
+        val scroll = frame.getChildAt(0) as android.widget.ScrollView
+        val editor = scroll.getChildAt(0) as android.widget.EditText
+        assertTrue(editor.onCheckIsTextEditor())
+        editor.setText("vendor/boot")
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        assertTrue("invalid value must remain editable", dialog.isShowing)
+        assertNotNull(editor.error)
+        assertEquals("vendor/boot", editor.text.toString())
+        dialog.dismiss()
+    }
+
     @Test fun cancellingPreviewCancelsProviderMetadataRequest() = withScreen { act, provider, auth ->
         val panel = ReflectionHelpers.getField<SparsePanel>(act, "sparsePanel")
         provider.block = true

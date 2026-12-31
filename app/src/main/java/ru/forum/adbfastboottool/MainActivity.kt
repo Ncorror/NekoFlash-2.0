@@ -4579,19 +4579,22 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         }
-        ConnectionUi(this).dialog()
+        val dialog = ConnectionUi(this).dialog()
             .setView(ScrollView(this).apply { addView(input) })
             .setNegativeButton(getString(R.string.cancel_upper), null)
-            .setPositiveButton(getString(R.string.continue_upper)) { _, _ ->
-                val partition = input.text?.toString()?.trim().orEmpty()
-                if (!PARTITION_NAME_PATTERN.matches(partition)) {
-                    viewModel.log(getString(R.string.notice_partition_invalid, partition))
-                    return@setPositiveButton
-                }
-                startDirectFlash(partition)
-            }
+            .setPositiveButton(getString(R.string.continue_upper), null)
             .showPanel(getString(R.string.quick_flash_manual_title), R.drawable.ic_panel_terminal)
-            .also { it.enableEditorIme() }
+        dialog.enableEditorIme()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val partition = input.text?.toString()?.trim().orEmpty()
+            if (!PARTITION_NAME_PATTERN.matches(partition)) {
+                input.error = getString(R.string.notice_partition_invalid, partition)
+                input.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            startDirectFlash(partition)
+        }
     }
 
     private fun refreshDeviceDataFromUi() {
