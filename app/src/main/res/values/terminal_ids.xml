@@ -1,0 +1,7 @@
+<resources>
+    <item type="id" name="btnTerminalZoomOut"/>
+    <item type="id" name="btnTerminalZoomIn"/>
+    <item type="id" name="tvTerminalTextSize"/>
+    <item type="id" name="terminalExtraKeys"/>
+    <item type="id" name="terminalStartup"/>
+</resources>

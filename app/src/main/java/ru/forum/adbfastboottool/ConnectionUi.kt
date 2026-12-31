@@ -60,6 +60,23 @@ internal class ConnectionUi(private val context: Context) {
         })
     }
 
+    /** Secondary actions share a 48dp touch target without a stack of outlined cards. */
+    fun menuAction(label: Int, icon: Int = 0, click: () -> Unit) =
+        action(label, icon = icon, click = click).apply {
+            strokeWidth = 0
+            insetTop = 0
+            insetBottom = 0
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPaddingRelative(dp(4), dp(8), dp(4), dp(8))
+            if (icon != 0) {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                iconGravity = MaterialButton.ICON_GRAVITY_START
+                iconTint = ColorStateList.valueOf(context.getColor(R.color.accent))
+                iconPadding = dp(12)
+            }
+        }
+
     fun action(label: Int, primary: Boolean = false, icon: Int = 0, click: () -> Unit) =
         MaterialButton(context, null, if (primary) com.google.android.material.R.attr.materialButtonStyle
             else com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {

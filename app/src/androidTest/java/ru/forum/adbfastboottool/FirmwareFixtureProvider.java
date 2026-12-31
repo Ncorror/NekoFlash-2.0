@@ -24,6 +24,9 @@ public final class FirmwareFixtureProvider extends ContentProvider {
     private volatile java.util.concurrent.CountDownLatch slowRelease = new java.util.concurrent.CountDownLatch(1);
     private final java.util.concurrent.atomic.AtomicInteger opens = new java.util.concurrent.atomic.AtomicInteger();
 
+    private final java.util.concurrent.atomic.AtomicInteger queryWaits = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger queryCancels = new java.util.concurrent.atomic.AtomicInteger();
+
     private File image() {
         return new File(Objects.requireNonNull(getContext()).getCacheDir(), "fixture.img");
     }
@@ -42,9 +45,9 @@ public final class FirmwareFixtureProvider extends ContentProvider {
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
         switch (method) {
-            case "reset": deny = false; slowRelease.countDown(); slowRelease = new java.util.concurrent.CountDownLatch(1); opens.set(0); reset(8192); break;
+            case "reset": deny = false; slowRelease.countDown(); slowRelease = new java.util.concurrent.CountDownLatch(1); opens.set(0); queryWaits.set(0); queryCancels.set(0); reset(8192); break;
             case "release": slowRelease.countDown(); break;
-            case "stats": Bundle stats = new Bundle(); stats.putInt("opens", opens.get()); return stats;
+            case "stats": Bundle stats = new Bundle(); stats.putInt("opens", opens.get()); stats.putInt("queryWaits", queryWaits.get()); stats.putInt("queryCancels", queryCancels.get()); return stats;
             case "deny": deny = true; break;
             case "resize": reset(Integer.parseInt(Objects.requireNonNull(arg))); break;
             default: throw new IllegalArgumentException("Unknown fixture command");
@@ -56,13 +59,13 @@ public final class FirmwareFixtureProvider extends ContentProvider {
         if (!"r".equals(mode)) throw new FileNotFoundException("Read-only fixture");
         if (deny) throw new SecurityException("Fixture provider revoked read access");
         opens.incrementAndGet();
-        if ("slow".equals(uri.getLastPathSegment())) {
+        if ("slow".equals(uri.getLastPathSegment()) || "onebyte".equals(uri.getLastPathSegment())) {
             try {
                 ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
                 java.util.concurrent.CountDownLatch release = slowRelease;
                 new Thread(() -> {
                     try (FileOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
-                        out.write(new byte[4096]); out.flush();
+                        out.write(new byte["onebyte".equals(uri.getLastPathSegment()) ? 1 : 4096]); out.flush();
                         release.await(15, java.util.concurrent.TimeUnit.SECONDS);
                     } catch (IOException | InterruptedException ignored) { }
                 }, "rev26-slow-provider").start();
@@ -86,13 +89,33 @@ public final class FirmwareFixtureProvider extends ContentProvider {
         return ParcelFileDescriptor.open(image(), ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
+    @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort,
+                                  android.os.CancellationSignal cancel) {
+        if ("query-wait".equals(uri.getLastPathSegment())) {
+            queryWaits.incrementAndGet();
+            try {
+                for (int i = 0; i < 200; i++) {
+                    if (cancel != null) cancel.throwIfCanceled();
+                    if (slowRelease.await(50, java.util.concurrent.TimeUnit.MILLISECONDS)) break;
+                }
+            } catch (android.os.OperationCanceledException expected) {
+                queryCancels.incrementAndGet();
+                throw expected;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        }
+        return query(uri, projection, selection, args, sort);
+    }
+
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         String[] columns = projection != null ? projection : new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
         MatrixCursor cursor = new MatrixCursor(columns);
         Object[] row = new Object[columns.length];
         for (int i = 0; i < columns.length; i++) {
             if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) row[i] = "provider image.img";
-            else if ("slow".equals(uri.getLastPathSegment())) row[i] = null;
+            else if ("slow".equals(uri.getLastPathSegment()) || "onebyte".equals(uri.getLastPathSegment())) row[i] = null;
             else row[i] = "import".equals(uri.getLastPathSegment()) ? image().length() : 1L;
         }
         cursor.addRow(row);

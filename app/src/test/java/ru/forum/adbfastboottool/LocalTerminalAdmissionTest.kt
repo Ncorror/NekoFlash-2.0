@@ -68,6 +68,57 @@ class LocalTerminalAdmissionTest {
         }
     }
 
+    @Test fun backgroundWorkerRetainsItsOutputAndOnlyItsOwnerCanInterruptIt() = runBlocking {
+        val vm = DeviceViewModel(RuntimeEnvironment.getApplication())
+        val first = vm.terminalId
+        val shell = vm.localShell
+        val ready = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val done = CompletableDeferred<Unit>()
+        try {
+            vm.launchLocalTerminalCommand(this) {
+                ready.complete(Unit)
+                resume.await()
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    check(shell === vm.localShell)
+                    vm.appendLocalTerminalOutput("first-result")
+                    vm.logLocalTerminal("[Local] first-stream")
+                }
+                done.complete(Unit)
+                awaitCancellation()
+            }
+            val firstJob = coroutineContext[Job]!!.children.single()
+            val run = requireNotNull(vm.terminalRun)
+            withTimeout(5_000) { ready.await() }
+            assertTrue(vm.selectTerminal(null))
+            val second = vm.terminalId
+            assertTrue(shell !== vm.localShell)
+            vm.appendLocalTerminalOutput("other")
+            vm.launchLocalTerminalCommand(this) { awaitCancellation() }
+            val secondJob = coroutineContext[Job]!!.children.first { it !== firstJob }
+            vm.interruptTerminal(run)
+            assertFalse(run.stopping)
+            assertFalse(vm.selectTerminal(first, closeCurrent = true))
+            resume.complete(Unit)
+            withTimeout(5_000) { done.await() }
+            assertFalse(vm.terminalSnapshot().any { "first-" in it })
+            vm.clearTerminal()
+            vm.cancelLocalTerminalCommand()
+            secondJob.join()
+            assertTrue(firstJob.isActive)
+            assertFalse(vm.runWorkspaceMaintenanceIfIdle { fail("background shell owns workspace") })
+            assertTrue(vm.selectTerminal(first, closeCurrent = true))
+            assertFalse(vm.selectTerminal(second))
+            assertTrue(vm.terminalSnapshot().containsAll(listOf("first-result", "> [Local] first-stream")))
+            assertFalse(vm.terminalSnapshot().contains("other"))
+            vm.interruptTerminal(run)
+            firstJob.join()
+            assertTrue(vm.runWorkspaceMaintenanceIfIdle { })
+        } finally {
+            vm.cancelUiOwnedTerminalJobs()
+        }
+    }
+
     @Test fun usbReservationRejectsLocalCommandAndIgnoresLocalCancel() = runBlocking {
         val vm = DeviceViewModel(RuntimeEnvironment.getApplication())
         val usbJob = Job()

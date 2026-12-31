@@ -31,7 +31,7 @@ class AdbPacketDispatcher(
     sealed class ReadResult {
         data class PacketReady(val packet: Packet) : ReadResult()
         object Timeout : ReadResult()
-        data class Failed(val code: FailureCode, val message: String) : ReadResult()
+        data class Failed @JvmOverloads constructor(val code: FailureCode, val message: String, val cause: Throwable? = null) : ReadResult()
         object Closed : ReadResult()
     }
 
@@ -39,6 +39,7 @@ class AdbPacketDispatcher(
         NONE,
         USB_IN_TIMEOUT_BUDGET,
         USB_IN_FAILED,
+        USB_OUT_FAILED,
         INVALID_HEADER,
         PARTIAL_HEADER_TIMEOUT,
         INVALID_PAYLOAD,
@@ -66,6 +67,8 @@ class AdbPacketDispatcher(
     private val readFailures = AtomicLong(0L)
     @Volatile private var thread: Thread? = null
     @Volatile private var lastFailureCode = FailureCode.NONE
+    @Volatile internal var failureCause: Throwable? = null
+        private set
     @Volatile private var lastFailureMessage: String? = null
     @Volatile private var lastPacketAtNs: Long? = null
 
@@ -77,32 +80,34 @@ class AdbPacketDispatcher(
         return true
     }
 
-    fun take(timeoutMs: Int): Packet? {
-        if (timeoutMs <= 0) return queue.poll()
-        val startedNs = System.nanoTime()
-        val budgetNs = TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
-        return try {
-            // A source failure cannot interrupt the consumer's blocking poll.
-            // Bound each wait so a terminated reader does not leave SYNC/shell
-            // waiting for its entire (potentially 30-second) command timeout.
-            while (true) {
-                queue.poll()?.let { return it }
-                if (!running.get()) return null
-                val remainingNs = budgetNs - (System.nanoTime() - startedNs)
-                if (remainingNs <= 0L) return null
-                queue.poll(minOf(remainingNs, TimeUnit.MILLISECONDS.toNanos(50L)), TimeUnit.NANOSECONDS)
-                    ?.let { return it }
+    // The operation consumer, not the physical reader, owns cancellation. With a
+    // single consumer this condition lets Ctrl+C wake just the admitted operation.
+    // The predicate is always checked under the same monitor as notification.
+    // Published before waking the consumer and before notifying the UI. A blocked
+    // operation can therefore attribute its failed read without racing the callback.
+    internal val failureCode: FailureCode get() = lastFailureCode
+
+    private val ready = Object()
+    fun wakeConsumer() { synchronized(ready) { ready.notifyAll() } }
+
+    fun take(timeoutMs: Int, stopWaiting: () -> Boolean = { false }): Packet? = synchronized(ready) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+        try {
+            while (!stopWaiting()) {
+                queue.poll()?.let { return@synchronized it }
+                val remaining = deadline - System.nanoTime()
+                if (!running.get() || remaining <= 0L) break
+                TimeUnit.NANOSECONDS.timedWait(ready, remaining)
             }
-            @Suppress("UNREACHABLE_CODE")
-            null
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            null
         }
+        null
     }
 
     fun stop(joinTimeoutMs: Long = 1_500L) {
         running.set(false)
+        wakeConsumer()
         thread?.interrupt()
         if (Thread.currentThread() !== thread) {
             runCatching { thread?.join(joinTimeoutMs) }
@@ -123,32 +128,61 @@ class AdbPacketDispatcher(
     )
 
     private fun loop() {
-        while (running.get()) {
-            when (val result = source(readSliceMs)) {
-                is ReadResult.PacketReady -> {
-                    packetsRead.incrementAndGet()
-                    lastPacketAtNs = result.packet.receivedAtNs
-                    if (!queue.offer(result.packet)) {
-                        fail(FailureCode.QUEUE_OVERFLOW, "ADB dispatcher queue capacity=$queueCapacity exceeded")
-                        break
-                    }
-                }
-                ReadResult.Timeout -> {
-                    readTimeouts.incrementAndGet()
-                    try {
-                        Thread.sleep(20L)
-                    } catch (_: InterruptedException) {
-                        if (!running.get()) break
-                    }
-                }
-                is ReadResult.Failed -> {
-                    fail(result.code, result.message)
+        try {
+            while (running.get()) {
+                val result = try {
+                    source(readSliceMs)
+                } catch (_: InterruptedException) {
+                    handleReaderInterrupt()
                     break
                 }
-                ReadResult.Closed -> break
+                if (!running.get()) break
+                when (result) {
+                    is ReadResult.PacketReady -> {
+                        packetsRead.incrementAndGet()
+                        lastPacketAtNs = result.packet.receivedAtNs
+                        if (!queue.offer(result.packet)) {
+                            fail(FailureCode.QUEUE_OVERFLOW, "ADB dispatcher queue capacity=$queueCapacity exceeded")
+                            break
+                        }
+                        wakeConsumer()
+                    }
+                    ReadResult.Timeout -> {
+                        readTimeouts.incrementAndGet()
+                        try {
+                            Thread.sleep(20L)
+                        } catch (_: InterruptedException) {
+                            handleReaderInterrupt()
+                            break
+                        }
+                    }
+                    is ReadResult.Failed -> {
+                        failureCause = result.cause
+                        fail(result.code, result.message)
+                        break
+                    }
+                    ReadResult.Closed -> break
+                }
             }
+        } finally {
+            // Even a programming error in the packet source or failure callback must
+            // release an operation consumer. Do not mask the unexpected exception.
+            running.set(false)
+            wakeConsumer()
         }
-        running.set(false)
+    }
+
+    private fun handleReaderInterrupt() {
+        try {
+            // stop() records the normal shutdown before interrupting the reader, which
+            // may currently be blocked in either source() or the idle backoff. An
+            // unsolicited interruption, on the other hand, is a genuine transport fault.
+            if (running.compareAndSet(true, false)) {
+                fail(FailureCode.DISPATCHER_STOPPED, "ADB dispatcher reader interrupted unexpectedly")
+            }
+        } finally {
+            Thread.currentThread().interrupt()
+        }
     }
 
     private fun fail(code: FailureCode, message: String) {
@@ -156,6 +190,7 @@ class AdbPacketDispatcher(
         lastFailureMessage = message.take(500)
         readFailures.incrementAndGet()
         running.set(false)
+        wakeConsumer()
         onFailure(code, message)
     }
 }

@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicReference
 class FastbootShellBridgeTest {
     @Test fun forwardsWorkingDirectoryAndArgumentBoundariesAndReturnsExitCode() {
         val received = AtomicReference<Pair<String, List<String>>?>()
-        FastbootShellBridge { arguments, directory ->
+        FastbootShellBridge { arguments, directory, _ ->
             received.set(directory to arguments)
             FastbootShellBridge.Result(7, listOf("line one", "line two"))
         }.use { bridge ->
@@ -44,12 +44,12 @@ class FastbootShellBridgeTest {
     }
 
     @Test fun bindsOnlyToLoopback() {
-        FastbootShellBridge { _, _ -> FastbootShellBridge.Result(0) }.use { bridge ->
+        FastbootShellBridge { _, _, _ -> FastbootShellBridge.Result(0) }.use { bridge ->
             assertTrue(bridge.port in 1..65535)
         }
     }
     @Test fun rejectsUnauthenticatedLocalRequests() {
-        FastbootShellBridge { _, _ -> error("Unauthenticated requests must never reach the callback") }.use { bridge ->
+        FastbootShellBridge { _, _, _ -> error("Unauthenticated requests must never reach the callback") }.use { bridge ->
             Socket(InetAddress.getByName("127.0.0.1"), bridge.port).use { socket ->
                 val writer = OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8)
                 writer.appendLine("not-the-session-token")
@@ -65,7 +65,7 @@ class FastbootShellBridgeTest {
     @Test fun closeDisconnectsAnInFlightClient() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        FastbootShellBridge { _, _ ->
+        FastbootShellBridge { _, _, _ ->
             entered.countDown()
             release.await(5, TimeUnit.SECONDS)
             FastbootShellBridge.Result(0)

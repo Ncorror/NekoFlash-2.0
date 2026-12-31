@@ -343,6 +343,21 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           python3 scripts/build_filesystem_tools.py --ndk "$ANDROID_HOME/ndk/27.2.12479018"
 
+      - name: Build and verify pinned terminal tools on all ABIs
+        timeout-minutes: 35
+        run: python3 scripts/build_terminal_tools.py
+
+      - name: Independent P1 verification on host
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/check_p1_qa_lpunpack.py
+          python3 tests/check_p1_qa_release.py
+          QA_BIN="$(mktemp -d)"
+          trap 'rm -rf "$QA_BIN"' EXIT
+          ln -s "$PWD/build/terminal-tools/jniLibs/x86_64/libneko_busybox.so" "$QA_BIN/busybox"
+          python3 tests/check_p1_qa_wget.py --trust-env NEKO_TLS_CA_FILE -- "$QA_BIN/busybox" wget
+
       - name: Kotlin JVM regression tests
         timeout-minutes: 15
         shell: bash
@@ -477,6 +492,8 @@ jobs:
 
           python3 tests/check_filesystem_apk.py "release-dist/$FINAL_APK"
           cp build/filesystem-tools/filesystem-tools-source.tar.gz release-dist/
+          cp build/terminal-tools/terminal-tools-source.tar.gz release-dist/
+          python3 tests/check_release_sources.py release-dist
           cp build/filesystem-tools/build-info.json release-dist/filesystem-tools-build-info.json
 
           cd release-dist
@@ -516,6 +533,7 @@ jobs:
             release-dist/NekoFlash-"$VERSION_NAME".apk \
             release-dist/NekoFlash-"$VERSION_NAME".apk.sha256 \
             release-dist/filesystem-tools-source.tar.gz \
+            release-dist/terminal-tools-source.tar.gz \
             --verify-tag \
             --title "NekoFlash $VERSION_NAME" \
             --generate-notes \

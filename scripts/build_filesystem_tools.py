@@ -78,7 +78,10 @@ def main():
         raise ValueError('Build the filesystem tools on Linux x86_64 (or WSL2)')
     output = args.output.resolve()
     stamp = output / 'build-info.json'
-    inputs = [MANIFEST, Path(__file__), ROOT / 'vendor/filesystems/README.md']
+    converter = ROOT / 'app/src/main/cpp/simg2img.c'
+    images = converter.with_name("image_tools.cpp")
+    inputs = [converter, images, converter.with_name("super_part.h"), converter.with_name("image_rollback.h"),
+              MANIFEST, Path(__file__), ROOT / 'vendor/filesystems/README.md']
     key = hashlib.sha256(b''.join(p.read_bytes() for p in inputs)).hexdigest()
     if stamp.is_file():
         info = json.loads(stamp.read_text())
@@ -129,6 +132,14 @@ def main():
         run(['make', '-C', 'mkfs', '-j' + jobs, 'mkfs.f2fs'], cwd=f2fs, env=env, log=log)
         dest = output / 'jniLibs' / abi
         dest.mkdir(parents=True)
+        run([env['CC'], '-O2', '-fPIE', '-pie', '-D_FILE_OFFSET_BITS=64',
+             '-Wl,-z,max-page-size=16384', '-Wl,-z,common-page-size=16384',
+             converter, '-lz', '-o', dest / 'libneko_simg2img.so'], log=log)
+        binary = dest / 'libneko_images.so'
+        run([env['CC']+'++', '-std=c++17', '-static-libstdc++', '-O2', '-fPIE', '-pie',
+             '-Wl,-z,max-page-size=16384', '-Wl,-z,common-page-size=16384',
+             images, '-lz', '-o', binary], log=log)
+        run([toolchain / 'llvm-strip', '--strip-unneeded', binary])
         for source, filename in [(ext / 'misc/mke2fs', 'libnekoflash_mke2fs.so'),
                                  (f2fs / 'mkfs/mkfs.f2fs', 'libnekoflash_mkfs_f2fs.so')]:
             target = dest / filename

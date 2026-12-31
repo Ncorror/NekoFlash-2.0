@@ -28,9 +28,11 @@ internal fun Resources.firmwareSourceSize(bytes: Long): String {
 /** Process-session owner, without an Activity reference or replay on rotation. */
 internal class WorkspaceImportController(private val application: Application, private val log: (String) -> Unit) {
     enum class Phase { COPYING, CANCELLING, COMPLETED, CANCELLED, FAILED }
-    data class State(val name: String = "", val copied: Long = 0, val expected: Long? = null,
+    data class State(val sparse: Boolean = false, val name: String = "", val copied: Long = 0, val expected: Long? = null,
                      val phase: Phase = Phase.COPYING, val target: String? = null,
-                     val error: String? = null, val required: Long? = null, val available: Long? = null) {
+                     val error: String? = null, val required: Long? = null, val available: Long? = null,
+                     val bytesPerSecond: Long = 0, val tool: ImageTool = ImageTool.DECODE,
+                     val finalSpace: ImageOutputSpace? = null, val targetDirectory: Boolean = false) {
         val finished: Boolean get() = phase in setOf(Phase.COMPLETED, Phase.CANCELLED, Phase.FAILED)
     }
     private val lock = Any()
@@ -41,17 +43,18 @@ internal class WorkspaceImportController(private val application: Application, p
     private var control: ImportCancellation? = null
     val isBusy: Boolean get() = synchronized(lock) { control != null }
 
-    fun start(uri: Uri, workspace: File): Boolean = synchronized(lock) {
+    fun start(uri: Uri, workspace: File, sparse: Boolean = false, outputName: String? = null, image: ImageTask? = null): Boolean = synchronized(lock) {
         if (control != null) return false
         val cancellation = ImportCancellation { close ->
             // Provider close can block; never close on the UI thread or as a
             // child of the cancelled job whose read it must unblock.
             Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { close() })
         }
+        val task = image ?: ImageTask(ImageTool.DECODE)
         control = cancellation
-        publish(State())
+        publish(State(sparse = sparse, tool = task.tool))
         scope.launch {
-            var current = State()
+            var current = State(sparse = sparse, tool = task.tool)
             try {
                 val resolver = application.contentResolver
                 val signal = CancellationSignal()
@@ -79,13 +82,21 @@ internal class WorkspaceImportController(private val application: Application, p
                 cancellation.check()
                 current = current.copy(name = WorkspaceImportNaming.sanitizeImportedFileName(
                     current.name.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "imported-${System.currentTimeMillis()}" }))
+                if (sparse) {
+                    val local = application.withAppLanguage()
+                    log(if (task.tool == ImageTool.DECODE) local.getString(R.string.sparse_started, current.name)
+                        else local.getString(R.string.image_started, task.tool.command, current.name))
+                    current = current.copy(name = outputName ?: SparseHeader.outputName(current.name), expected = null)
+                } else {
+                    log(application.getString(R.string.rev11_import_started, current.name, workspace.absolutePath))
+                    current.expected?.let { log(application.resources.firmwareSourceSize(it)) }
+                }
                 publish(current)
-                log(application.getString(R.string.rev11_import_started, current.name, workspace.absolutePath))
-                current.expected?.let { log(application.resources.firmwareSourceSize(it)) }
                 var lastProgressAt = 0L
                 val target = WorkspaceFileImporter.importFile(workspace, application.packageName,
                     current.name, current.expected, cancellation,
-                    openInput = {
+                    openInput = imageInput@{
+                        task.fragments?.let { return@imageInput it.open(cancellation::check) }
                         val descriptor = resolver.openAssetFileDescriptor(uri, "r", signal)
                             ?: throw IOException("Could not open source document")
                         val stream = try { descriptor.createInputStream() }
@@ -105,19 +116,48 @@ internal class WorkspaceImportController(private val application: Application, p
                         if (now - lastProgressAt >= 100L) { publish(current); lastProgressAt = now }
                     },
                     availableSpace = { StatFs(it.absolutePath).availableBytes },
-                    privateLockFile = File(application.filesDir, "workspace-import.lock"))
-                current = current.copy(phase = Phase.COMPLETED, target = target.absolutePath)
-                log("✅ " + application.getString(R.string.rev11_import_finished, target.absolutePath, "${target.length()} B"))
+                    privateLockFile = File(application.filesDir, "workspace-import.lock"),
+                    directory = task.directory, isolated = sparse, discardBatchEntry = ::discardImageStagingEntry,
+                    transform = if (!sparse) null else { input, staged ->
+                        val started = android.os.SystemClock.elapsedRealtime()
+                        task.run(application, input, staged, cancellation, signal::cancel) { done, total ->
+                            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                            val speed = if (elapsed < 250) 0L else (done * 1000.0 / elapsed).toLong()
+                            current = current.copy(copied = done, expected = total.takeIf { it > 0L }, bytesPerSecond = speed)
+                            publish(current)
+                        }
+                    })
+                current = current.copy(phase = Phase.COMPLETED, target = target.absolutePath,
+                    copied = if (sparse && !task.directory) target.length() else current.copied,
+                    targetDirectory = task.directory)
+                if (!sparse) log("✅ " + application.getString(R.string.rev11_import_finished, target.absolutePath, "${target.length()} B"))
             } catch (error: Exception) {
                 val cancelled = try { cancellation.check(); false } catch (_: CancellationException) { true }
                 current = if (cancelled && error.suppressed.isEmpty()) current.copy(phase = Phase.CANCELLED)
                 else current.copy(phase = Phase.FAILED, error = error.message ?: error.javaClass.simpleName,
                     required = (error as? LocalFileCopy.NotEnoughSpace)?.required,
                     available = (error as? LocalFileCopy.NotEnoughSpace)?.available)
-                log(if (current.phase == Phase.CANCELLED) application.getString(R.string.rev26_import_cancelled)
+                if (!sparse) log(if (current.phase == Phase.CANCELLED) application.getString(R.string.rev26_import_cancelled)
                     else "❌ " + application.getString(R.string.rev11_import_failed, current.error.orEmpty()))
             } finally {
+                // importFile has closed its inputs, reaped the native writer and removed its batch
+                // on every outcome. Sample here on IO, before exposing a terminal state or
+                // allowing a new import. Do not retain an Activity or guess a byte delta.
+                cancellation.finishInput()
+                if (sparse && current.finished) current = current.copy(finalSpace =
+                    ImageOutputSpace.read(workspace) { application.getExternalFilesDir(null) })
                 synchronized(lock) { if (control === cancellation) { control = null; publish(current) } }
+                if (sparse && current.finished) {
+                    val mark = when (current.phase) {
+                        Phase.COMPLETED -> "✅ "
+                        Phase.FAILED -> "❌ "
+                        else -> ""
+                    }
+                    val localized = application.withAppLanguage()
+                    val result = localized.sparseResult(current)
+                    log(mark + if (task.tool == ImageTool.DECODE) localized.getString(R.string.sparse_logged, result)
+                        else localized.getString(R.string.image_started, task.tool.command, result))
+                }
             }
         }
         true

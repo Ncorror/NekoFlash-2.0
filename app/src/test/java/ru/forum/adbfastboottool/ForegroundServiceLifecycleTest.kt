@@ -4,13 +4,20 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbManager
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
 import android.os.Build
-import android.os.Bundle
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.lifecycle.MutableLiveData
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -22,9 +29,13 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.Config
 import java.util.UUID
 import java.io.File
+import java.net.Socket
+import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -34,18 +45,6 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 34])
 class ForegroundServiceLifecycleTest {
-    class SessionScreen : ComponentActivity() {
-        lateinit var session: DeviceViewModel
-        override fun onCreate(savedInstanceState: Bundle?) {
-            super.onCreate(savedInstanceState)
-            session = DeviceSessionStore.attachUi(application)
-        }
-        override fun onDestroy() {
-            DeviceSessionStore.detachUi()
-            super.onDestroy()
-        }
-    }
-
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private fun intent(task: ServiceOwnedOperation) = Intent(app, FlashOperationService::class.java)
         .putExtra("operation_id", task.id)
@@ -173,17 +172,56 @@ class ForegroundServiceLifecycleTest {
         assertTrue(session.logSnapshot().any { it.contains(rejected) })
     }
 
-    @Test fun realViewModelRecreationRestoresDraftWithoutSubmittingWork() {
+    @Test fun sameTaskViewModelRecreationRestoresDraftWithoutSubmittingWork() {
         val first = DeviceSessionStore.get(app)
+        first.attachForm(null, resumeQuick = false, resumeMass = false)
+        val savedOwner = first.formOwner
         val image = File(app.filesDir, "queue image.img").apply { writeText("test image") }
         first.addFlashQueueFile("boot_b", image)
         first.addFlashQueueFile("boot_a", image)
         DeviceSessionStore.viewModelStore.clear()
         val restored = DeviceSessionStore.get(app)
         assertNotSame(first, restored)
+        restored.attachForm(savedOwner, resumeQuick = false, resumeMass = true)
         assertEquals(listOf("boot_b", "boot_a"), restored.currentFlashOperationDraft().items.map { it.partition })
         assertNull(shadowOf(app).nextStartedService)
         assertFalse(restored.operationActive.value!!)
+    }
+
+    @Test fun replacementCannotExecutePendingDraftAndItsLaterEditWinsTheSharedJournal() {
+        val first = DeviceSessionStore.get(app)
+        val writer = ReflectionHelpers.getField<OrderedIo>(first, "checkpointWriter")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val hold = writer.submit { entered.countDown(); check(release.await(10, TimeUnit.SECONDS)) }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val oldImage = File(app.filesDir, "previous.img").apply { writeText("old") }
+            val newImage = File(app.filesDir, "replacement.img").apply { writeText("new") }
+            first.addFlashQueueFile("boot", oldImage)
+            DeviceSessionStore.viewModelStore.clear()
+            val next = DeviceSessionStore.get(app)
+            val snapshot = next.currentFlashOperationDraft()
+            assertEquals("previous.img", snapshot.items.single().displayName)
+            assertTrue(next.queueSourceState.value!!.saving)
+            val connected = installSyntheticFastboot(next)
+            next.executeReviewedFlashQueue(snapshot, snapshot, ReviewedFlashTargets(connected, listOf("boot")))
+            assertNull(shadowOf(app).nextStartedService)
+            assertFalse(next.operationActive.value!!)
+            ReflectionHelpers.setField(next, "fastbootProtocol", null)
+            next.addFlashQueueFile("boot", newImage)
+            // Even a stale reference cannot enqueue a late edit over the new owner's decision.
+            first.addFlashQueueFile("boot", oldImage)
+            assertFalse(hold.isDone)
+            release.countDown()
+            writer.barrier()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(next.queueSourceState.value!!.saving)
+            assertNull(next.queueSourceState.value!!.saveError)
+            val persisted = OperationRecoveryStore(File(app.filesDir, "execution-state")).readDraft()!!
+            assertEquals("replacement.img", persisted.items.single().displayName)
+            assertNull(shadowOf(app).nextStartedService)
+        } finally { release.countDown() }
     }
 
     @Test fun serviceCompletionLeavesDismissibleResultNotificationForAnAdmittedOperation() {
@@ -262,45 +300,256 @@ class ForegroundServiceLifecycleTest {
         } finally { controller.destroy() }
     }
 
-    @Test fun destroyingScreenKeepsServiceTaskAndSharedSessionAlive() {
-        val screen = Robolectric.buildActivity(SessionScreen::class.java).setup()
-        val shared = screen.get().session
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val task = operation { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
-        FlashOperationService.submit(app, task)
-        val controller = Robolectric.buildService(FlashOperationService::class.java).create()
+    private fun installSyntheticFastboot(vm: DeviceViewModel): FastbootProtocol {
+        val fake = FastbootProtocol(app.getSystemService(UsbManager::class.java), Shadow.newInstanceOf(UsbDevice::class.java), {})
+        ReflectionHelpers.setField(fake, "connection", Shadow.newInstanceOf(UsbDeviceConnection::class.java))
+        ReflectionHelpers.setField(fake, "endpointIn", Shadow.newInstanceOf(UsbEndpoint::class.java))
+        ReflectionHelpers.setField(fake, "endpointOut", Shadow.newInstanceOf(UsbEndpoint::class.java))
+        ReflectionHelpers.setField(fake, "fastbootInterface", Shadow.newInstanceOf(UsbInterface::class.java))
+        ReflectionHelpers.setField(vm, "fastbootProtocol", fake)
+        return fake
+    }
+
+    @Test fun immediateReenumerationDrainsAcceptedRebootEvenWhenItSupersedesDetachJob() {
+        val vm = DeviceSessionStore.get(app)
+        vm.configureLogDirectory(File(app.filesDir, "reboot-test-logs"))
+        val proto = installSyntheticFastboot(vm)
+        fun device(path: String) = Shadow.newInstanceOf(UsbDevice::class.java).apply {
+            ReflectionHelpers.setField(this, "mName", path)
+            ReflectionHelpers.setField(this, "mProductName", "qa")
+            ReflectionHelpers.setField(this, "mInterfaces", emptyArray<UsbInterface>())
+        }
+        val old = device("/dev/bus/usb/001/001")
+        val next = device("/dev/bus/usb/001/002")
+        ReflectionHelpers.setField(vm, "requestedUsbDevice", old)
+        ReflectionHelpers.setField(vm, "qualifiedFastbootGeneration", 0L)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        lateinit var task: ServiceOwnedOperation
+        task = ServiceOwnedOperation("reboot-task", "reboot", "test", true, {},
+            { _, _ -> ReflectionHelpers.setField(vm, "activeServiceOperation", null) }) {
+            entered.complete(Unit)
+            release.await() // ACK received; operation has not yet finished persisting the result.
+            check(task.confirmSuccess("reboot accepted, boot not verified"))
+        }
+        ReflectionHelpers.setField(vm, "operationJob", task.job)
+        ReflectionHelpers.setField(vm, "activeServiceOperation", task)
+        assertTrue(task.acknowledgeForeground())
+        runBlocking { withTimeout(5_000) { entered.await() } }
+        proto.rebootDetach.accepted("reboot-recovery")
+        val mutex = ReflectionHelpers.getField<kotlinx.coroutines.sync.Mutex>(vm, "transportTransitionMutex")
+        runBlocking { mutex.lock() }
         try {
-            controller.get().onStartCommand(intent(task), 0, 1)
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
-            screen.pause().stop().destroy()
-            assertTrue(task.job.isActive)
-            val replacement = Robolectric.buildActivity(SessionScreen::class.java).setup()
-            assertSame(shared, replacement.get().session)
-            replacement.pause().stop().destroy()
-        } finally {
-            release.countDown()
+            assertTrue(vm.disconnectIfCurrentUsbDevice(old))
+            val candidate = UsbDeviceInspector.Candidate(next, UsbDeviceInspector.Mode.FASTBOOT, 0,
+                0x81, 1, UsbDeviceInspector.MatchKind.CANONICAL, 255, 0x42, 3)
+            vm.connectDevice(app.getSystemService(UsbManager::class.java), candidate)
+        } finally { mutex.unlock() }
+        val replacement = requireNotNull(ReflectionHelpers.getField<Job?>(vm, "connectionJob"))
+        try {
+            runBlocking {
+                withTimeout(5_000) {
+                    while (true) {
+                        vm.awaitDiagnosticWrites()
+                        if (vm.currentTraceLogFiles().any {
+                            it.isFile && "Awaiting Fastboot reboot finalization: reboot-recovery; new USB generation=" in it.readText()
+                        }) break
+                        check(!task.job.isCancelled) { "new attachment cancelled a wire-confirmed reboot" }
+                        delay(5)
+                    }
+                }
+            }
+            assertFalse(task.job.isCompleted)
+            release.complete(Unit)
             awaitFinished(task)
-            controller.destroy()
+            assertFalse(task.job.isCancelled)
+            assertEquals("reboot accepted, boot not verified", task.confirmedSuccessMessage)
+        } finally {
+            release.complete(Unit)
+            runBlocking { withTimeout(5_000) { replacement.join() } }
         }
     }
 
-    @Test fun serviceDestructionCancelsButDoesNotDeclareBlockingWorkFinished() {
+    @Test fun operationCannotBeAdmittedToRetiredUsbProtocolOrAReplacedMenuSession() {
+        val vm = DeviceSessionStore.get(app)
+        val former = installSyntheticFastboot(vm)
+        val current = installSyntheticFastboot(vm)
+        vm.runFastbootCommand("reboot", expectedProtocol = former)
+        assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        current.rebootDetach.detach()
+        vm.runFastbootCommand("reboot", expectedProtocol = current)
+        assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        assertNull(shadowOf(app).nextStartedService)
+        ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+    }
+
+    @Test fun slowJournalDoesNotBlockMainOrLetConnectedDeviceCommandRunBeforePersistence() {
+        val vm = DeviceSessionStore.get(app)
+        installSyntheticFastboot(vm)
+        val folder = File(app.filesDir, "slow-journal")
+        val slow = CountDownLatch(1)
+        val entered = CountDownLatch(2)
+        val journal = OperationRecoveryStore(File(app.filesDir, "execution-state"))
+        for (field in listOf("checkpointWriter", "diagnosticWriter")) {
+            ReflectionHelpers.getField<OrderedIo>(vm, field).submit {
+                entered.countDown()
+                check(slow.await(10, TimeUnit.SECONDS))
+            }
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val before = journal.readOperation()
+        var operation: ServiceOwnedOperation? = null
+        try {
+            vm.configureLogDirectory(folder)
+            vm.configureLogDirectory(folder) // rotation before storage opens must not duplicate a prologue
+            vm.log("fixture-before-open")
+            assertFalse(folder.exists())
+            assertTrue(vm.currentLogFiles().isEmpty())
+            assertTrue(vm.currentTraceLogFiles().isEmpty())
+            vm.flushDiagnostics("ACTIVITY_BACKGROUND_FLUSH")
+            vm.runFastbootCommand("getvar:product")
+            val task = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+            operation = task
+            assertEquals(PersistedOperationPhase.PREPARING, vm.lastPersistedOperation(task.id)?.phase)
+            assertTrue(task.acknowledgeForeground())
+            assertFalse(task.job.isCompleted)
+            assertEquals(before, journal.readOperation())
+            // Cancel during PREPARING. No Fastboot request can pass the blocked journal.
+            task.cancel("cancel before first command")
+        } finally {
+            slow.countDown()
+            operation?.let { awaitFinished(it) }
+            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+        }
+        assertEquals(PersistedOperationPhase.CANCELLED, journal.readOperation()?.phase)
+        runBlocking { withTimeout(5_000) { vm.awaitDiagnosticWrites() } }
+        val compact = vm.currentLogFiles().single().readText()
+        assertTrue(compact.startsWith("# NekoFlash compact log"))
+        assertTrue(compact.contains("fixture-before-open"))
+        assertTrue(vm.currentTraceLogFiles().single().readText().contains("ACTIVITY_BACKGROUND_FLUSH"))
+        assertTrue(vm.currentSessionSummaryFile()?.isFile == true)
+    }
+
+    @Test fun destroyingLastMainActivityKeepsRomScriptRunningUntilStopFromReopenedTab() {
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val vm = DeviceSessionStore.get(app)
+        val home = vm.localTerminalHome
+        val controller = Robolectric.buildService(FlashOperationService::class.java).create()
+        // Only fake an attached Fastboot endpoint for admission. The script runs entirely on
+        // the host, sends no USB command, and exits by itself even if an assertion fails.
+        installSyntheticFastboot(vm)
+        ReflectionHelpers.setField(vm.localShell, "shellExecutable", File("/bin/sh"))
+        val bin = File(home, "bin").apply { mkdirs() }
+        Files.createSymbolicLink(File(bin, "sh").toPath(), File("/bin/sh").toPath())
+        val release = File(home, "release-script")
+        File(home, "test-rom.sh").writeText("""
+            : > script-started
+            i=0
+            while [ ! -f release-script ] && [ "${'$'}i" -lt 600 ]; do
+                echo waiting
+                /bin/sleep 0.1
+                i=${'$'}((i+1))
+            done
+        """.trimIndent())
+
+        var destroyed = false
+        var operation: ServiceOwnedOperation? = null
+        try {
+            screen.get().findViewById<PtyInputEditText>(R.id.etCommand).apply {
+                setText("sh test-rom.sh")
+                enter()
+            }
+            val task = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+            operation = task
+            controller.get().onStartCommand(intent(task), 0, 1)
+            runBlocking { withTimeout(5_000) { while (!File(home, "script-started").exists()) delay(10) } }
+            val originalTab = requireNotNull(vm.terminalRun)
+            val unrelatedImage = File(home, "offline-selected.img").apply { writeBytes(ByteArray(512)) }
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(unrelatedImage))
+            vm.addFlashQueueFile("recovery", unrelatedImage)
+            assertTrue(vm.hasQuickFlashSelection())
+            assertEquals(1, vm.currentFlashOperationDraft().items.size)
+            screen.pause().stop().destroy()
+            destroyed = true
+            assertTrue(task.job.isActive)
+            assertFalse(shadowOf(controller.get()).isStoppedBySelf)
+            OnboardingGate.complete() // returning through Welcome, same process
+            val replacement = Robolectric.buildActivity(MainActivity::class.java).setup()
+            try {
+                assertSame(vm, DeviceSessionStore.get(replacement.get().application))
+                assertSame(originalTab, vm.terminalRun)
+                assertFalse(vm.hasQuickFlashSelection())
+                assertTrue(vm.currentFlashOperationDraft().isEmpty)
+                assertTrue(unrelatedImage.isFile)
+                assertTrue(task.job.isActive)
+                vm.interruptTerminal(originalTab) // explicit Ctrl+C in the reopened tab
+                awaitFinished(task)
+                assertEquals(PersistedOperationPhase.CANCELLED, vm.lastPersistedOperation(task.id)?.phase)
+                assertNull(vm.terminalRun)
+            } finally { replacement.pause().stop().destroy() }
+        } finally {
+            release.createNewFile()
+            operation?.let { it.cancel("test cleanup"); awaitFinished(it) }
+            if (!destroyed) screen.pause().stop().destroy()
+            controller.destroy()
+            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+        }
+    }
+
+    @Test fun serviceDestructionDefersActualDisconnectUntilBridgeCallbackReturns() {
+        val session = DeviceSessionStore.get(app)
+        val protocol = installSyntheticFastboot(session)
         val entered = CountDownLatch(1)
+        val closing = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val task = operation { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+        val ready = CompletableDeferred<FastbootShellBridge>()
+        val task = ServiceOwnedOperation("teardown", "ROM script", "test", true, protocol::cancel,
+            { completed, _ -> FlashOperationService.complete(completed.id) }) {
+            val bridge = FastbootShellBridge(coroutineContext[Job], closing::countDown) { _, _, _ ->
+                entered.countDown()
+                while (true) {
+                    try { check(release.await(10, TimeUnit.SECONDS)); break }
+                    catch (_: InterruptedException) { /* Model a blocking Java bulkTransfer. */ }
+                }
+                FastbootShellBridge.Result(0)
+            }
+            try { ready.complete(bridge); awaitCancellation() } finally { bridge.closeAndAwait() }
+        }
+        // Seed the same reservation the real submit path owns. No USB calls are issued.
+        ReflectionHelpers.setField(session, "operationJob", task.job)
+        ReflectionHelpers.setField(session, "activeServiceOperation", task)
         FlashOperationService.submit(app, task)
         val controller = Robolectric.buildService(FlashOperationService::class.java).create()
+        var destroyed = false
         try {
             controller.get().onStartCommand(intent(task), 0, 1)
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
-            controller.destroy()
-            assertTrue(task.serviceLost)
-            assertTrue(task.job.isCancelled)
-            assertFalse(task.finished.isCompleted)
+            val bridge = runBlocking { withTimeout(5_000) { ready.await() } }
+            Socket("127.0.0.1", bridge.port).use { client ->
+                client.getOutputStream().write("${bridge.authToken}\n.\ngetvar\nproduct\n".toByteArray())
+                client.shutdownOutput()
+                assertTrue(entered.await(2, TimeUnit.SECONDS))
+                controller.destroy() // calls cancel + the production disconnectCurrent()
+                destroyed = true
+                assertTrue(closing.await(2, TimeUnit.SECONDS))
+                assertTrue(task.serviceLost)
+                assertTrue(task.job.isCancelled)
+                assertFalse(task.finished.isCompleted)
+                assertSame(protocol, session.fastbootProtocol)
+                assertTrue(protocol.isConnected)
+                val disconnect = requireNotNull(ReflectionHelpers.getField<Job?>(session, "connectionJob"))
+                assertFalse(disconnect.isCompleted)
+                release.countDown()
+                awaitFinished(task)
+                runBlocking { withTimeout(5_000) { disconnect.join() } }
+                assertFalse(protocol.isConnected)
+                assertNull(session.fastbootProtocol)
+            }
         } finally {
             release.countDown()
+            if (!destroyed) controller.destroy()
             awaitFinished(task)
+            ReflectionHelpers.setField(session, "activeServiceOperation", null)
         }
     }
 

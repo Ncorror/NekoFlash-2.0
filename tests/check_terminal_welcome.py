@@ -16,12 +16,13 @@ welcome = welcome_file.read_text(encoding='utf-8')
 assert welcome_file.is_file()
 assert test_file.is_file()
 assert 'TerminalWelcomeMessage.build(application)' in vm
-assert 'private val transcript = TerminalTranscript().apply {' in vm
+assert 'val transcript = TerminalTranscript().apply {' in vm and 'private class TerminalTab(' in vm
 assert 'private val transcript = TerminalTranscript()\n' not in vm
 assert 'item.text == welcomeText' in adapter
 assert 'setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)' in adapter
 assert 'TextUtils.TruncateAt' not in adapter and 'takeToDisplayWidth' not in welcome
-assert 'TerminalWelcomeMessage.showReference(this)' in activity
+settings = (java/'TerminalSettings.kt').read_text()
+assert 'TerminalWelcomeMessage.showReference(screen)' in settings
 assert 'setOnCheckedChangeListener { _, checked -> wrap(checked) }' in activity
 assert 'wrap(true)' in activity and 'HorizontalScrollView' in activity
 res = root / 'app/src/main/res'
@@ -33,11 +34,17 @@ screen = ET.parse(res / 'layout/activity_main.xml')
 header = screen.find(f".//*[@{a}id='@+id/consoleHeader']")
 assert screen.find(f".//*[@{a}id='@+id/terminalTools']").get(a+'visibility') == 'gone'
 assert header.find(f"*[@{a}id='@+id/terminalTarget']") is not None
-toolbar = screen.find(f".//*[@{a}id='@+id/terminalToolbar']")
-assert toolbar is not None
-for name in ('btnTerminalZoomIn', 'btnTerminalZoomOut', 'btnConsoleLogs', 'btnTerminalInfo', 'btnTerminalCopy'):
-    container = toolbar if 'Zoom' in name else header
-    button = container.find(f"*[@{a}id='@+id/{name}']")
+inline = screen.find(f".//*[@{a}id='@+id/inlineConsole']")
+assert [child.get(a+'id') for child in inline] == ['@+id/rvConsoleOutput', '@+id/consoleInputBar', '@+id/terminalActivityLine']
+assert [child.get(a+'id') for child in inline[1]] == ['@+id/terminalPrompt', '@+id/etCommand']
+assert 'textMultiLine' in inline[1][1].get(a+'inputType')
+assert inline[1][1].get(a+'hint') is None
+assert screen.find(f".//*[@{a}id='@+id/btnSend']") is None
+for name in ('btnTerminalZoomIn','btnTerminalZoomOut','terminalExtraKeys','terminalStartup'):
+    assert 'R.id.'+name in settings
+assert 'ui.dp(48), ui.dp(48)' in settings and 'setOnLongClickListener' in settings
+for name in ('btnTerminalPalette', 'btnTerminalSettings', 'btnConsoleClose'):
+    button = header.find(f"*[@{a}id='@+id/{name}']")
     assert button is not None and button.get(a+'contentDescription')
     assert all(button.get(a+'layout_'+d) == '48dp' for d in ('height','width'))
 assert 'NEKO_USE_DEVICE_BINARIES' not in welcome + adapter + local_shell + vm + activity
@@ -48,20 +55,22 @@ assert 'Files.createSymbolicLink(alias.toPath(), shared.toPath())' in local_shel
 assert 'private val shellExecutable: File = File("/system/bin/sh")' in local_shell
 assert 'ProcessBuilder(command)' in local_shell
 assert 'val paths = (SYSTEM_PATHS + binDirectory.absolutePath).distinct()' in local_shell
-assert 'env["PATH"] = paths.joinToString(":")' in local_shell
+assert 'env["PATH"] = tools?.path(paths) ?: paths.joinToString(":")' in local_shell
 assert '"/system/bin", "/system/xbin", "/system_ext/bin", "/vendor/bin"' in local_shell
-assert 'listOf("-c", hostLine)' in local_shell
-assert 'reportWorkingDirectory = true' in local_shell
+assert 'listOf(shellPath, "-c", buildString {' in local_shell
+assert 'append(hostLine)' in local_shell and 'val cwdStateFile = File.createTempFile(' in local_shell
 assert 'cwdStateFile' in local_shell
-assert 'env["NEKOFLASH_CWD_FILE"] = it.absolutePath' in local_shell
+assert 'env["NEKOFLASH_CWD_FILE"] = cwdStateFile.absolutePath' in local_shell
 assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
 assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
+assert 'val executable = tools?.bash ?: shellExecutable' in local_shell
 assert 'val shellPath = executable.absolutePath' in local_shell
 assert 'CWD_MARKER' not in local_shell
 assert 'writeExecutable("su"' not in local_shell and 'writeExecutable("run-as"' not in local_shell
 assert 'fun submitLocalTerminalScriptCommand(' in vm
 assert 'FastbootShellBridge' in vm
-assert 'fastbootCommand = { arguments, directory ->' in vm
+assert 'fastbootCommand = ScriptFastbootCommands(proto::cancel) { arguments, directory, lifetime ->' in vm
+assert 'bridge?.closeAndAwait()' in local_shell
 
 assert 'fun summary(' in welcome and 'fun showReference(' in welcome
 for key in (
@@ -140,4 +149,4 @@ for color_file in (root/'app/src/main/res/values/colors.xml', root/'app/src/main
         low, high = sorted([luminance(colors[bg]), luminance(colors['log_'+name])])
         contrast = (high+.05)/(low+.05)
         assert contrast >= 4.5, (color_file, name, contrast)
-print('PASS terminal: wrapping intro, selectable output, toolbar, both palettes, shell and routing')
+print('PASS terminal: wrapping intro, selectable output, inline prompt and settings, both palettes, shell and routing')

@@ -27,6 +27,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,7 +54,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     enum class ConnectionState { NONE, CONNECTING, FASTBOOT, ADB, ERROR }
 
-    enum class OperationStepStatus { PENDING, RUNNING, OK, FAILED, SKIPPED, INFO }
 
     enum class OperationOutcomeKind { SUCCESS, FAILED, CANCELLED, VERIFY_PENDING, INTERRUPTED }
 
@@ -73,29 +73,30 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         data class Interrupted(val message: String) : OperationOutcome()
     }
 
-    private class OperationAbort(val outcome: OperationOutcome) :
+    private class OperationAbort(val outcome: OperationOutcome, val evidence: TransportFailureNotices.Evidence? = null) :
         RuntimeException(null, null, false, false)
 
-    private class OperationContext(private val recordConfirmedSuccess: (String) -> Unit) {
+    private class OperationContext(val admittedAdb: AdbProtocol?, val action: TransportFailureNotices.Action,
+                                   private val recordConfirmedSuccess: (String) -> Unit) {
         fun confirmSuccess(message: String) = recordConfirmedSuccess(message)
 
         fun failOperation(message: String): Nothing =
             throw OperationAbort(OperationOutcome.Failed(message))
 
+        fun failTransport(message: String, evidence: TransportFailureNotices.Evidence): Nothing =
+            throw OperationAbort(OperationOutcome.Failed(message), evidence)
+
         fun verificationPending(message: String): Nothing =
             throw OperationAbort(OperationOutcome.VerifyPending(message))
     }
 
-    data class OperationStep(
-        val index: Int,
-        val total: Int,
-        val title: String,
-        val subtitle: String? = null,
-        val status: OperationStepStatus = OperationStepStatus.PENDING
-    )
+
+    private val transportNotices = TransportFailureNotices()
 
     private val recoveryStore = OperationRecoveryStore(File(application.filesDir, "execution-state"))
     private val checkpointLock = Any()
+    private val checkpointWriter = DeviceSessionStore.checkpointWriter
+    private val diagnosticWriter = OrderedIo("NekoFlash-diagnostic-journal")
     @Volatile private var persistedOperation: PersistedOperation? = null
     private var lastCheckpointAtMs = 0L
     @Volatile private var activeServiceOperation: ServiceOwnedOperation? = null
@@ -117,9 +118,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
         "NekoFlash",
     )
-    internal val localShell = LocalShell(
+    private fun createShell(application: Application) = LocalShell(
         availableSpace = { StatFs(it.absolutePath).availableBytes },
         initialHome = localTerminalHome,
+        tools = application.applicationInfo.nativeLibraryDir?.let {
+            TerminalTools(File(it), File(application.filesDir, "terminal-tools"),
+                application.getSystemService(android.net.ConnectivityManager::class.java))
+        },
         truncationNotice = { TerminalWelcomeMessage.truncated(application) },
     )
     private val _localTerminalRunning = MutableLiveData(false)
@@ -133,17 +138,17 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val _localScriptConfirmation = MutableLiveData<LocalScriptConfirmationRequest?>()
     internal val localScriptConfirmation: LiveData<LocalScriptConfirmationRequest?> = _localScriptConfirmation
 
-    internal fun importWorkspaceFile(uri: android.net.Uri, workspace: File): Boolean = synchronized(operationLaunchLock) {
-        if (viewModelCleared.get() || localTerminalOperation != null || workspaceImport.isBusy || hasUnfinishedUsbOperation()) {
+    internal fun importWorkspaceFile(uri: android.net.Uri, workspace: File, sparse: Boolean = false, outputName: String? = null, image: ImageTask? = null): Boolean = synchronized(operationLaunchLock) {
+        if (viewModelCleared.get() || anyLocalRunning() || workspaceImport.isBusy || hasUnfinishedUsbOperation()) {
             false
         } else {
-            workspaceImport.start(uri, workspace)
+            workspaceImport.start(uri, workspace, sparse, outputName, image)
         }
     }
 
     /** Share the launch lock so workspace cleanup cannot race a new operation. */
     fun runWorkspaceMaintenanceIfIdle(action: () -> Unit): Boolean = synchronized(operationLaunchLock) {
-        if (workspaceImport.isBusy || localTerminalOperation != null || connectionJob?.isCompleted == false ||
+        if (workspaceImport.isBusy || anyLocalRunning() || connectionJob?.isCompleted == false ||
             hasUnfinishedUsbOperation()
         ) return@synchronized false
         action()
@@ -157,13 +162,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
      * Прогресс активной операции записи (для полноэкранного диалога прошивки).
      * null — операция без явного прогресса или не идёт.
      */
+    enum class FlashProgressPhase { VERIFY, TRANSFER, WRITE }
+
     data class OperationProgress(
         val title: String,        // что прошивается, напр. "flash recovery_a"
         val percent: Int,         // 0..100, -1 = неопределённый (busy)
         val detail: String,       // linesа скорости/ETA или статус
         val finished: Boolean = false,  // operation завершена (показать результат)
         val success: Boolean = false,   // успех (для обратной совместимости UI)
-        val outcome: OperationOutcomeKind? = null
+        val outcome: OperationOutcomeKind? = null,
+        val flashPhase: FlashProgressPhase? = null
     )
 
     // Only the transition detected on this process start deserves a new notice.
@@ -174,7 +182,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _operationProgress = MutableLiveData<OperationProgress?>(null)
     val operationProgress: LiveData<OperationProgress?> = _operationProgress
-    private data class SparseProgress(val label: String, val before: Long, val bytes: Long, val total: Long)
+    private data class FlashDisplayTarget(val partition: String, val name: String)
+    @Volatile private var flashDisplayTarget: FlashDisplayTarget? = null
+    private data class SparseProgress(val label: String, val before: Long, val elapsedNs: Long, val total: Long)
     @Volatile private var sparseProgress: SparseProgress? = null
 
     fun postOperationProgress(progress: OperationProgress?) {
@@ -189,8 +199,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     val updated = current.copy(detail = progress.detail, percent = progress.percent.coerceIn(-1, 100),
                         phase = PersistedOperationPhase.valueOf(progress.outcome.name))
                     persistedOperation = updated
-                    if (updated != current) runCatching { recoveryStore.writeOperation(updated) }
-                        .onFailure { logFileOnly("Recovery verdict checkpoint failed: ${it.message}") }
+                    if (updated != current) checkpointWriter.submit {
+                        runCatching { recoveryStore.writeOperation(updated) }
+                            .onFailure { logFileOnly("Recovery verdict checkpoint failed: ${it.message}") }
+                    }
                 }
             }
             return
@@ -204,8 +216,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val now = SystemClock.elapsedRealtime()
             if (now - lastCheckpointAtMs >= 1000L) {
                 lastCheckpointAtMs = now
-                runCatching { recoveryStore.writeOperation(updated) }
-                    .onFailure { logFileOnly("Operation progress checkpoint failed: ${it.message}") }
+                checkpointWriter.submit {
+                    runCatching { recoveryStore.writeOperation(updated) }
+                        .onFailure { logFileOnly("Operation progress checkpoint failed: ${it.message}") }
+                }
             }
         }
     }
@@ -239,8 +253,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val miUnlockRejection: LiveData<MiUnlockRejection?> = _miUnlockRejection
 
     private val flashDraftLock = Any()
-    private var flashDraftSnapshot: FlashOperationDraft =
-        runCatching { recoveryStore.readDraft() }.getOrNull() ?: FlashOperationDraft()
+    // Bound to the UI task, not the USB session nor the process-wide service.
+    internal var formOwner = UUID.randomUUID().toString()
+        private set
+    private var formAttached = false
+    private var flashDraftSnapshot = FlashOperationDraft()
     private val _flashOperationDraft = MutableLiveData(flashDraftSnapshot)
     val flashOperationDraft: LiveData<FlashOperationDraft> = _flashOperationDraft
 
@@ -251,6 +268,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val quickFlashSource: LiveData<QuickFlashSourceState> = _quickFlashSource
     private var queueSourceGeneration = 0L
     private val pendingQueueSources = mutableMapOf<String, Long>()
+    private var queueInputError: String? = null
+    private var draftWriteSequence = 0L
+    private var draftWrite: java.util.concurrent.Future<Unit>? = null
+    private var draftSaving = false
+    private var draftSaveError: String? = null
     private val _queueSourceState = MutableLiveData(QueueSourceState())
     internal val queueSourceState: LiveData<QueueSourceState> = _queueSourceState
 
@@ -271,7 +293,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val boundary: RecoveryLogBoundary?,
         val transferFinished: Boolean,
         val sourceRecovery: SideloadRecoveryTransitionPolicy.Identity?,
-        val recoveryTransitionObserved: Boolean
+        val recoveryTransitionObserved: Boolean,
+        val choiceId: String?
     )
 
     private data class PreparedRecoveryLog(
@@ -281,6 +304,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     @Volatile private var preparedRecoveryLog: PreparedRecoveryLog? = null
+    private val _installedSideloadChoice = MutableLiveData<String>()
+    internal val installedSideloadChoice: LiveData<String> = _installedSideloadChoice
     @Volatile private var sideloadGuiAttemptId: String? = null
 
     private fun text(resId: Int, vararg args: Any): String =
@@ -308,12 +333,96 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val _logLines = MutableLiveData(initialLines)
     val logLines: LiveData<List<String>> = _logLines
 
-    private val transcript = TerminalTranscript().apply {
-        TerminalWelcomeMessage.build(application).forEach(::append)
+    // Only the UI owns drafts. PTY bytes are never copied into them.
+    internal class TerminalDraft {
+        val history = mutableListOf<String>()
+        var index = 0
+        var held = ""
+        var anchor = 0
+        var focus = 0
+        var input = ""
+        var start = 0
+        var end = 0
+        var scrollRow = -1
+        var scrollOffset = 0
     }
+
+    private class TerminalTab(val id: Int, val shell: LocalShell, application: Application) {
+        val draft = TerminalDraft()
+        val transcript = TerminalTranscript().apply {
+            TerminalWelcomeMessage.build(application).forEach(::append)
+        }
+        @Volatile var pty: LocalPty? = null
+        @Volatile var run: TerminalRun? = null
+        var operation: LocalTerminalOperation? = null
+    }
+
+    private var nextTerminalId = 1
+    @Volatile private var selected = TerminalTab(nextTerminalId++, createShell(application), application)
+    private val tabs = mutableListOf(selected)
+    // An IO coroutine may resume on a different worker after a switch or confirmation.
+    private val terminalWorker = ThreadLocal<TerminalTab?>()
+    private val owner get() = terminalWorker.get() ?: selected
+    @Volatile private var transportTab: TerminalTab? = null
+    internal val localShell get() = owner.shell
+    private val transcript get() = owner.transcript
+    internal val terminalId get() = selected.id
+    internal val terminalDraft get() = selected.draft
+    internal val otherTerminalOwnsTransport get() = transportTab?.let { it !== selected } == true
+    internal data class TerminalInfo(val id: Int, val path: String, val running: String?)
+    internal fun terminalTabs() = synchronized(operationLaunchLock) {
+        tabs.map { TerminalInfo(it.id, it.shell.prompt(), it.pty?.shell ?: it.run?.target) }
+    }
+
+    // Main-thread operations. A switch never transfers ownership of a job or device.
+    internal fun selectTerminal(id: Int?, closeCurrent: Boolean = false): Boolean {
+        synchronized(operationLaunchLock) {
+            val current = selected
+            val next = if (id == null) {
+                val app = getApplication<Application>()
+                TerminalTab(nextTerminalId++, createShell(app), app)
+            } else tabs.firstOrNull { it.id == id } ?: return false
+            if (next === current) return false
+            if (closeCurrent) {
+                if (current.run != null || current.operation != null || current === transportTab) return false
+                tabs.remove(current)
+            }
+            if (id == null) tabs.add(next)
+            selected = next
+        }
+        if (id == null) refreshLocalTerminalHome()
+        return true
+    }
+
+    internal fun publishSelectedTerminal() {
+        _terminalSession.value = interactiveTarget()
+        _terminalLines.value = terminalSnapshot()
+    }
+
+    private fun sessionChanged() {
+        mainHandler.post { if (!viewModelCleared.get()) _terminalSession.value = interactiveTarget() }
+    }
+
     private val _terminalLines = MutableLiveData(transcript.snapshot())
     internal val terminalLines: LiveData<List<String>> = _terminalLines
     private val terminalSubmission = ThreadLocal<Boolean>()
+    private val submittedTarget = ThreadLocal<String>()
+
+    // Keep only the route and monotonic time. The command can contain secrets.
+    internal class TerminalRun(val target: String, val local: Boolean) {
+        val transfer = TerminalTransferMeter()
+        private val started = System.nanoTime()
+        fun elapsedMs() = (System.nanoTime() - started) / 1_000_000L
+        @Volatile var stopping = false
+    }
+
+    internal val terminalRun: TerminalRun? get() = owner.run
+
+    internal fun interruptTerminal(owner: TerminalRun) = synchronized(operationLaunchLock) {
+        if (terminalRun !== owner || interactiveIdentity() != null || owner.stopping) return@synchronized
+        owner.stopping = true
+        if (owner.local) cancelLocalTerminalCommand() else cancelActiveOperation()
+    }
     @Volatile private var terminalOperationId: String? = null
     internal val isTerminalOperation: Boolean get() = terminalOperationId != null
     private var terminalPublishScheduled = false
@@ -326,24 +435,33 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         _terminalLines.value = snapshot
     }
 
-    internal fun <T> withTerminalCommand(action: () -> T): T {
+    internal fun <T> withTerminalCommand(target: String? = null, action: () -> T): T {
         val previous = terminalSubmission.get()
+        val previousTarget = submittedTarget.get()
         terminalSubmission.set(true)
-        return try { action() } finally { terminalSubmission.set(previous) }
+        submittedTarget.set(target ?: previousTarget)
+        return try { action() } finally {
+            terminalSubmission.set(previous)
+            submittedTarget.set(previousTarget)
+        }
     }
 
-    private fun appendTerminalLocked(message: String) {
-        transcript.append(message)
-        scheduleTerminalPublish()
+    private fun appendTerminalLocked(message: String, tab: TerminalTab = owner) {
+        tab.transcript.append(message)
+        if (tab === selected) scheduleTerminalPublish()
     }
-    private fun updatePtyPreview(line: String) = synchronized(logLock) {
-        transcript.preview = line
-        scheduleTerminalPublish()
+    private fun updatePtyPreview(line: String, tail: Int = 0, tab: TerminalTab = owner) = synchronized(logLock) {
+        val output = tab.transcript
+        if (output.preview == line && output.cursorTail == tail) return@synchronized
+        output.preview = line
+        output.cursorTail = tail
+        if (tab === selected) scheduleTerminalPublish()
     }
     private fun scheduleTerminalPublish() {
         if (!terminalPublishScheduled) {
             terminalPublishScheduled = true
-            mainHandler.postDelayed(publishTerminal, CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
+            val live = transcript.preview.isNotEmpty() || localPty != null || _terminalSession.value != null
+            mainHandler.postDelayed(publishTerminal, if (live) 16L else CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
         }
     }
     internal fun terminalSnapshot(): List<String> = synchronized(logLock) { transcript.snapshot() }
@@ -355,17 +473,23 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private val lines    = initialLines.toMutableList()
+    private val operationPanelAlerts = OperationPanelAlerts()
+    internal fun operationAlertLevel(message: String?): DiagnosticLogPolicy.Level? =
+        operationPanelAlerts.level(persistedOperation?.id, message)
     private val logLock  = Any()
     private val logTimestamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
     private val operationStepLock = Any()
     private var operationStepSnapshot: List<OperationStep> = emptyList()
-    private var logFile: File? = null
-    private var traceLogFile: File? = null
-    private var logStore: DiagnosticLogStore? = null
+    /** Writer owns store; UI reads only immutable in-memory snapshots. */
+    private class JournalTarget(val key: String) {
+        var store: DiagnosticLogStore? = null
+        @Volatile var compact: List<File> = emptyList()
+        @Volatile var trace: List<File> = emptyList()
+        @Volatile var summary: File? = null
+    }
+    @Volatile private var journalTarget: JournalTarget? = null
+    private var journalEverOpened = false
     private var logStorageFailureNotified = false
-    private var sessionSummaryFile: File? = null
-    private var logFileConfigured = false
-    private var configuredWorkspacePath: String? = null
     private var lastSummaryPersistAtMs: Long = 0L
     private var workspaceRoot: File? = null
     private var lastUsbSessionSnapshot: UsbSessionSnapshot? = null
@@ -375,8 +499,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val adbKeyDir: File = File(application.filesDir, "adbkeys")
     @Volatile internal var wirelessKeyRejected = false
         private set
+    @Volatile internal var wirelessDialTransient = false
+        private set
     private val wirelessAdbKeys = AdbKeyStore(File(application.filesDir, "adb-wifi-keys")) { logFileOnly(it) }
 
+    @Volatile private var qualifiedFastbootGeneration = -1L
     @Volatile
     var fastbootProtocol: FastbootProtocol? = null
         private set
@@ -390,7 +517,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private var operationJob: Job? = null
     private val operationLaunchLock = Any()
     private data class LocalTerminalOperation(val job: Job, val cancellation: ImportCancellation)
-    private var localTerminalOperation: LocalTerminalOperation? = null
+    private fun anyLocalRunning() = tabs.any { it.operation != null }
+    private val filePrompt = Mutex()
     private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class LocalOverwriteConfirmation(val request: LocalOverwriteRequest, val answer: CompletableDeferred<Boolean>)
     private var localOverwriteConfirmation: LocalOverwriteConfirmation? = null
@@ -401,8 +529,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val answer: CompletableDeferred<Boolean>,
     )
     private var localScriptConfirmationState: LocalScriptConfirmation? = null
-    @Volatile private var localScriptFastbootActive = false
-    @Volatile private var localScriptExecutionActive = false
     @Volatile private var localScriptServiceOwned = false
     private val transportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -413,9 +539,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private var connectedUsbTarget: UsbDeviceInspector.Candidate? = null
     @Volatile
     private var pendingUsbTargetKey: String? = null
+    @Volatile private var requestedUsbDevice: UsbDevice? = null
     @Volatile
     private var connectedDeviceInfo: String? = null
-    private var debugLoggingEnabled: Boolean = false
     private var operationWakeLock: PowerManager.WakeLock? = null
 
     private val operationGeneration = AtomicLong(0L)
@@ -433,10 +559,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         refreshLocalTerminalHome()
         DiagnosticCrashMarker.install(File(application.filesDir, "diagnostics"), BuildConfig.BUILD_ID)
         restoreOperationState()
-        runCatching { recoveryStore.readQuickSource() }
-            .onSuccess { it?.let(::checkQuickFlashSource) }
-            .onFailure { log(text(R.string.rev24_source_save_failed, it.message ?: it.javaClass.simpleName)) }
     }
+
+    internal fun isLiveProgressFor(id: String, progress: OperationProgress): Boolean =
+        !progress.finished && activeServiceOperation?.id == id && operationProgressSnapshot === progress
 
     internal fun lastPersistedOperation(id: String): PersistedOperation? = persistedOperation?.takeIf { it.id == id }
 
@@ -472,49 +598,56 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun configureLogDirectory(workspacePath: File) {
         workspaceRoot = workspacePath
 
-        val workspaceKey = runCatching { workspacePath.canonicalPath }.getOrElse { workspacePath.absolutePath }
-        if (logFileConfigured && configuredWorkspacePath == workspaceKey && logFile != null) {
-            // Activity recreation must not start a second log file or replay the old terminal history.
-            return
-        }
-
-        val logsDir = File(workspacePath, "logs")
-        if (!logsDir.exists() && !logsDir.mkdirs()) {
-            log("⚠️ " + text(R.string.rev11_log_folder_failed, logsDir.absolutePath))
-            return
-        }
-        val stamp = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US).format(Date())
-        val store = try {
-            DiagnosticLogStore(logsDir, stamp)
-        } catch (e: Exception) {
-            log("⚠️ " + text(R.string.rev11_log_store_failed, e.message ?: e.javaClass.simpleName))
-            return
-        }
-        val createdLog = synchronized(logLock) {
-            // A write failure adds an in-memory warning. Never iterate the live list
-            // while writing the initial journal or seed it twice after rotation.
-            val initial = if (logFileConfigured) emptyList() else lines.toList()
-            logFile = null
-            traceLogFile = null
-            sessionSummaryFile = null
+        // A lexical absolute path is sufficient for the Activity's configured workspace;
+        // canonicalPath may touch slow external storage. Same-path rotations share the
+        // pending owner even before its first open has completed.
+        val key = workspacePath.absoluteFile.toPath().normalize().toString()
+        synchronized(logLock) {
+            if (journalTarget?.key == key) return
+            val previous = journalTarget
+            val target = JournalTarget(key)
+            val initial = if (journalEverOpened || journalTarget != null) emptyList() else lines.toList()
+            journalTarget = target
             logStorageFailureNotified = false
-            logStore = store
-            configuredWorkspacePath = workspaceKey
-            logFileConfigured = true
-            appendRawToLogFile(
-                "# NekoFlash compact log\n# Created: $stamp\n" +
-                    "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# Raw protocol traffic is stored in trace-*.txt\n\n"
-            )
-            appendRawToTraceFile(
-                "# NekoFlash protocol trace\n# Created: $stamp\n" +
-                    "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# This file may contain high-volume USB/Fastboot timing details.\n\n"
-            )
-            initial.forEach { appendRawToLogFile(formatLogLine(it)) }
+            val stamp = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US).format(Date())
+            diagnosticWriter.submit {
+                try {
+                    // Enqueued before all events captured by this target. No main/VM
+                    // lock is held during mkdir, atomic basename reservation, or fsync.
+                    val store = DiagnosticLogStore(File(workspacePath, "logs"), stamp)
+                    target.store = store
+                    store.appendCompact("# NekoFlash compact log\n# Created: $stamp\n" +
+                        "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# Raw protocol traffic is stored in trace-*.txt\n\n")
+                    store.appendTrace("# NekoFlash protocol trace\n# Created: $stamp\n" +
+                        "# Session: $processSessionId\n# Build: ${BuildConfig.BUILD_ID}\n# This file may contain high-volume USB/Fastboot timing details.\n\n")
+                    initial.forEach { store.appendCompact(formatLogLine(it)) }
+                    target.compact = store.compactFiles()
+                    target.trace = store.traceFiles()
+                    target.summary = store.summaryPath
+                    synchronized(logLock) {
+                        journalEverOpened = true
+                        if (journalTarget === target) {
+                            target.compact.firstOrNull()?.let { log(text(R.string.notice_log_file, it.absolutePath)) }
+                            log("ℹ️ " + text(R.string.rev11_log_trace_location_info))
+                        }
+                    }
+                } catch (error: Exception) {
+                    // Preserve a previously usable journal if a workspace switch failed.
+                    target.store = previous?.store
+                    val directory = File(workspacePath, "logs")
+                    val detail = if (runCatching { directory.isDirectory }.getOrDefault(false)) {
+                        text(R.string.rev11_log_store_failed, error.message ?: error.javaClass.simpleName)
+                    } else text(R.string.rev11_log_folder_failed, directory.absolutePath)
+                    synchronized(logLock) {
+                        if (journalTarget === target) {
+                            journalTarget = previous?.takeIf { it.store != null }
+                            notifyLogStorageFailure(error, detail)
+                        }
+                    }
+                }
+            }
             persistSessionSummary()
-            logFile
         }
-        createdLog?.let { log(text(R.string.notice_log_file, it.absolutePath)) }
-        log("ℹ️ " + text(R.string.rev11_log_trace_location_info))
     }
 
     fun log(message: String) {
@@ -525,24 +658,40 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         logInternal(message, declaredLevel = level)
     }
 
-    private fun logInternal(message: String, declaredLevel: DiagnosticLogPolicy.Level?, protocol: Boolean = false) {
+    private fun logInternal(message: String, declaredLevel: DiagnosticLogPolicy.Level?, protocol: Boolean = false,
+                            destination: TerminalTab? = null, alreadyInResult: Boolean = false) {
         synchronized(logLock) {
-            TerminalTranscript.select(message, declaredLevel, terminalSubmission.get() == true,
-                protocol, isTerminalOperation)?.let(::appendTerminalLocked)
+            val input = terminalSubmission.get() == true
+            val visible = when {
+                message.startsWith("⏳ USB shutdown requested (") -> null
+                protocol && message.startsWith("⏳ Confirm the 'Allow USB debugging'") ->
+                    text(R.string.terminal_usb_authorize)
+                protocol && message.startsWith("⚠️ Bootloader reports unlocked=no.") ->
+                    text(R.string.terminal_locked)
+                protocol && isTerminalOperation && message.startsWith("✅ ADB reboot command accepted") ->
+                    text(R.string.terminal_reboot)
+                protocol && isTerminalOperation && message == "✅ Fastboot OKAY" ->
+                    text(R.string.terminal_fastboot_ok)
+                else -> TerminalTranscript.select(message, declaredLevel, input, protocol, isTerminalOperation)
+            }
+            visible?.let { appendTerminalLocked(it, destination ?: (if (protocol) transportTab else null) ?: owner) }
             // All emitted events, including identical consecutive messages, must
             // reach the on-disk beta journal. Only the live UI is bounded.
             if (message.trim().startsWith("💡")) {
                 lines.removeAll { it.trim().startsWith("💡") }
             }
-            appendCompactMessageLocked(message, declaredLevel)
+            appendCompactMessageLocked(message, declaredLevel, alreadyInResult)
         }
+        applyDiagnosticBackpressure()
     }
 
-    fun clearLog() {
-        synchronized(logLock) {
-            lines.clear()
+    private fun applyDiagnosticBackpressure() {
+        // Lossless verbose protocol logs must not fill memory at transport speed
+        // on a slow volume. Only slow the producer off main and outside VM locks.
+        if (diagnosticWriter.busy() && Looper.myLooper() != Looper.getMainLooper() &&
+            !Thread.holdsLock(logLock) && !Thread.holdsLock(operationLaunchLock) && !Thread.holdsLock(checkpointLock)) {
+            diagnosticWriter.yieldToWrites()
         }
-        log(text(R.string.log_cleared))
     }
 
     /**
@@ -554,16 +703,19 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             diagnosticSessionTracker.recordTrace()
             appendRawToTraceFile(formatLogLine(message))
         }
+        applyDiagnosticBackpressure()
     }
 
     private fun appendCompactMessageLocked(
         message: String,
-        declaredLevel: DiagnosticLogPolicy.Level? = null
+        declaredLevel: DiagnosticLogPolicy.Level? = null,
+        alreadyInResult: Boolean = false
     ) {
         lines.add(message)
         while (lines.size > 600) lines.removeAt(0)
         scheduleCompactPublishLocked()
         val classification = DiagnosticLogPolicy.classify(message, declaredLevel)
+        operationPanelAlerts.record(activeServiceOperation?.id, message, classification.level, alreadyInResult)
         diagnosticSessionTracker.recordCompact(message, classification)
         appendRawToLogFile(formatLogLine(message))
         val now = System.currentTimeMillis()
@@ -576,46 +728,64 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun appendRawToLogFile(text: String) {
-        try {
-            logStore?.appendCompact(text)
-            logFile = logStore?.currentCompactFile() ?: logFile
-        } catch (error: Exception) {
-            android.util.Log.w("NekoFlash", "Unable to append compact diagnostic log", error)
-            notifyLogStorageFailure(error)
+        val target = journalTarget ?: return
+        diagnosticWriter.submit {
+            val store = target.store ?: return@submit
+            try {
+                store.appendCompact(text)
+                val latest = store.currentCompactFile()
+                if (latest != target.compact.lastOrNull()) target.compact = store.compactFiles()
+            } catch (error: Exception) {
+                android.util.Log.w("NekoFlash", "Unable to append compact diagnostic log", error)
+                synchronized(logLock) { if (journalTarget === target) notifyLogStorageFailure(error) }
+            }
         }
     }
 
     private fun appendRawToTraceFile(text: String) {
-        try {
-            logStore?.appendTrace(text)
-            traceLogFile = logStore?.currentTraceFile() ?: traceLogFile
-        } catch (error: Exception) {
-            android.util.Log.w("NekoFlash", "Unable to append protocol trace", error)
-            notifyLogStorageFailure(error)
+        val target = journalTarget ?: return
+        diagnosticWriter.submit {
+            val store = target.store ?: return@submit
+            try {
+                store.appendTrace(text)
+                val latest = store.currentTraceFile()
+                if (latest != target.trace.lastOrNull()) target.trace = store.traceFiles()
+            } catch (error: Exception) {
+                android.util.Log.w("NekoFlash", "Unable to append protocol trace", error)
+                synchronized(logLock) { if (journalTarget === target) notifyLogStorageFailure(error) }
+            }
         }
     }
 
     /** Show a real UI warning once; never claim diagnostic persistence succeeded. */
-    private fun notifyLogStorageFailure(error: Exception) {
+    private fun notifyLogStorageFailure(error: Exception, detail: String? = null) {
         if (logStorageFailureNotified) return
         logStorageFailureNotified = true
-        val message = text(R.string.notice_storage_write_failed, error.javaClass.simpleName)
+        val message = detail ?: text(R.string.notice_storage_write_failed, error.javaClass.simpleName)
         lines.add(message)
         while (lines.size > 600) lines.removeAt(0)
         appendTerminalLocked(message)
         scheduleCompactPublishLocked()
     }
 
-    private fun persistSessionSummary(): File? = try {
-        val file = logStore?.writeSessionSummary(
-            DiagnosticSessionTracker.toJson(diagnosticSessionTracker.snapshot())
-        )
-        sessionSummaryFile = file
-        file
-    } catch (error: Exception) {
-        android.util.Log.w("NekoFlash", "Unable to persist diagnostic session summary", error)
-        sessionSummaryFile
+    private fun persistSessionSummary() {
+        synchronized(logLock) {
+            val target = journalTarget ?: return
+            val snapshot = diagnosticSessionTracker.snapshot()
+            diagnosticWriter.submit {
+                val store = target.store ?: return@submit
+                try {
+                    target.summary = store.writeSessionSummary(DiagnosticSessionTracker.toJson(snapshot))
+                } catch (error: Exception) {
+                    android.util.Log.w("NekoFlash", "Unable to persist diagnostic session summary", error)
+                    synchronized(logLock) { if (journalTarget === target) notifyLogStorageFailure(error) }
+                }
+            }
+        }
     }
+
+    /** IO-only export barrier: the explicit flush and all preceding journal events are durable. */
+    suspend fun awaitDiagnosticWrites() = withContext(Dispatchers.IO) { diagnosticWriter.barrier() }
 
     fun flushDiagnostics(reason: String, terminal: Boolean = false) {
         synchronized(logLock) {
@@ -642,7 +812,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val sequence = transportSessionSequence.incrementAndGet().toString().padStart(3, '0')
         val vid = candidate.device.vendorId.toString(16).uppercase(Locale.US).padStart(4, '0')
         val pid = candidate.device.productId.toString(16).uppercase(Locale.US).padStart(4, '0')
-        return "${stamp}_${candidate.mode.name}_${vid}-${pid}_$sequence"
+        return "${stamp}_${candidate.descriptorMode}_${vid}-${pid}_$sequence"
     }
 
     private fun captureUsbSession(candidate: UsbDeviceInspector.Candidate, usbManager: UsbManager) {
@@ -652,7 +822,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         _transportSessionId.postValue(sessionId)
         val snapshot = UsbSessionSnapshot.capture(sessionId, candidate)
         lastUsbSessionSnapshot = snapshot
-        diagnosticSessionTracker.recordTransportSession(sessionId, candidate.mode.name, connectedDeviceInfo)
+        diagnosticSessionTracker.recordTransportSession(sessionId, candidate.descriptorMode, connectedDeviceInfo)
         persistSessionSummary()
         log("=== USB SESSION: $sessionId ===")
         log("USB: ${candidate.displaySubtitle()}")
@@ -675,6 +845,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         candidate: UsbDeviceInspector.Candidate,
         automatic: Boolean = false
     ) {
+        if (automatic && candidate.needsManualProbe) {
+            logFileOnly("Ignoring automatic probe of unverified USB interface: ${candidate.displaySubtitle()}")
+            return
+        }
         if (transportRestartRequired.get()) {
             log(text(R.string.notice_usb_locked))
             _connectionState.postValue(ConnectionState.ERROR)
@@ -683,7 +857,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
         val current = connectedUsbTarget
         val state = _connectionState.value ?: ConnectionState.NONE
-        if ((current?.stableKey == candidate.stableKey || pendingUsbTargetKey == candidate.stableKey) &&
+        if (requestedUsbDevice != null && (current?.stableKey == candidate.stableKey || pendingUsbTargetKey == candidate.stableKey) &&
             state in setOf(ConnectionState.CONNECTING, ConnectionState.ADB, ConnectionState.FASTBOOT)
         ) {
             logFileOnly("Duplicate USB connect ignored: ${candidate.stableKey} state=$state")
@@ -696,6 +870,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         synchronized(operationLaunchLock) {
             if (viewModelCleared.get()) return
             val generation = connectionGeneration.incrementAndGet()
+            requestedUsbDevice = candidate.device
             pendingUsbTargetKey = candidate.stableKey
             _adbAndroidRelease.postValue(null)
             _fastbootDiagnostics.postValue(null)
@@ -706,7 +881,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
                     if (viewModelCleared.get() || generation != connectionGeneration.get()) {
-                        if (pendingUsbTargetKey == candidate.stableKey) pendingUsbTargetKey = null
                         return@withLock
                     }
                     if (!shutdownCurrentTransportsSafely("new USB generation=$generation")) {
@@ -715,7 +889,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         return@withLock
                     }
                     if (viewModelCleared.get() || generation != connectionGeneration.get()) {
-                        if (pendingUsbTargetKey == candidate.stableKey) pendingUsbTargetKey = null
                         return@withLock
                     }
 
@@ -736,8 +909,23 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private val wirelessPairingClient by lazy { AdbWirelessClient(wirelessAdbKeys) }
+
+    internal suspend fun prepareWirelessPairing() = withContext(Dispatchers.IO) {
+        wirelessPairingClient.prepare()
+    }
+
     internal suspend fun pairWirelessAdb(host: String, port: Int, code: String) = withContext(Dispatchers.IO) {
-        AdbWirelessClient(wirelessAdbKeys).pair(host, port, code)
+        val start = System.nanoTime()
+        try {
+            wirelessPairingClient.pairEndpoint(host, port, code).also {
+                logFileOnly("Wireless pairing success; elapsedMs=" + (System.nanoTime() - start) / 1_000_000L)
+            }
+        } catch (error: WifiPairFailure) {
+            // Never log raw messages, causes, PINs, keys or socket input.
+            logFileOnly("Wireless pairing failed: " + error.kind.name + "; elapsedMs=" + (System.nanoTime() - start) / 1_000_000L)
+            throw error
+        }
     }
 
     /** Called under operationLaunchLock before changing the generation or touching the live transport. */
@@ -758,7 +946,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         synchronized(operationLaunchLock) {
             wirelessChangeError()?.let { return it }
             val generation = connectionGeneration.incrementAndGet()
+            requestedUsbDevice = null
             wirelessKeyRejected = false
+            wirelessDialTransient = false
             val endpoint = if (':' in host) "[$host]:$port" else "$host:$port"
             pendingUsbTargetKey = null
             _adbAndroidRelease.postValue(null)
@@ -792,9 +982,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                                     msg.contains("certificate_unknown", ignoreCase = true)
                                 if (rejected && generation == connectionGeneration.get()) wirelessKeyRejected = true
                                 // Preserve raw socket errors in the diagnostics. Show one actionable message.
-                                if (rejected || msg.startsWith("❌ ADB reader stopped [")) {
+                                if (rejected) {
                                     logFileOnly(msg)
-                                    if (rejected) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_certificate))
+                                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_certificate))
                                 } else logInternal(msg, declaredLevel = null, protocol = true)
                             },
                             onProgress = ::postAdbProgress
@@ -830,22 +1020,44 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 device = device,
                 onLog = { msg -> logInternal(msg, declaredLevel = null, protocol = true) },
                 onLogVerbose = { msg -> logFileOnly(msg) },
-                onProgress = { percent, detail ->
-                    val currentProgress = operationProgressSnapshot
-                    val sparse = sparseProgress
-                    postOperationProgress(
-                        OperationProgress(
-                            title = currentProgress?.title ?: text(R.string.flash_progress_writing),
-                            percent = if (sparse != null && percent >= 0)
-                                ((sparse.before.toDouble() + sparse.bytes.toDouble() * percent / 100) * 100 / sparse.total).toInt().coerceIn(0, 100)
-                                else percent,
-                            detail = sparse?.let { "${it.label} · $detail" } ?: detail
-                        )
-                    )
+                onProgress = { metrics ->
+                    val task = activeServiceOperation
+                    if (task != null && task.tracksProgress && generation == connectionGeneration.get()) {
+                        val target = flashDisplayTarget
+                        val sparse = sparseProgress
+                        val overall = if (sparse == null) metrics else NativeTransferProgress.calculate(
+                            sparse.before + metrics.confirmedBytes, sparse.total,
+                            sparse.elapsedNs / 1_000_000L + metrics.elapsedMs)
+                        val app = getApplication<Application>().withAppLanguage()
+                        postOperationProgress(OperationProgress(target?.let { text(R.string.op_flash_target, it.partition) }
+                            ?: task.title, overall.percent, app.flashTransferDetail(overall, target?.name, sparse?.label),
+                            flashPhase = FlashProgressPhase.TRANSFER))
+                    }
                 },
-                preferredInterfaceIndex = candidate.interfaceIndex
+                onWritingPartition = { partition ->
+                    val task = activeServiceOperation
+                    if (task != null && task.tracksProgress && generation == connectionGeneration.get()) {
+                        val detail = listOfNotNull(flashDisplayTarget?.name?.let { text(R.string.op_image, it) },
+                            sparseProgress?.label, text(R.string.op_writing)).joinToString("\n")
+                        postOperationProgress(OperationProgress(text(R.string.op_flash_target, partition), -1, detail,
+                            flashPhase = FlashProgressPhase.WRITE))
+                    }
+                },
+                preferredInterfaceIndex = candidate.interfaceIndex,
+                onSessionFailure = { failure ->
+                    // Invoked with the protocol transaction lock held. Record now, without
+                    // acquiring the VM lock, and render an idle notice outside the callback.
+                    if (!viewModelCleared.get() && generation == connectionGeneration.get() &&
+                        qualifiedFastbootGeneration == generation) {
+                        transportNotices.observe(generation, fastbootCause(failure))?.let { idle ->
+                            mainHandler.post {
+                                if (!viewModelCleared.get() && generation == connectionGeneration.get())
+                                    log(DiagnosticLogPolicy.Level.WARNING, linkMessage(idle))
+                            }
+                        }
+                    }
+                }
             )
-            proto.debugLogging = debugLoggingEnabled
             var published = false
             try {
                 val connectStartedNs = System.nanoTime()
@@ -860,7 +1072,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val qualifiedProduct = proto.qualifyConnection()
                 if (qualifiedProduct == null) {
                     if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
-                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
+                    if (generation == connectionGeneration.get()) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
                     return
                 }
                 if (viewModelCleared.get() || generation != connectionGeneration.get()) return
@@ -873,13 +1085,22 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     return
                 }
 
-                fastbootProtocol = proto
+                synchronized(operationLaunchLock) {
+                    if (viewModelCleared.get() || generation != connectionGeneration.get()) return
+                    qualifiedFastbootGeneration = generation
+                    fastbootProtocol = proto
+                }
+                if (candidate.needsManualProbe) {
+                    connectedDeviceInfo = buildDeviceInfo(candidate, qualified = true)
+                    _connectionInfo.postValue(connectedDeviceInfo)
+                }
                 published = true
                 _adbPeerMode.postValue(null)
                 _connectionState.postValue(ConnectionState.FASTBOOT)
                 diagnosticSessionTracker.recordConnection("FASTBOOT", connectedDeviceInfo)
                 persistSessionSummary()
                 logConnectionStatus()
+                synchronized(logLock) { appendTerminalLocked(text(R.string.terminal_connected, "FASTBOOT")) }
                 _fastbootDiagnostics.postValue(diagnostics)
                 verifyPendingUnlockIfReady(diagnostics)
             } finally {
@@ -905,6 +1126,90 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun fastbootCause(failure: FastbootProtocol.SessionFailure) = TransportFailureNotices.Cause(
+        TransportFailureNotices.Link.FASTBOOT_STOPPED, failure.commandMayHaveRun)
+
+    private fun adbCause(proto: AdbProtocol, code: AdbPacketDispatcher.FailureCode) = TransportFailureNotices.Cause(
+        when {
+            !proto.isWireless && code == AdbPacketDispatcher.FailureCode.USB_OUT_FAILED ->
+                TransportFailureNotices.Link.USB_OUT_UNCONFIRMED
+            !proto.isWireless -> TransportFailureNotices.Link.USB_ADB_STOPPED
+            code == AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED -> TransportFailureNotices.Link.WIFI_LOST
+            else -> TransportFailureNotices.Link.WIFI_ADB_STOPPED
+        })
+
+    private fun linkMessage(cause: TransportFailureNotices.Cause): String {
+        val reason = text(when (cause.link) {
+            TransportFailureNotices.Link.WIFI_LOST -> R.string.adb_wifi_lost
+            TransportFailureNotices.Link.WIFI_ADB_STOPPED -> R.string.link_wifi_adb_stopped
+            TransportFailureNotices.Link.USB_ADB_STOPPED -> R.string.link_usb_adb_stopped
+            TransportFailureNotices.Link.USB_OUT_UNCONFIRMED -> R.string.link_usb_write_unconfirmed
+            TransportFailureNotices.Link.USB_DETACHED -> R.string.link_usb_detached
+            TransportFailureNotices.Link.FASTBOOT_STOPPED -> R.string.link_fastboot_stopped
+        })
+        return if (cause.commandUnconfirmed) text(R.string.link_outcome_unknown, reason) else reason
+    }
+
+    private fun observeLinkFailure(generation: Long, cause: TransportFailureNotices.Cause,
+                                   detachCancelsOwner: Boolean = false) {
+        transportNotices.observe(generation, cause, detachCancelsOwner)?.let {
+            log(DiagnosticLogPolicy.Level.WARNING, linkMessage(it))
+        }
+    }
+
+    private fun interruptedMessage(action: TransportFailureNotices.Action,
+                                   evidence: TransportFailureNotices.Evidence): String {
+        val reason = linkMessage(evidence.cause)
+        val message = text(when (action) {
+            TransportFailureNotices.Action.TRANSFER -> R.string.link_transfer_interrupted
+            TransportFailureNotices.Action.SHELL -> R.string.link_shell_interrupted
+            TransportFailureNotices.Action.FASTBOOT, TransportFailureNotices.Action.OTHER -> R.string.link_operation_interrupted
+        }, reason)
+        val transfer = withTransferReceipt(message, evidence.completed, evidence.total, evidence.publicationUnconfirmed)
+        return evidence.stepSummary?.let { text(R.string.link_detail, transfer, it) } ?: transfer
+    }
+
+    private fun withTransferReceipt(message: String, completed: Int?, total: Int?, publicationUnconfirmed: Boolean): String {
+        val batch = if (completed != null && total != null)
+            text(R.string.link_completed_sources, message, completed, total) else message
+        return if (publicationUnconfirmed) text(R.string.link_publish_unconfirmed, batch) else batch
+    }
+
+    private fun OperationContext.verifyAdbResult(proto: AdbProtocol, result: AdbProtocol.OperationOutcome,
+                                                  fallback: String) {
+        if (result.success) return
+        val code = result.transportFailure
+        if (code != null) {
+            failTransport(fallback, TransportFailureNotices.Evidence(adbCause(proto, code),
+                result.completedSources, result.totalSources, result.publicationUnconfirmed))
+        }
+        // A stream can time out/close on an otherwise live connection. No disconnect
+        // banner or automatic retry; retain operation and publication uncertainty.
+        val detail = result.streamIssue?.let { issue ->
+            val reason = text(when (issue) {
+                AdbProtocol.StreamIssue.NO_ACK -> R.string.link_peer_no_ack
+                AdbProtocol.StreamIssue.PEER_CLOSED -> R.string.link_peer_closed
+                AdbProtocol.StreamIssue.READ_TIMEOUT -> R.string.link_read_timeout
+            })
+            text(if (action == TransportFailureNotices.Action.SHELL) R.string.link_shell_interrupted
+                else R.string.link_transfer_interrupted, reason)
+        } ?: fallback
+        failOperation(withTransferReceipt(detail, result.completedSources, result.totalSources, result.publicationUnconfirmed))
+    }
+
+    private fun OperationContext.failFastbootResult(proto: FastbootProtocol, fallback: String,
+                                                   summary: String? = null,
+                                                   failure: FastbootProtocol.SessionFailure? = proto.sessionFailure): Nothing {
+        if (failure == null) failOperation(summary?.let { text(R.string.link_detail, fallback, it) } ?: fallback)
+        failTransport(fallback, TransportFailureNotices.Evidence(fastbootCause(failure), stepSummary = summary))
+    }
+
+    private fun planStopSummary(completed: List<String>, current: String, skipped: List<String>): String {
+        val none = text(R.string.link_no_steps)
+        return text(R.string.link_plan_receipt, completed.joinToString(" → ").ifBlank { none }, current,
+            skipped.joinToString(" → ").ifBlank { none })
+    }
+
     private fun postAdbProgress(percent: Int, detail: String) {
         val currentProgress = operationProgressSnapshot
         postOperationProgress(
@@ -917,19 +1222,27 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun connectAdbLocked(proto: AdbProtocol, generation: Long) {
+        proto.onDiagnostic = ::logFileOnly
         proto.onTransportFailure = { code, message ->
             synchronized(operationLaunchLock) {
                 if (!viewModelCleared.get() && generation == connectionGeneration.get()) {
-                    diagnosticSessionTracker.recordTermination("ADB_READER_${code.name}")
-                    _adbAndroidRelease.postValue(null)
+                    if (adbProtocol != null && adbProtocol !== proto) return@synchronized
+                    val reason = "ADB_READER_${code.name}"
+                    logFileOnly("ADB transport stopped generation=$generation code=$code: $message")
+                    observeLinkFailure(generation, adbCause(proto, code))
                     diagnosticSessionTracker.recordMilestone("adb.reader.failure", 0L)
+                    if (proto.isWireless && code == AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED) {
+                        // The reader closed its socket. Release this session just as for reboot,
+                        // without cancelling the operation that still owns its final result.
+                        // EOF may arrive during the metadata probe, before adbProtocol is published.
+                        adbProtocol = null
+                        publishDisconnectedState(reason)
+                        return@synchronized
+                    }
+                    diagnosticSessionTracker.recordTermination(reason)
+                    _adbAndroidRelease.postValue(null)
                     persistSessionSummary()
                     _connectionState.postValue(ConnectionState.ERROR)
-                    if (proto.isWireless) {
-                        log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_lost))
-                    } else {
-                        log(text(R.string.notice_adb_stopped, code.name, message))
-                    }
                 }
             }
         }
@@ -948,6 +1261,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         try {
             val connectStartedNs = System.nanoTime()
             if (!proto.connect()) {
+                if (proto.isWireless && generation == connectionGeneration.get()) wirelessDialTransient = proto.wirelessDialTransient
                 diagnosticSessionTracker.recordMilestone("adb.connect.failed", (System.nanoTime() - connectStartedNs) / 1_000_000L)
                 if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
                 return
@@ -986,6 +1300,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 diagnosticSessionTracker.recordConnection("ADB", connectedDeviceInfo)
                 persistSessionSummary()
                 logConnectionStatus()
+                synchronized(logLock) { appendTerminalLocked(text(R.string.terminal_connected, "ADB")) }
                 _connectionState.postValue(ConnectionState.ADB)
             }
         } finally {
@@ -1009,6 +1324,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
      * released while a blocking native USBFS call may still own submitted URBs.
      */
     private suspend fun shutdownCurrentTransportsSafely(reason: String): Boolean {
+        // A re-enumeration may supersede the queued detach job before it takes this mutex.
+        // Look up the receipt on the OLD protocol we are draining, not on the transition job.
+        val acknowledgedReboot = fastbootProtocol?.rebootDetach?.retire()
+        if (acknowledgedReboot != null) {
+            activeServiceOperation?.let { task ->
+                logFileOnly("Awaiting Fastboot reboot finalization: $acknowledgedReboot; $reason")
+                withTimeoutOrNull(ACCEPTED_REBOOT_FINALIZATION_MS) { task.finished.await() }
+            }
+        }
         val activeOperation = operationJob
         val serviceOperation = activeServiceOperation
         val nativeStateBefore = NativeUsbfsBackend.backendState()
@@ -1020,9 +1344,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
         if (needsDrain) {
             log("⏳ USB shutdown requested ($reason). First cancelling the operation and waiting for confirmed Native USBFS drain.")
+            // Mark this as transport teardown before the job wakes. Only a genuine user interrupt
+            // can authorize publication of intentionally truncated redirect output.
+            adbProtocol?.cancelForTransportShutdown()
             activeOperation?.cancel(CancellationException("Transport shutdown requested: $reason"))
             fastbootProtocol?.cancel()
-            adbProtocol?.cancel()
             // Closing the Wi-Fi socket wakes a blocked network read or write. USB still drains below.
             adbProtocol?.takeIf { it.isWireless }?.disconnect()
 
@@ -1100,16 +1426,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun currentUsbVendorId(): Int? = connectedUsbTarget?.device?.vendorId
 
     fun isCurrentUsbDevice(device: UsbDevice): Boolean {
-        val current = connectedUsbTarget?.device ?: return false
-        return current.deviceName == device.deviceName ||
-            (current.deviceId == device.deviceId &&
-                current.vendorId == device.vendorId &&
-                current.productId == device.productId)
+        val current = requestedUsbDevice ?: return false
+        return current.deviceName == device.deviceName && current.deviceId == device.deviceId &&
+            current.vendorId == device.vendorId && current.productId == device.productId
     }
 
-    private fun buildDeviceInfo(candidate: UsbDeviceInspector.Candidate): String {
+    private fun buildDeviceInfo(candidate: UsbDeviceInspector.Candidate, qualified: Boolean = false): String {
         val device = candidate.device
-        val mode = candidate.mode.name
+        val mode = if (qualified) candidate.mode.name else candidate.descriptorMode
         val name = device.productName ?: device.deviceName
         return "Mode: $mode | Device: $name | VID=${device.vendorId} | PID=${device.productId} | " +
             "interface=${candidate.interfaceIndex} | match=${candidate.matchKind.label}"
@@ -1123,10 +1447,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         _operationSteps.postValue(completeSteps)
     }
 
-    private fun markOperationStep(index: Int, status: OperationStepStatus, subtitle: String? = null) {
+    private fun markOperationStep(index: Int, status: OperationStepStatus, subtitle: String? = null,
+                                  confirmed: Int? = null, parts: Long? = null) {
         val updated = synchronized(operationStepLock) {
             operationStepSnapshot.map { step ->
-                if (step.index == index) step.copy(status = status, subtitle = subtitle ?: step.subtitle) else step
+                if (step.index == index) step.copy(status = status, subtitle = subtitle ?: step.subtitle,
+                    confirmedParts = confirmed ?: step.confirmedParts, totalParts = parts ?: step.totalParts) else step
             }.also { operationStepSnapshot = it }
         }
         _operationSteps.postValue(updated)
@@ -1174,15 +1500,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         adbProtocol?.takeIf { it.isConnected }?.let { log(text(R.string.notice_peer_mode, it.peerMode.name)) }
-        log(text(R.string.log_auto_saved, logFile?.absolutePath ?: text(R.string.log_folder_not_ready)))
+        log(text(R.string.log_auto_saved, currentLogFile()?.absolutePath ?: text(R.string.log_folder_not_ready)))
     }
 
-    fun currentLogFile(): File? = logStore?.currentCompactFile() ?: logFile
-    fun currentLogFiles(): List<File> = logStore?.compactFiles().orEmpty()
-    fun currentTraceLogFiles(): List<File> = logStore?.traceFiles().orEmpty()
-    fun currentSessionSummaryFile(): File? = synchronized(logLock) {
-        persistSessionSummary()
-    }
+    fun currentDiagnosticDirectory(): File? = journalTarget?.let { File(it.key, "logs") }
+    fun currentLogFile(): File? = journalTarget?.compact?.lastOrNull()
+    fun currentLogFiles(): List<File> = journalTarget?.compact.orEmpty()
+    fun currentTraceLogFiles(): List<File> = journalTarget?.trace.orEmpty()
+    fun currentSessionSummaryFile(): File? = journalTarget?.summary
     fun currentDiagnosticSessionSummary(): DiagnosticSessionTracker.Snapshot = synchronized(logLock) {
         diagnosticSessionTracker.snapshot()
     }
@@ -1196,12 +1521,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun currentAdbDiagnostics(): AdbProtocol.DeviceDiagnostics? = adbProtocol?.currentDiagnostics()
     fun currentTransportSessionId(): String? = activeTransportSessionId
     fun currentBuildId(): String = BuildConfig.BUILD_ID
-
-    fun setDebugLogging(enabled: Boolean) {
-        debugLoggingEnabled = enabled
-        fastbootProtocol?.debugLogging = enabled
-        log(if (enabled) text(R.string.debug_enabled) else text(R.string.debug_disabled))
-    }
 
     fun refreshFastbootDiagnostics() {
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
@@ -1249,12 +1568,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
                 if (proto.isSessionBroken) {
                     _connectionState.postValue(ConnectionState.ERROR)
-                    failOperation(text(R.string.notice_fastboot_lost))
+                    failFastbootResult(proto, text(R.string.notice_fastboot_lost))
                 }
             } else {
-                val message = text(R.string.error_no_fastboot)
-                log(message)
-                failOperation(message)
+                failOperation(text(R.string.error_no_fastboot))
             }
         }
     }
@@ -1410,6 +1727,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         arguments: List<String>,
         workingDirectory: File,
         proto: FastbootProtocol,
+        callbackLifetime: Job,
         checkCancelled: () -> Unit,
     ): FastbootShellBridge.Result {
         checkCancelled()
@@ -1423,6 +1741,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 throw error
             }
             return ready
+        }
+        fun wireResult(message: String, prefix: List<String> = emptyList()): FastbootShellBridge.Result {
+            val incident = proto.sessionFailure
+            if (incident != null) throw FastbootWireFailure(fastbootCause(incident), message).also { it.commandOutput = prefix }
+            return FastbootShellBridge.Result(1, prefix + message)
         }
         fun usageError(message: String) = FastbootShellBridge.Result(2, listOf(message))
         if (arguments.isEmpty()) return FastbootShellBridge.Result(1, listOf(text(R.string.notice_fastboot_incomplete)))
@@ -1453,16 +1776,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     index += 2
                 }
                 values[index] == "-w" -> { wipe = true; index++ }
-                values[index] == "-S" || values[index].startsWith("-S") -> {
-                    val raw = if (values[index] == "-S") {
-                        values.getOrNull(index + 1) ?: return usageError(text(R.string.notice_option_value, "-S"))
-                    } else values[index].substring(2)
+                values[index].startsWith("-S") || values[index] == "--sparse-limit" ||
+                    values[index].startsWith("--sparse-limit=") -> {
+                    val token = values[index]
+                    val separate = token == "-S" || token == "--sparse-limit"
+                    val raw = when {
+                        separate -> values.getOrNull(index + 1) ?: return usageError(text(R.string.notice_option_value, token))
+                        token.startsWith("--sparse-limit=") -> token.substringAfter('=')
+                        else -> token.substring(2)
+                    }
                     sparseLimit = try {
                         FastbootFlashImage.parseLimit(raw)
                     } catch (_: IllegalArgumentException) {
                         return usageError(text(R.string.notice_sparse_limit, raw))
                     }
-                    index += if (values[index] == "-S") 2 else 1
+                    index += if (separate) 2 else 1
                 }
                 values[index] == "--fs-options" || values[index].startsWith("--fs-options=") -> {
                     val raw = if (values[index] == "--fs-options") {
@@ -1576,7 +1904,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         } else emptyList()
 
         if (serial != null) {
-            if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
+            if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
             val actual = FastbootSerialSelection.actual(currentUsbSerial()) { proto.getVar("serialno") }
             if (!FastbootSerialSelection.matches(serial, actual)) {
                 return FastbootShellBridge.Result(1, listOf("❌ " + text(
@@ -1585,186 +1913,193 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
+        // Only read-only slot queries precede confirmation. Execute exactly these wire
+        // commands afterwards, including for `-w erase`; never resolve "other"/"all" twice.
+        val eraseTargets = if (verb == "erase") {
+            if (command.size != 2 || !command[1].matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) {
+                return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
+            }
+            if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+            proto.resolveScriptEraseTargets(command[1], slot)?.takeIf { it.isNotEmpty() }
+                ?: return wireResult(text(R.string.rom_script_target_unresolved, command[1]))
+        } else emptyList()
+
         val subcommand = command.getOrNull(1)?.lowercase(Locale.US).orEmpty()
         val lockOrWipe = wipe || verb == "erase" ||
             (verb == "flashing" && subcommand !in setOf("get_unlock_ability", "get-bootloader-info")) ||
             (verb == "oem" && subcommand !in setOf("device-info", "getvar"))
         if (lockOrWipe) {
             val summary = when {
+                verb == "erase" -> listOfNotNull(
+                    text(R.string.rom_script_erase, eraseTargets.joinToString(", ")),
+                    text(R.string.rom_script_wipe).takeIf { wipe }
+                ).joinToString("\n")
                 wipe -> text(R.string.rom_script_wipe)
-                verb == "erase" -> text(
-                    R.string.rom_script_erase, command.getOrNull(1) ?: text(R.string.rom_script_no_partition)
-                )
                 else -> text(R.string.rom_script_bootloader, command.joinToString(" "))
             }
             val approved = runCatching {
-                runBlocking {
+                runBlocking(callbackLifetime) {
                     withTimeoutOrNull(120_000L) { requestLocalScriptConfirmation(summary) } ?: false
                 }
             }.getOrDefault(false)
-            if (!approved || !localScriptExecutionActive) {
+            if (!approved) {
                 return FastbootShellBridge.Result(130, listOf(text(R.string.rom_script_cancelled)))
             }
         }
 
         checkCancelled()
-        localScriptFastbootActive = true
-        try {
-            if (wipe) {
-                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                val vbmetaFlash = wipeSteps.filterIsInstance<FastbootExecutionStep.Flash>()
-                    .firstOrNull { it.partition in setOf("vbmeta", "vbmeta_a", "vbmeta_b") }
-                val patchedVbmeta = if ((disableVerity || disableVerification) && vbmetaFlash != null) {
-                    FastbootVbmeta.createPatchedCopy(
-                        source = vbmetaFlash.file,
+        if (wipe) {
+            if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+            val vbmetaFlash = wipeSteps.filterIsInstance<FastbootExecutionStep.Flash>()
+                .firstOrNull { it.partition in setOf("vbmeta", "vbmeta_a", "vbmeta_b") }
+            val patchedVbmeta = if ((disableVerity || disableVerification) && vbmetaFlash != null) {
+                FastbootVbmeta.createPatchedCopy(
+                    source = vbmetaFlash.file,
+                    temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
+                    disableVerity = disableVerity,
+                    disableVerification = disableVerification,
+                )
+            } else null
+            try {
+                val plan = wipeSteps.flatMap { step ->
+                    when {
+                        step is FastbootExecutionStep.PartitionCommand && step.prefix == "erase" ->
+                            eraseTargets.map { FastbootExecutionStep.Raw("erase:$it") }
+                        patchedVbmeta != null && step === vbmetaFlash ->
+                            listOf((step as FastbootExecutionStep.Flash).copy(file = patchedVbmeta))
+                        else -> listOf(step)
+                    }
+                }
+                executeFastbootHostPlan(proto, plan, sparseLimit, checkCancelled) { error(it) }
+            } finally {
+                patchedVbmeta?.delete()
+            }
+            return FastbootShellBridge.Result(0, listOf("✅ Fastboot host plan completed"))
+        }
+        val outcome = when (verb) {
+            "devices" -> {
+                if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+                val actual = currentUsbSerial() ?: proto.getVar("serialno") ?: "unknown"
+                FastbootShellBridge.Result(0, listOf("$actual	fastboot"))
+            }
+            "getvar" -> {
+                val key = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "getvar KEY"))
+                if (!key.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.rom_script_var_name, key))
+                if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+                if (key.equals("all", ignoreCase = true)) {
+                    val snapshot = proto.getVarAll() ?: return wireResult("❌ getvar all failed or returned an incomplete response")
+                    if (!snapshot.complete || !snapshot.finalStatus.equals("OKAY", true)) {
+                        return wireResult("❌ getvar all was incomplete: ${snapshot.finalStatus}")
+                    }
+                    FastbootShellBridge.Result(0, snapshot.variables.toSortedMap().map { "(bootloader) ${it.key}: ${it.value}" })
+                } else {
+                    val value = proto.getVar(key) ?: return wireResult("❌ getvar:$key failed or returned no value")
+                    FastbootShellBridge.Result(0, listOf("(bootloader) $key: $value"))
+                }
+            }
+            "flash" -> {
+                val partition = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
+                if (!partition.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.notice_partition_invalid, partition))
+                val imagePath = command.getOrNull(2) ?: return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
+                if (command.size != 3) return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
+                val requestedSlot = slot?.removePrefix("_")?.lowercase(Locale.US)
+                if (requestedSlot != null && requestedSlot !in setOf("all", "other") &&
+                    !(requestedSlot.length == 1 && requestedSlot[0] in 'a'..'z')) {
+                    return usageError(text(R.string.notice_slot_invalid, requestedSlot))
+                }
+                val image = File(imagePath).let { if (it.isAbsolute) it else File(workingDirectory, imagePath) }.canonicalFile
+                if (!image.isFile || !image.canRead()) return FastbootShellBridge.Result(1, listOf(text(R.string.notice_path_missing, image.path)))
+                if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+                val explicitTarget = FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
+                // Exact partition names win over --slot, consistent with Quick/Mass Flash.
+                val targetPartitions = if (explicitTarget) listOf(partition)
+                else proto.resolveSlotPartitionTargets(partition, requestedSlot)
+                    ?: return wireResult(text(R.string.rom_script_target_unresolved, partition))
+                val lines = mutableListOf<String>()
+                val patchedVbmeta = if ((disableVerity || disableVerification) &&
+                    partition in setOf("vbmeta", "vbmeta_a", "vbmeta_b")) {
+                    FastbootVbmeta.createPatchedCopy(source = image,
                         temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
-                        disableVerity = disableVerity,
-                        disableVerification = disableVerification,
-                    )
+                        disableVerity = disableVerity, disableVerification = disableVerification)
                 } else null
                 try {
-                    val plan = wipeSteps.map { step ->
-                        if (patchedVbmeta != null && step === vbmetaFlash) {
-                            (step as FastbootExecutionStep.Flash).copy(file = patchedVbmeta)
-                        } else step
+                    prepareFlashSource(proto, FirmwareSource.WorkspaceFile(patchedVbmeta ?: image),
+                        sparseLimit, checkCancelled = checkCancelled).use { prepared ->
+                        for (targetPartition in targetPartitions) {
+                            if (!beginScriptOperation()) return wireResult("❌ Fastboot session is not ready before flash:$targetPartition", lines.toList())
+                            val result = flashPreparedImage(proto, targetPartition, prepared, checkCancelled = checkCancelled)
+                            if (!result.success) return wireResult("❌ ${formatFlashFailure(targetPartition, result)}", lines.toList())
+                            val flagNote = if (patchedVbmeta != null) " (AVB flags updated in a private copy)" else ""
+                            lines += "✅ flash $targetPartition: ${image.name} (${result.dataBytesTransferred} bytes)$flagNote"
+                        }
                     }
-                    executeFastbootHostPlan(proto, plan, sparseLimit, checkCancelled) { error(it) }
                 } finally {
                     patchedVbmeta?.delete()
                 }
-                return FastbootShellBridge.Result(0, listOf("✅ Fastboot host plan completed"))
+                FastbootShellBridge.Result(0, lines)
             }
-            val outcome = when (verb) {
-                "devices" -> {
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    val actual = currentUsbSerial() ?: proto.getVar("serialno") ?: "unknown"
-                    FastbootShellBridge.Result(0, listOf("$actual	fastboot"))
-                }
-                "getvar" -> {
-                    val key = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "getvar KEY"))
-                    if (!key.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.rom_script_var_name, key))
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (key.equals("all", ignoreCase = true)) {
-                        val snapshot = proto.getVarAll() ?: return FastbootShellBridge.Result(1, listOf("❌ getvar all failed or returned an incomplete response"))
-                        if (!snapshot.complete || !snapshot.finalStatus.equals("OKAY", true)) {
-                            return FastbootShellBridge.Result(1, listOf("❌ getvar all was incomplete: ${snapshot.finalStatus}"))
-                        }
-                        FastbootShellBridge.Result(0, snapshot.variables.toSortedMap().map { "(bootloader) ${it.key}: ${it.value}" })
-                    } else {
-                        val value = proto.getVar(key) ?: return FastbootShellBridge.Result(1, listOf("❌ getvar:$key failed or returned no value"))
-                        FastbootShellBridge.Result(0, listOf("(bootloader) $key: $value"))
-                    }
-                }
-                "flash" -> {
-                    val partition = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
-                    if (!partition.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.notice_partition_invalid, partition))
-                    val imagePath = command.getOrNull(2) ?: return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
-                    if (command.size != 3) return usageError(text(R.string.rom_script_usage, "flash PARTITION FILE"))
-                    val requestedSlot = slot?.removePrefix("_")?.lowercase(Locale.US)
-                    if (requestedSlot != null && requestedSlot !in setOf("all", "other") &&
-                        !(requestedSlot.length == 1 && requestedSlot[0] in 'a'..'z')) {
-                        return usageError(text(R.string.notice_slot_invalid, requestedSlot))
-                    }
-                    val image = File(imagePath).let { if (it.isAbsolute) it else File(workingDirectory, imagePath) }.canonicalFile
-                    if (!image.isFile || !image.canRead()) return FastbootShellBridge.Result(1, listOf(text(R.string.notice_path_missing, image.path)))
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    val explicitTarget = FlashOperationDraftPolicy.isExplicitSlotTarget(partition)
-                    // Exact partition names win over --slot, consistent with Quick/Mass Flash.
-                    val targetPartitions = if (explicitTarget) listOf(partition)
-                    else proto.resolveSlotPartitionTargets(partition, requestedSlot)
-                        ?: return FastbootShellBridge.Result(1, listOf(text(R.string.rom_script_target_unresolved, partition)))
-                    val lines = mutableListOf<String>()
-                    for (targetPartition in targetPartitions) {
-                        if (!beginScriptOperation()) return FastbootShellBridge.Result(1, lines + "❌ Fastboot session is not ready before flash:$targetPartition")
-                        val patchedVbmeta = if (
-                            (disableVerity || disableVerification) &&
-                            targetPartition in setOf("vbmeta", "vbmeta_a", "vbmeta_b")
-                        ) {
-                            FastbootVbmeta.createPatchedCopy(
-                                source = image,
-                                temporaryDirectory = File(getApplication<Application>().cacheDir, "terminal-vbmeta"),
-                                disableVerity = disableVerity,
-                                disableVerification = disableVerification,
-                            )
-                        } else null
-                        val result = try {
-                            flashImage(proto, targetPartition, FirmwareSource.WorkspaceFile(patchedVbmeta ?: image), checkCancelled = checkCancelled)
-                        } finally {
-                            patchedVbmeta?.delete()
-                        }
-                        if (!result.success) return FastbootShellBridge.Result(1, lines + "❌ ${formatFlashFailure(targetPartition, result)}")
-                        val flagNote = if (patchedVbmeta != null) " (AVB flags updated in a private copy)" else ""
-                        lines += "✅ flash $targetPartition: ${image.name} (${result.dataBytesTransferred} bytes)$flagNote"
-                    }
-                    FastbootShellBridge.Result(0, lines)
-                }
-                "erase" -> {
-                    val partition = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
-                    if (!partition.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return usageError(text(R.string.notice_partition_invalid, partition))
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (command.size != 2) return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
-                    if (proto.sendCommand("erase:$partition")) FastbootShellBridge.Result(0, listOf("✅ erased $partition"))
-                    else FastbootShellBridge.Result(1, listOf("❌ erase $partition failed"))
-                }
-                "set_active", "--set-active" -> {
-                    val active = command.getOrNull(1)?.removePrefix("_")?.lowercase(Locale.US)
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    executeFastbootHostPlan(proto, listOf(FastbootExecutionStep.SetActive(active)), 0, checkCancelled) { error(it) }
-                    FastbootShellBridge.Result(0, listOf("✅ active slot updated through shared Fastboot host plan"))
-                }
-                "reboot", "reboot-bootloader", "reboot-edl", "continue" -> {
-                    val wire = when {
-                        verb == "reboot" && command.getOrNull(1) == "bootloader" -> "reboot-bootloader"
-                        verb == "reboot" && command.getOrNull(1) == "fastboot" -> "reboot:fastboot"
-                        verb == "reboot" && command.size > 1 -> return usageError(text(R.string.rom_script_reboot_target, command.drop(1).joinToString(" ")))
-                        else -> verb
-                    }
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (setActiveRequested) {
-                        executeFastbootHostPlan(proto, listOf(
-                            FastbootExecutionStep.SetActive(setActiveOption ?: slot)
-                        ), 0, checkCancelled) { error(it) }
-                    }
-                    if (proto.sendCommand(wire)) FastbootShellBridge.Result(0, listOf("✅ $wire accepted"))
-                    else FastbootShellBridge.Result(1, listOf("❌ $wire failed"))
-                }
-                "flashing", "oem" -> {
-                    val request = command.joinToString(" ")
-                    if (request.any { it.code !in 32..126 } || request.length > 256) {
-                        return usageError(text(R.string.rom_script_invalid_args, verb))
-                    }
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (proto.runTerminalCommand(request)) FastbootShellBridge.Result(0, listOf("✅ $request"))
-                    else FastbootShellBridge.Result(1, listOf("❌ $request failed"))
-                }
-                "boot" -> {
-                    val imagePath = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "boot FILE"))
-                    val image = File(imagePath).let { if (it.isAbsolute) it else File(workingDirectory, imagePath) }.canonicalFile
-                    if (!beginScriptOperation()) return FastbootShellBridge.Result(1, listOf("❌ " + text(R.string.notice_fastboot_unready)))
-                    if (proto.downloadAndRun(image, "boot")) FastbootShellBridge.Result(0, listOf("✅ boot ${image.name}"))
-                    else FastbootShellBridge.Result(1, listOf("❌ boot ${image.name} failed"))
-                }
-                else -> usageError(text(R.string.rom_script_unknown_command, verb))
+            "erase" -> {
+                if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+                executeFastbootHostPlan(proto, eraseTargets.map { FastbootExecutionStep.Raw("erase:$it") },
+                    0, checkCancelled) { error(it) }
+                FastbootShellBridge.Result(0, eraseTargets.map { "✅ erased $it" })
             }
-            if (setActiveRequested && outcome.exitCode == 0 &&
-                verb !in setOf("set_active", "--set-active", "reboot", "reboot-bootloader", "reboot-edl", "continue")
-            ) {
-                if (!beginScriptOperation()) return FastbootShellBridge.Result(1, outcome.lines + "❌ Fastboot is not ready to set the active slot")
-                executeFastbootHostPlan(proto, listOf(
-                    FastbootExecutionStep.SetActive(setActiveOption ?: slot)
-                ), 0, checkCancelled) { error(it) }
-                return outcome.copy(lines = outcome.lines + "✅ active slot updated")
+            "set_active", "--set-active" -> {
+                val active = command.getOrNull(1)?.removePrefix("_")?.lowercase(Locale.US)
+                if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+                executeFastbootHostPlan(proto, listOf(FastbootExecutionStep.SetActive(active)), 0, checkCancelled) { error(it) }
+                FastbootShellBridge.Result(0, listOf("✅ active slot updated through shared Fastboot host plan"))
             }
-            return outcome
-        } finally {
-            localScriptFastbootActive = false
+            "reboot", "reboot-bootloader", "reboot-edl", "continue" -> {
+                val wire = when {
+                    verb == "reboot" && command.getOrNull(1) == "bootloader" -> "reboot-bootloader"
+                    verb == "reboot" && command.getOrNull(1) == "fastboot" -> "reboot:fastboot"
+                    verb == "reboot" && command.size > 1 -> return usageError(text(R.string.rom_script_reboot_target, command.drop(1).joinToString(" ")))
+                    else -> verb
+                }
+                if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+                if (setActiveRequested) {
+                    executeFastbootHostPlan(proto, listOf(
+                        FastbootExecutionStep.SetActive(setActiveOption ?: slot)
+                    ), 0, checkCancelled) { error(it) }
+                }
+                if (proto.sendCommand(wire)) FastbootShellBridge.Result(0, listOf("✅ $wire accepted"))
+                else wireResult("❌ $wire failed")
+            }
+            "flashing", "oem" -> {
+                val request = command.joinToString(" ")
+                if (request.any { it.code !in 32..126 } || request.length > 256) {
+                    return usageError(text(R.string.rom_script_invalid_args, verb))
+                }
+                if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+                if (proto.runTerminalCommand(request)) FastbootShellBridge.Result(0, listOf("✅ $request"))
+                else wireResult("❌ $request failed")
+            }
+            "boot" -> {
+                val imagePath = command.getOrNull(1) ?: return usageError(text(R.string.rom_script_usage, "boot FILE"))
+                val image = File(imagePath).let { if (it.isAbsolute) it else File(workingDirectory, imagePath) }.canonicalFile
+                if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
+                if (proto.downloadAndRun(image, "boot")) FastbootShellBridge.Result(0, listOf("✅ boot ${image.name}"))
+                else wireResult("❌ boot ${image.name} failed")
+            }
+            else -> usageError(text(R.string.rom_script_unknown_command, verb))
         }
+        if (setActiveRequested && outcome.exitCode == 0 &&
+            verb !in setOf("set_active", "--set-active", "reboot", "reboot-bootloader", "reboot-edl", "continue")
+        ) {
+            if (!beginScriptOperation()) return wireResult("❌ Fastboot is not ready to set the active slot", outcome.lines)
+            executeFastbootHostPlan(proto, listOf(
+                FastbootExecutionStep.SetActive(setActiveOption ?: slot)
+            ), 0, checkCancelled) { error(it) }
+            return outcome.copy(lines = outcome.lines + "✅ active slot updated")
+        }
+        return outcome
     }
 
     private val _terminalSession = MutableLiveData<String?>(null)
     internal val terminalSession: LiveData<String?> = _terminalSession
-    @Volatile private var localPty: LocalPty? = null
-    internal fun interactiveIdentity(): Any? = localPty ?: adbProtocol?.interactiveIdentity
+    private val localPty get() = owner.pty
+    internal fun interactiveIdentity(): Any? = localPty ?: if (owner === transportTab) adbProtocol?.interactiveIdentity else null
     internal fun interactiveTarget(): String? = localPty?.let {
         if (it.shell == "su") "LOCAL · SU?" else "LOCAL · " + it.shell
     } ?: if (isInteractiveAdbShellActive()) "ADB · shell" else null
@@ -1781,33 +2116,55 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             logLocalTerminal("${localShell.prompt()} $raw")
             try {
                 if (command in setOf("sh", "su", "bash")) {
-                    val session = LocalPty(command)
-                    localPty = session
-                    _terminalSession.postValue(interactiveTarget())
+                    val bashPath = if (command == "bash") {
+                        localShell.systemBash()?.absolutePath ?: run {
+                            appendLocalTerminalOutput(text(R.string.terminal_bash_missing))
+                            appendLocalTerminalOutput("exit: 127")
+                            return@launchLocalTerminalCommand
+                        }
+                    } else null
+                    val session = LocalPty(command, bashPath)
+                    owner.pty = session
+                    sessionChanged()
                     try {
-                        val code = localShell.interactive(session, ::updatePtyPreview) { appendLocalTerminalOutput(it) }
+                        // Tag only recognised prompts from this local PTY. Never infer
+                        // identity from the draft, a past su command or remote output.
+                        fun display(line: String) = TerminalInput.shellPrompt(line, localTerminalHome.absolutePath, command)
+                        val code = localShell.interactive(session, { value, tail -> updatePtyPreview(display(value), tail) }) {
+                            appendLocalTerminalOutput(display(it))
+                        }
                         appendLocalTerminalOutput("exit: $code")
                     } finally {
-                        localPty = null
+                        owner.pty = null
                         updatePtyPreview("")
-                        _terminalSession.postValue(null)
+                        sessionChanged()
                     }
                     return@launchLocalTerminalCommand
                 }
                 val explicitLocal = raw.trimStart().let {
                     it == "local" || (it.startsWith("local") && it.getOrNull(5)?.isWhitespace() == true)
                 }
+                var hasOutput = false
                 val output = localShell.execute(
                     line = if (explicitLocal) "local $command" else command,
                     workspace = { workspace },
                     cancellation = cancellation,
                     confirmOverwrite = ::requestLocalOverwrite,
                     confirmDelete = ::requestLocalDelete,
-                    onShellOutput = { line -> logLocalTerminal("[Local] $line") },
+                    onShellPreview = { updatePtyPreview(if (it.isEmpty()) "" else "> [Local] $it") },
+                    onShellOutput = { line ->
+                        hasOutput = true
+                        logLocalTerminal("[Local] $line")
+                    },
                 )
                 when {
                     output == null -> appendLocalTerminalOutput(text(R.string.local_terminal_workspace_unavailable))
-                    output.streamedOutput -> Unit
+                    output.streamedOutput -> {
+                        val ms = terminalRun?.elapsedMs() ?: 0L
+                        if (!hasOutput && output.exitCode == 0 && ms >= 400L) {
+                            appendLocalTerminalOutput(text(R.string.terminal_elapsed_done, TerminalInput.clock(ms)))
+                        }
+                    }
                     output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")
                     else -> output.lines.forEach { logLocalTerminal("[Local] $it") }
                 }
@@ -1826,7 +2183,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         workspace: File?,
     ): LocalTerminalAdmission {
         return synchronized(operationLaunchLock) {
-            if (localTerminalOperation != null) return@synchronized LocalTerminalAdmission.LOCAL_BUSY
+            if (anyLocalRunning()) return@synchronized LocalTerminalAdmission.LOCAL_BUSY
             if (workspaceImport.isBusy) return@synchronized LocalTerminalAdmission.WORKSPACE_BUSY
             if (viewModelCleared.get() || connectionJob?.isCompleted == false || hasUnfinishedUsbOperation()) {
                 return@synchronized LocalTerminalAdmission.USB_BUSY
@@ -1843,13 +2200,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val scriptContext = kotlinx.coroutines.currentCoroutineContext()
                 val scriptGeneration = connectionGeneration.get()
                 val firstFastbootFailure = AtomicReference<String?>(null)
+                val scriptLoss = ScriptTransportReceipt()
+                fun recordWireLoss(error: FastbootWireFailure): FastbootShellBridge.Result {
+                    // A nonzero shim status is visible even if the script redirects output.
+                    // Preserve real command output. Only our own synthetic connection error
+                    // moves to the service result so it cannot print once here and again there.
+                    logFileOnly("Fastboot script wire failure: ${error.stackTraceToString()}")
+                    scriptLoss.record(error.evidence)
+                    return FastbootShellBridge.Result(1, error.commandOutput)
+                }
                 val checkScriptSession = {
                     scriptContext.ensureActive()
                     check(proto === fastbootProtocol && scriptGeneration == connectionGeneration.get() && proto.isConnected) {
                         text(R.string.rom_script_session_changed)
                     }
                 }
-                localScriptExecutionActive = true
                 val startedAt = SystemClock.elapsedRealtime()
                 fun elapsed(): String {
                     val milliseconds = SystemClock.elapsedRealtime() - startedAt
@@ -1873,13 +2238,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         },
                         confirmOverwrite = ::requestLocalOverwrite,
                         confirmDelete = ::requestLocalDelete,
-                        fastbootCommand = { arguments, directory ->
+                        fastbootCommand = ScriptFastbootCommands(proto::cancel) { arguments, directory, lifetime ->
                             val result = try {
-                                executeScriptFastbootCommand(arguments, directory, proto, checkScriptSession)
+                                executeScriptFastbootCommand(arguments, directory, proto, lifetime) {
+                                    lifetime.ensureActive()
+                                    checkScriptSession()
+                                }
                             } catch (cancelled: CancellationException) {
                                 FastbootShellBridge.Result(130, listOf("Fastboot script cancelled"))
+                            } catch (error: FastbootWireFailure) {
+                                recordWireLoss(error)
                             } catch (error: Exception) {
-                                FastbootShellBridge.Result(1, listOf(error.message ?: error.javaClass.simpleName))
+                                val incident = proto.sessionFailureFor(error)
+                                if (incident != null) recordWireLoss(FastbootWireFailure(fastbootCause(incident),
+                                    error.message ?: error.javaClass.simpleName, error))
+                                else FastbootShellBridge.Result(1, listOf(error.message ?: error.javaClass.simpleName))
                             }
                             if (result.exitCode != 0) {
                                 firstFastbootFailure.compareAndSet(null, result.lines.firstOrNull() ?: "Fastboot exit ${result.exitCode}")
@@ -1895,6 +2268,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             text(R.string.local_terminal_working_directory, localShell.prompt(output.directory))
                         )
                         else -> output.lines.forEach(::logLocalTerminal)
+                    }
+                    // A script can handle an exit status or run another local command and end
+                    // with zero. That does not constitute a receipt from the device.
+                    scriptLoss.atExit(output.exitCode) { code -> text(R.string.link_script_exit, code) }?.let {
+                        failTransport(text(R.string.rom_script_failed, output.exitCode), it)
                     }
                     if (output.exitCode != 0) {
                         logLocalTerminal("✕ ${text(R.string.local_terminal_failed, elapsed(), text(R.string.local_terminal_exit_code, output.exitCode))}")
@@ -1915,8 +2293,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     logLocalTerminal("✕ ${text(R.string.local_terminal_failed, elapsed(), error.message ?: error.javaClass.simpleName)}")
                     throw error
                 } finally {
-                    localScriptExecutionActive = false
-                    localScriptFastbootActive = false
                     _localTerminalCopyProgress.postValue(null)
                 }
             } != null
@@ -1925,7 +2301,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private suspend fun requestLocalOverwrite(file: File): Boolean {
+    private suspend fun requestLocalOverwrite(file: File): Boolean = filePrompt.withLock {
         val confirmation = LocalOverwriteConfirmation(LocalOverwriteRequest(file), CompletableDeferred())
         synchronized(operationLaunchLock) {
             localOverwriteConfirmation = confirmation
@@ -1950,7 +2326,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         confirmation?.answer?.complete(replace)
     }
 
-    private suspend fun requestLocalDelete(file: File): Boolean {
+    private suspend fun requestLocalDelete(file: File): Boolean = filePrompt.withLock {
         val confirmation = LocalDeleteConfirmation(LocalDeleteRequest(file), CompletableDeferred())
         synchronized(operationLaunchLock) {
             localDeleteConfirmation = confirmation
@@ -2006,24 +2382,28 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         block: suspend (ImportCancellation) -> Unit
     ): LocalTerminalAdmission {
         val operation = synchronized(operationLaunchLock) {
-            if (localTerminalOperation != null) return LocalTerminalAdmission.LOCAL_BUSY
-            if (viewModelCleared.get() || connectionJob?.isCompleted == false || hasUnfinishedUsbOperation()) {
+            val tab = selected
+            if (tab.operation != null || tab.run != null) return LocalTerminalAdmission.LOCAL_BUSY
+            if (viewModelCleared.get() || connectionJob?.isCompleted == false ||
+                (hasUnfinishedUsbOperation() && !otherTerminalOwnsTransport) || localScriptServiceOwned) {
                 return LocalTerminalAdmission.USB_BUSY
             }
             if (workspaceImport.isBusy) return LocalTerminalAdmission.WORKSPACE_BUSY
 
             val cancellation = ImportCancellation()
-            val job = scope.launch(start = CoroutineStart.LAZY) { block(cancellation) }
+            val job = scope.launch(terminalWorker.asContextElement(tab), start = CoroutineStart.LAZY) { block(cancellation) }
             val local = LocalTerminalOperation(job, cancellation)
-            localTerminalOperation = local
+            tab.operation = local
+            tab.run = TerminalRun(submittedTarget.get() ?: "LOCAL", local = true)
             _localTerminalRunning.postValue(true)
             job.invokeOnCompletion {
                 synchronized(operationLaunchLock) {
                     // Keep the reservation through cancellation and temporary-file cleanup.
-                    if (localTerminalOperation === local) {
-                        localTerminalOperation = null
-                        _localTerminalCopyProgress.postValue(null)
-                        _localTerminalRunning.postValue(false)
+                    if (tab.operation === local) {
+                        tab.operation = null
+                        tab.run = null
+                        _localTerminalRunning.postValue(anyLocalRunning())
+                        sessionChanged()
                     }
                 }
             }
@@ -2037,45 +2417,73 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val operation = synchronized(operationLaunchLock) {
             // Resolve ownership and request cancellation under the same lock.
             // A later USB operation must never receive a stale terminal stop.
-            if (localScriptServiceOwned) {
+            if (localScriptServiceOwned && selected === transportTab) {
                 cancelActiveOperation()
                 return
             }
-            localScriptConfirmationState?.answer?.complete(false)
-            val current = localTerminalOperation ?: return
-            if (localScriptFastbootActive) fastbootProtocol?.cancel()
-            current
+            selected.operation ?: return
         }
         if (operation.cancellation.cancel()) operation.job.cancel()
     }
 
-    fun runFastbootCommand(cmd: String, heavy: Boolean = true, expectedSerial: String? = null) {
+    /** UI teardown releases only ordinary local commands/PTYs. A ROM script is
+     * owned by the foreground service until explicit Stop or transport shutdown. */
+    internal fun cancelUiOwnedTerminalJobs() {
+        val jobs = synchronized(operationLaunchLock) { tabs.mapNotNull { it.operation } }
+        jobs.forEach { if (it.cancellation.cancel()) it.job.cancel() }
+    }
+
+    fun runFastbootCommand(cmd: String, heavy: Boolean = true, expectedSerial: String? = null,
+                           expectedProtocol: FastbootProtocol? = null) {
+        val rebootTitle = fastbootRebootTitle(cmd)
         startOperation(
-            text(R.string.notif_fastboot_command),
-            text(R.string.notif_executing, cmd),
+            getApplication<Application>().withAppLanguage().fastbootOperationTitle(cmd),
+            if (rebootTitle != null) text(R.string.op_sending_reboot) else text(R.string.notif_executing, cmd),
             heavy = heavy,
             expectedFastbootSerial = expectedSerial,
+            expectedProtocol = expectedProtocol,
             requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT
         ) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val ok = if (heavy) proto.sendCommand(cmd) else proto.runTerminalCommand(cmd)
-            if (!ok) failOperation(text(R.string.rev11_fastboot_command_failed, cmd))
+            if (!ok) failFastbootResult(proto, text(R.string.rev11_fastboot_command_failed, cmd))
+            if (rebootTitle != null) confirmSuccess(text(R.string.op_reboot_accepted))
         }
     }
 
     internal fun runFastbootTerminalPlan(steps: List<FastbootExecutionStep>, expectedSerial: String? = null, sparseLimit: Long = 0) {
         val heavy = steps.any { it !is FastbootExecutionStep.Raw && it !is FastbootExecutionStep.Inspect && it !is FastbootExecutionStep.PartitionCommand }
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.rev21_preparing_plan),
+        val one = steps.singleOrNull()
+        val title = when (one) {
+            is FastbootExecutionStep.Raw -> getApplication<Application>().withAppLanguage().fastbootOperationTitle(one.command)
+            is FastbootExecutionStep.Flash -> text(R.string.op_flash_target, one.partition)
+            is FastbootExecutionStep.Download -> text(R.string.op_image_transfer)
+            else -> text(R.string.notif_fastboot_command)
+        }
+        startOperation(title, text(R.string.rev21_preparing_plan),
             heavy = heavy, expectedFastbootSerial = expectedSerial,
             requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            executeFastbootHostPlan(proto, steps, sparseLimit, { context.ensureActive() }, ::failOperation)
+            try {
+                executeFastbootHostPlan(proto, steps, sparseLimit, { context.ensureActive() }, ::failOperation)
+                if (one is FastbootExecutionStep.Raw && fastbootRebootTitle(one.command) != null)
+                    confirmSuccess(text(R.string.op_reboot_accepted))
+            } catch (error: FastbootWireFailure) {
+                failTransport(error.message.orEmpty(), error.evidence)
+            }
         }
     }
 
+
+    private class FastbootWireFailure(val causeOfLoss: TransportFailureNotices.Cause, fallback: String,
+                                      original: Throwable? = null) : IOException(fallback, original) {
+        var summary: String? = null
+        var commandOutput: List<String> = emptyList()
+        val evidence get() = TransportFailureNotices.Evidence(causeOfLoss, stepSummary = summary)
+    }
 
     /** One shared preflight/formatter/USB execution path for interactive and scripted plans. */
     private fun executeFastbootHostPlan(
@@ -2093,32 +2501,63 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val directory = if (needsImages) File(cache, "fastboot-host-${UUID.randomUUID()}") else cache
         if (needsImages) check(directory.mkdirs()) { "Could not create private Fastboot image workspace" }
         try {
+            // Capture loss at the exact failed wire call, not when a later local exception is caught.
+            fun wireFailure(fallback: String) {
+                proto.sessionFailure?.let { throw FastbootWireFailure(fastbootCause(it), fallback) }
+            }
+            fun failed(fallback: String): Nothing { wireFailure(fallback); fail(fallback) }
             val port = object : FastbootPlanPort {
-                override fun getVar(name: String) = proto.getVar(name)
-                override fun downloadLimitBytes() = proto.hostDownloadLimitBytes()
+                override fun getVar(name: String) = proto.getVar(name).also { if (it == null) wireFailure("getvar:$name") }
+                override fun downloadLimitBytes() = proto.hostDownloadLimitBytes().also { if (it == null) wireFailure("getvar:max-download-size") }
                 override fun targets(partition: String, slot: String?) = proto.resolveSlotPartitionTargets(partition, slot)
-                    ?: fail(text(R.string.rev13_fastboot_slot_error, partition))
-                override fun command(command: String) = proto.runTerminalCommand(command)
-                override fun flash(partition: String, file: File) {
-                    val result = flashImage(proto, partition, FirmwareSource.WorkspaceFile(file), sparseLimit) { checkCancelled() }
-                    if (!result.success) fail(formatFlashFailure(partition, result))
+                    ?: failed(text(R.string.rev13_fastboot_slot_error, partition))
+                override fun command(command: String) = proto.runTerminalCommand(command).also { if (!it) wireFailure(command) }
+                override fun flash(partition: String, source: PreparedFlashSource) {
+                    val result = flashPreparedImage(proto, partition, source, checkCancelled = checkCancelled)
+                    if (!result.success) failed(formatFlashFailure(partition, result))
                 }
                 override fun download(file: File, command: String) {
-                    if (!proto.downloadAndRun(file, command)) fail(text(R.string.rev11_fastboot_download_failed, command))
+                    if (!proto.downloadAndRun(file, command)) failed(text(R.string.rev11_fastboot_download_failed, command))
                 }
                 override fun fetch(partition: String, file: File) {
-                    if (!proto.fetchPartition(partition, file)) fail(text(R.string.notice_fetch_failed, partition))
+                    if (!proto.fetchPartition(partition, file)) failed(text(R.string.notice_fetch_failed, partition))
                 }
                 override fun inspect(partition: String) {
-                    if (proto.inspectLogicalPartition(partition) == null) fail(text(R.string.rev11_fastboot_logical_info_failed, partition))
+                    if (proto.inspectLogicalPartition(partition) == null) failed(text(R.string.rev11_fastboot_logical_info_failed, partition))
                 }
             }
-            val formatter = FastbootFilesystemFormatter(
-                BundledFilesystemTools.fromDirectory(File(getApplication<Application>().applicationInfo.nativeLibraryDir)),
-                nextData = AndroidImageExtents::nextData, log = ::log)
-            FastbootPlanExecutor(port, formatter, directory, { checkCancelled() }, ::log, sparseLimit) { detail ->
-                postOperationProgress(OperationProgress(text(R.string.notif_fastboot_command), -1, detail))
-            }.run(steps)
+            // Pure getvar/erase/flash plans do not require a filesystem formatter.
+            // Construct it only if preparation actually needs a generated image.
+            val nativeFormatter by lazy {
+                FastbootFilesystemFormatter(
+                    BundledFilesystemTools.fromDirectory(File(getApplication<Application>().applicationInfo.nativeLibraryDir)),
+                    nextData = AndroidImageExtents::nextData, log = ::log)
+            }
+            val formatter = FilesystemFormatter { spec, destination, cancel ->
+                nativeFormatter.generate(spec, destination, cancel)
+            }
+            var stopSummary: String? = null
+            val executor = FastbootPlanExecutor(port, formatter, directory, { checkCancelled() }, ::log, sparseLimit,
+                onWireStop = { error, stop, detail ->
+                    if (error !is FastbootWireFailure && proto.sessionFailureFor(error) == null) false else {
+                        logFileOnly(detail)
+                        stopSummary = planStopSummary(stop.completed, stop.current, stop.skipped)
+                        true
+                    }
+                }) { detail ->
+                activeServiceOperation?.takeIf { it.tracksProgress }?.let {
+                    postOperationProgress(OperationProgress(it.title, -1, detail))
+                }
+            }
+            try {
+                executor.run(steps)
+            } catch (error: Exception) {
+                val wire = error as? FastbootWireFailure ?: proto.sessionFailureFor(error)?.let {
+                    FastbootWireFailure(fastbootCause(it), error.message ?: error.javaClass.simpleName, error)
+                } ?: throw error
+                wire.summary = stopSummary
+                throw wire
+            }
         } finally {
             if (needsImages && !directory.deleteRecursively()) log("Could not remove temporary Fastboot images: ${directory.name}")
         }
@@ -2135,11 +2574,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         ) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
-            if (!proto.sendCommand("set_active:$slot")) failOperation(text(R.string.rev11_slot_switch_failed, slot))
+            if (!proto.sendCommand("set_active:$slot")) failFastbootResult(proto, text(R.string.rev11_slot_switch_failed, slot))
             val actual = proto.getVar("current-slot")?.trim()?.removePrefix("_")
                 ?.lowercase(Locale.US)
             if (actual != slot) {
-                failOperation(text(R.string.rev11_slot_switch_unverified, slot, actual ?: text(R.string.device_bool_unknown)))
+                val message = text(R.string.rev11_slot_switch_unverified, slot, actual ?: text(R.string.device_bool_unknown))
+                if (actual == null && proto.sessionFailure != null) {
+                    failFastbootResult(proto, message, planStopSummary(listOf("set_active:$slot"), "getvar:current-slot", emptyList()))
+                }
+                failOperation(message)
             }
             proto.currentDiagnostics()?.let { _fastbootDiagnostics.postValue(it) }
             log("✅ " + text(R.string.rev11_slot_switch_verified, slot))
@@ -2147,19 +2590,27 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun runFastbootDownloadAndRun(file: File, commandAfterDownload: String, expectedSerial: String? = null) {
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, commandAfterDownload), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+        startOperation(text(R.string.op_image_transfer), text(R.string.op_image, file.name), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.downloadAndRun(file, commandAfterDownload)) {
-                failOperation(text(R.string.rev11_fastboot_download_failed, commandAfterDownload))
+                failFastbootResult(proto, text(R.string.rev11_fastboot_download_failed, commandAfterDownload))
             }
+            confirmSuccess(text(R.string.op_download_receipt, file.name, commandAfterDownload))
         }
     }
 
-
-    fun runFastbootLogicalPartitionCommand(command: String) {
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, command), requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
-            if (!proto.runLogicalPartitionCommand(command)) failOperation(text(R.string.rev11_fastboot_logical_failed, command))
+    /** GUI-only SAF boot: verify and send an immutable snapshot, on the transport the user reviewed. */
+    internal fun runSafBoot(source: FirmwareSource.SafDocument, expectedBytes: Long, expected: FastbootProtocol) {
+        startOperation(text(R.string.op_image_transfer), text(R.string.op_image, source.displayName),
+            expectedProtocol = expected, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+            val proto = fastbootProtocol?.takeIf { it === expected && it.isConnected }
+                ?: failOperation(text(R.string.flash_review_changed))
+            val context = kotlinx.coroutines.currentCoroutineContext()
+            prepareFlashSource(proto, source, expectedSizeBytes = expectedBytes) { context.ensureActive() }.use { prepared ->
+                context.ensureActive()
+                if (!proto.bootPrepared(prepared)) failFastbootResult(proto, text(R.string.rev11_fastboot_download_failed, "boot"))
+                confirmSuccess(text(R.string.op_download_receipt, source.displayName, "boot"))
+            }
         }
     }
 
@@ -2167,42 +2618,46 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (proto.inspectLogicalPartition(partition) == null) {
-                failOperation(text(R.string.rev11_fastboot_logical_info_failed, partition))
+                failFastbootResult(proto, text(R.string.rev11_fastboot_logical_info_failed, partition))
             }
-        }
-    }
-
-    fun runFastbootFetch(partition: String, outputFile: File, slot: String? = null, expectedSerial: String? = null) {
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, "fetch $partition"), expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
-            val targets = proto.resolveSlotPartitionTargets(partition, slot)
-                ?: failOperation(text(R.string.notice_apply_slot, partition))
-            if (targets.size > 1) failOperation(text(R.string.notice_fetch_separate))
-            val target = targets.firstOrNull() ?: failOperation(text(R.string.notice_fetch_partition, partition))
-            if (!proto.fetchPartition(target, outputFile)) failOperation(text(R.string.notice_fetch_failed, target))
         }
     }
 
     fun runFastbootPartitionCommand(wirePrefix: String, partition: String, slot: String? = null, expectedSerial: String? = null) {
         val label = "$wirePrefix $partition" + slot?.let { " --slot=$it" }.orEmpty()
-        startOperation(text(R.string.notif_fastboot_command), text(R.string.notif_executing, label), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+        startOperation(getApplication<Application>().withAppLanguage().fastbootOperationTitle("$wirePrefix:$partition"),
+            text(R.string.notif_executing, label), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val targets = proto.resolveSlotPartitionTargets(partition, slot)
-                ?: failOperation(text(R.string.notice_apply_slot, partition))
-            targets.forEach { target ->
+                ?: failFastbootResult(proto, text(R.string.notice_apply_slot, partition))
+            targets.forEachIndexed { index, target ->
                 val wire = "$wirePrefix:$target"
-                if (!proto.sendCommand(wire)) failOperation(text(R.string.notice_fastboot_command, wirePrefix, target))
+                val summary = { planStopSummary(targets.take(index), wire, targets.drop(index + 1)) }
+                val accepted = try { proto.sendCommand(wire) } catch (error: Exception) {
+                    val incident = proto.sessionFailureFor(error) ?: throw error
+                    failFastbootResult(proto, text(R.string.notice_fastboot_command, wirePrefix, target), summary(), incident)
+                }
+                if (!accepted) failFastbootResult(proto, text(R.string.notice_fastboot_command, wirePrefix, target), summary())
             }
         }
     }
 
     fun runAdbService(service: String) {
-        startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, service), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
+        val rebootTitle = if (AdbServiceCompletionPolicy.expectsOneWayDisconnect(service)) {
+            when (val target = service.substringAfter(':').trim()) {
+                "", "system" -> text(R.string.op_reboot_system)
+                "bootloader" -> text(R.string.op_reboot_bootloader)
+                "recovery" -> text(R.string.op_reboot_recovery)
+                "fastboot" -> text(R.string.op_reboot_fastbootd)
+                else -> text(R.string.op_adb_reboot_named, target)
+            }
+        } else null
+        startOperation(rebootTitle ?: text(R.string.notif_adb_command), text(R.string.notif_executing, service), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.runService(service)) failOperation(text(R.string.notice_adb_service, service))
             if (AdbServiceCompletionPolicy.expectsOneWayDisconnect(service)) {
-                confirmSuccess("Reboot command sent. The device will temporarily disconnect and appear in the new mode.")
+                confirmSuccess(text(R.string.op_adb_reboot_sent))
             }
         }
     }
@@ -2225,30 +2680,33 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             text(R.string.notif_adb_command),
             text(R.string.notif_executing, label),
             heavy = !interactive,
-            requiredTransport = UsbOperationAdmission.RequiredTransport.ADB
+            requiredTransport = UsbOperationAdmission.RequiredTransport.ADB,
+            failureAction = TransportFailureNotices.Action.SHELL
         ) {
-            val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
-            if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
+            val proto = admittedAdb ?: failOperation(text(R.string.error_no_adb))
             if (interactive) {
-                proto.onPtyPreview = ::updatePtyPreview
-                proto.onInteractiveChanged = { open -> _terminalSession.postValue(if (open) "ADB · shell" else null) }
+                val tab = owner
+                proto.onPtyPreview = { line, tail -> updatePtyPreview(line, tail, tab) }
+                proto.onInteractiveChanged = { sessionChanged() }
             }
             try {
-                if (!proto.runShellCommand(command, redirect = redirect)) failOperation(text(R.string.notice_adb_shell, label))
+                verifyAdbResult(proto, proto.observeOperation { proto.ensureTransferConnected(); proto.runShellCommand(command, redirect = redirect) },
+                    text(R.string.notice_adb_shell, label))
             } finally {
                 if (interactive) {
                     proto.onPtyPreview = null
                     proto.onInteractiveChanged = null
                     updatePtyPreview("")
-                    _terminalSession.postValue(null)
+                    sessionChanged()
                 }
             }
         }
     }
 
-    fun isInteractiveAdbShellActive(): Boolean = adbProtocol?.hasInteractiveShell == true
+    fun isInteractiveAdbShellActive(): Boolean = owner === transportTab && adbProtocol?.hasInteractiveShell == true
 
     fun sendInteractiveAdbShellBytes(payload: ByteArray): Boolean {
+        if (owner !== transportTab) return false
         val proto = adbProtocol
         return if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.sendInteractiveShellBytes(payload)
@@ -2259,6 +2717,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendInteractiveAdbShellInput(line: String) {
+        if (owner !== transportTab) return
         val proto = adbProtocol
         if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.sendInteractiveShellInput(line)
@@ -2268,6 +2727,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun interruptInteractiveAdbShell() {
+        if (owner !== transportTab) return
         val proto = adbProtocol
         if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.sendInteractiveShellInterrupt()
@@ -2277,6 +2737,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendInteractiveAdbShellEof() {
+        if (owner !== transportTab) return
         val proto = adbProtocol
         if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.sendInteractiveShellEof()
@@ -2286,6 +2747,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopInteractiveAdbShell() {
+        if (owner !== transportTab) return
         val proto = adbProtocol
         if (proto?.isConnected == true && proto.hasInteractiveShell) {
             proto.stopInteractiveShell()
@@ -2294,15 +2756,32 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Bound only while the admitted terminal job runs. Never subscribe GUI or other tabs
+     * to a shared transport; a recreated Activity reads the same command-owned snapshot. */
+    private inline fun <T> withTerminalTransfer(proto: AdbProtocol, block: () -> T): T {
+        val run = terminalWorker.get()?.run ?: return block()
+        val previous = proto.onTransferProgress
+        val observer: (AdbTransferProgress) -> Unit = { event ->
+            run.transfer.accept(event, run.elapsedMs())
+            previous?.invoke(event)
+        }
+        proto.onTransferProgress = observer
+        return try { block() } finally {
+            if (proto.onTransferProgress === observer) proto.onTransferProgress = previous
+        }
+    }
+
     fun runAdbPush(localFile: File, remotePath: String) = runAdbPush(listOf(localFile), remotePath)
 
     internal fun runAdbPush(localFiles: List<File>, remotePath: String) {
         val sourceNames = localFiles.joinToString(" ") { it.name }
-        startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, "push $sourceNames $remotePath"), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
-            val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
-            if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
+        startOperation(text(R.string.notif_adb_command), text(R.string.notif_executing, "push $sourceNames $remotePath"), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB,
+            failureAction = TransportFailureNotices.Action.TRANSFER) {
+            val proto = admittedAdb ?: failOperation(text(R.string.error_no_adb))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!proto.pushPaths(localFiles, remotePath) { context.ensureActive() }) failOperation(text(R.string.notice_adb_push))
+            verifyAdbResult(proto, withTerminalTransfer(proto) {
+                proto.observeOperation { proto.ensureTransferConnected(); proto.pushPaths(localFiles, remotePath) { context.ensureActive() } }
+            }, text(R.string.notice_adb_push))
         }
     }
 
@@ -2316,12 +2795,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         return startOperation(
             text(R.string.adb_device_files_send_title),
             text(R.string.adb_device_files_sending, location.directory),
-            requiredTransport = UsbOperationAdmission.RequiredTransport.ADB
+            requiredTransport = UsbOperationAdmission.RequiredTransport.ADB,
+            failureAction = TransportFailureNotices.Action.TRANSFER
         ) {
             val protocol = location.protocol
-            if (adbProtocol !== protocol || !protocol.isConnected) {
-                failOperation(text(R.string.adb_device_files_connection_changed))
-            }
+            if (admittedAdb !== protocol) failOperation(text(R.string.adb_device_files_connection_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
             val resolver = getApplication<Application>().contentResolver
             val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
@@ -2355,13 +2833,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     CancellableProviderInputStream(input, descriptor.fileDescriptor) {
                         context.ensureActive()
-                        if (!protocol.isConnected) throw IOException("ADB transport disconnected")
+                        protocol.ensureTransferConnected()
                     }
                 }
             }
-            if (!protocol.pushDocuments(sources, location.directory, context::ensureActive)) {
-                failOperation(text(R.string.notice_adb_push))
-            }
+            verifyAdbResult(protocol, protocol.observeOperation {
+                protocol.ensureTransferConnected()
+                protocol.pushDocuments(sources, location.directory, context::ensureActive)
+            }, text(R.string.notice_adb_push))
             val saved = sources.singleOrNull()?.let { AdbDeviceDirectory.child(location.directory, it.name) }
             confirmSuccess(text(R.string.adb_device_files_sent, saved ?: location.directory))
         } != null
@@ -2379,13 +2858,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val title = if (expectedProtocol == null) R.string.notif_adb_command else R.string.adb_device_files_download_title
         val detail = if (expectedProtocol == null) text(R.string.notif_executing, "pull $sourceNames")
             else text(R.string.adb_device_files_saving, localFile.name)
-        return startOperation(text(title), detail, requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
-            val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
-            if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
+        return startOperation(text(title), detail, requiredTransport = UsbOperationAdmission.RequiredTransport.ADB,
+            failureAction = TransportFailureNotices.Action.TRANSFER) {
+            val proto = admittedAdb ?: failOperation(text(R.string.error_no_adb))
             if (expectedProtocol != null && proto !== expectedProtocol) failOperation(text(R.string.notice_adb_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            if (!proto.pullFiles(remotePaths, localFile) { context.ensureActive() }) failOperation(text(R.string.notice_adb_pull))
-            if (expectedProtocol != null) confirmSuccess(text(R.string.adb_device_files_received, localFile.name))
+            verifyAdbResult(proto, withTerminalTransfer(proto) {
+                proto.observeOperation { proto.ensureTransferConnected(); proto.pullFiles(remotePaths, localFile) { context.ensureActive() } }
+            }, text(R.string.notice_adb_pull))
+            confirmSuccess(text(R.string.adb_device_files_received, localFile.name))
         } != null
     }
 
@@ -2451,98 +2932,253 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         runFlash(partition, FirmwareSource.WorkspaceFile(file), slot, expectedSerial)
 
     internal fun runFlash(partition: String, source: FirmwareSource, slot: String? = null,
-        expectedSerial: String? = null, expectedSizeBytes: Long? = null) {
-        val label = partition + slot?.let { " --slot=$it" }.orEmpty()
+        expectedSerial: String? = null, expectedSizeBytes: Long? = null, reviewed: ReviewedFlashTargets? = null,
+        consumeSelection: FirmwareSelection? = null) {
+        val selectedEpoch = synchronized(quickSourceLock) {
+            quickSourceGeneration.takeIf { reviewed != null && consumeSelection != null &&
+                quickSourceSnapshot.ready && quickSourceSnapshot.selection === consumeSelection }
+        }
+        val label = reviewed?.targets?.joinToString(", ") ?: (partition + slot?.let { " --slot=$it" }.orEmpty())
         startOperation(
-            text(R.string.notif_flash_img),
-            text(R.string.notif_flashing_partition, source.displayName, label),
+            text(R.string.op_flash_target, label),
+            text(R.string.op_preparing_image, source.displayName),
             expectedFastbootSerial = expectedSerial,
+            expectedProtocol = reviewed?.transport,
             requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT
         ) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
-            val targets = if (slot == null && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) {
+            if (reviewed != null && reviewed.transport !== proto) failOperation(text(R.string.flash_review_changed))
+            val targets = if (reviewed != null) {
+                reviewedSlotTargets(proto, partition, slot) ?: failOperation(text(R.string.flash_review_changed))
+            } else if (slot == null && FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) {
                 listOf(partition)
             } else {
                 proto.resolveSlotPartitionTargets(partition, slot)
-                    ?: failOperation(text(R.string.rev13_fastboot_slot_error, partition))
+                    ?: failFastbootResult(proto, text(R.string.rev13_fastboot_slot_error, partition))
             }
+            if (reviewed != null && !reviewed.matches(proto, targets)) failOperation(text(R.string.flash_review_changed))
             val context = kotlinx.coroutines.currentCoroutineContext()
-            targets.forEach { target ->
-                val result = flashImage(proto, target, source, expectedSizeBytes = expectedSizeBytes) { context.ensureActive() }
-                if (!result.success) {
-                    if (source is FirmwareSource.SafDocument &&
-                        result.stage == FastbootProtocol.FlashStage.VALIDATION
-                    ) {
-                        logFileOnly("Fastboot SAF preflight: ${result.message}")
-                        failOperation(text(R.string.rev13_direct_saf_failed))
+            prepareFlashSource(proto, source, expectedSizeBytes = expectedSizeBytes) { context.ensureActive() }.use { prepared ->
+                var dataBytes = 0L
+                var dataNs = 0L
+                targets.forEachIndexed { index, target ->
+                    var confirmed = 0
+                    fun summary() = text(R.string.link_detail,
+                        planStopSummary(targets.take(index), target, targets.drop(index + 1)),
+                        text(R.string.mass_flash_parts_confirmed, confirmed, prepared.image.partCount))
+                    val result = try {
+                        flashPreparedImage(proto, target, prepared, onPartConfirmed = { done, _ -> confirmed = done }) {
+                            context.ensureActive()
+                        }
+                    } catch (error: Exception) {
+                        val incident = proto.sessionFailureFor(error) ?: throw error
+                        failFastbootResult(proto, error.message ?: error.javaClass.simpleName, summary(), incident)
                     }
-                    failOperation(formatFlashFailure(target, result))
+                    if (!result.success) failFastbootResult(proto, formatFlashFailure(target, result), summary(),
+                        failure = proto.sessionFailure.takeUnless { result.failureKind == FastbootProtocol.FlashFailureKind.VALIDATION })
+                    dataBytes = Math.addExact(dataBytes, result.dataBytesTransferred)
+                    dataNs = Math.addExact(dataNs, result.dataElapsedNs)
+                }
+                // DATA at 100% is not success. Every requested slot and sparse packet returned flash OKAY.
+                check(targets.isNotEmpty())
+                confirmSuccess(getApplication<Application>().withAppLanguage().flashReceipt(
+                    targets, source.displayName, prepared.sizeBytes, dataBytes, dataNs))
+                // Match the exact reviewed generation; a late receipt cannot erase a new choice.
+                if (selectedEpoch != null) mainHandler.post {
+                    if (synchronized(quickSourceLock) { quickSourceGeneration == selectedEpoch } && !viewModelCleared.get())
+                        clearQuickFlashSource()
                 }
             }
         }
     }
 
-    /** Every entry point uses this host preparation; each packet retains the original DATA/flash transport. */
-    private fun flashImage(proto: FastbootProtocol, partition: String, source: FirmwareSource,
-        sparseLimit: Long = 0, expectedSizeBytes: Long? = null, checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
+    private fun prepareFlashSource(proto: FastbootProtocol, source: FirmwareSource,
+        sparseLimit: Long = 0, expectedSizeBytes: Long? = null, checkCancelled: () -> Unit): PreparedFlashSource {
         val app = getApplication<Application>()
-        source.open(app.contentResolver).use { opened ->
-            FirmwareSelection.from(source).copy(expectedSizeBytes = expectedSizeBytes).requireSize(opened.sizeBytes)
-            postOperationProgress(OperationProgress(text(R.string.notif_flash_img), -1, text(R.string.rev23_preparing_image, source.displayName)))
-            val image = FastbootFlashImage.prepare(opened, proto.hostDownloadLimitBytes(), sparseLimit, checkCancelled)
-            checkCancelled()
-            if (!image.needsResparse) return when (source) {
-                is FirmwareSource.WorkspaceFile -> proto.flashPartitionDetailed(partition, source.file)
-                is FirmwareSource.SafDocument -> proto.flashPartitionDetailed(partition, source, app.contentResolver)
+        activeServiceOperation?.takeIf { it.tracksProgress }?.let {
+            postOperationProgress(OperationProgress(it.title, -1, text(R.string.rev23_preparing_image, source.displayName),
+                flashPhase = FlashProgressPhase.VERIFY))
+        }
+        return try {
+            PreparedFlashSource.prepare(source.displayName, app.cacheDir, proto.hostDownloadLimitBytes(),
+                sparseLimit, expectedSizeBytes, checkCancelled) { source.open(app.contentResolver) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (source is FirmwareSource.SafDocument) {
+                throw java.io.IOException(text(R.string.rev13_direct_saf_failed,
+                    error.message ?: error.javaClass.simpleName), error)
             }
-            // Exclusive service admission makes it safe to remove only our interrupted part directories.
-            app.cacheDir.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("fastboot-sparse-[0-9a-f-]{36}")) }
-                ?.forEach { checkCancelled(); check(it.deleteRecursively()) { "Could not remove interrupted sparse packets" } }
-            val directory = File(app.cacheDir, "fastboot-sparse-${UUID.randomUUID()}")
-            check(directory.mkdirs()) { "Could not create sparse packet workspace" }
-            var sent = 0L
-            var completed = 0L
-            var result = FastbootProtocol.FlashResult.ok()
-            try {
-                require(hasImmediateSparseSpace(directory, image.largestPartBytes)) {
-                    "Not enough temporary storage for a sparse packet: need ${image.largestPartBytes} bytes"
-                }
-                log("Resparse ${source.displayName}: ${image.partCount} packets, limit=${image.limitBytes}, expanded=${image.expandedBytes}, download=${image.downloadBytes}")
-                image.forEachPart(directory) { part, index, total ->
-                    checkCancelled()
-                    val label = text(R.string.rev23_image_part, index, total)
-                    sparseProgress = SparseProgress(label, sent, part.length(), image.downloadBytes)
-                    log("$label → flash:$partition (${part.length()} bytes)")
-                    val current = proto.flashPartitionDetailed(partition, part)
-                    sent = Math.addExact(sent, current.dataBytesTransferred)
-                    if (current.success) completed++
-                    result = current.copy(dataBytesTransferred = sent,
-                        message = if (current.success) current.message else "$label: ${current.message}. Completed packets: $completed/$total; no automatic retry.")
-                    current.success
-                }
-                return result
-            } finally {
-                sparseProgress = null
-                if (!directory.deleteRecursively()) log("Could not remove sparse packet workspace: ${directory.name}")
-                if (completed < image.partCount) log("Resparse stopped after $completed/${image.partCount} completed packets. Previous writes were not rolled back.")
+            throw error
+        }
+    }
+
+    /** Every entry point transfers from the same prepared image. */
+    private fun flashPreparedImage(proto: FastbootProtocol, partition: String, prepared: PreparedFlashSource,
+        onPartConfirmed: (completed: Int, total: Int) -> Unit = { _, _ -> },
+        checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
+        flashDisplayTarget = FlashDisplayTarget(partition, prepared.displayName)
+        return try {
+            transferPreparedImage(proto, partition, prepared, onPartConfirmed, checkCancelled)
+        } finally {
+            flashDisplayTarget = null
+        }
+    }
+
+    private fun transferPreparedImage(proto: FastbootProtocol, partition: String, prepared: PreparedFlashSource,
+        onPartConfirmed: (Int, Int) -> Unit, checkCancelled: () -> Unit): FastbootProtocol.FlashResult {
+        val app = getApplication<Application>()
+        val image = prepared.image
+        checkCancelled()
+        if (!image.needsResparse) return proto.flashPartitionDetailed(partition, prepared).also {
+            if (it.success) onPartConfirmed(1, 1)
+        }
+        val totalParts = Math.toIntExact(image.partCount)
+        // Exclusive service admission makes it safe to remove only our interrupted part directories.
+        app.cacheDir.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("fastboot-sparse-[0-9a-f-]{36}")) }
+            ?.forEach { checkCancelled(); check(it.deleteRecursively()) { "Could not remove interrupted sparse packets" } }
+        val directory = File(app.cacheDir, "fastboot-sparse-${UUID.randomUUID()}")
+        check(directory.mkdirs()) { "Could not create sparse packet workspace" }
+        var sent = 0L
+        var dataNs = 0L
+        var completed = 0L
+        var result = FastbootProtocol.FlashResult.ok()
+        try {
+            require(hasImmediateSparseSpace(directory, image.largestPartBytes)) {
+                "Not enough temporary storage for a sparse packet: need ${image.largestPartBytes} bytes"
             }
+            log("Resparse ${prepared.displayName}: ${image.partCount} packets, limit=${image.limitBytes}, expanded=${image.expandedBytes}, download=${image.downloadBytes}")
+            image.forEachPart(directory) { part, index, total ->
+                checkCancelled()
+                val label = text(R.string.rev23_image_part, index, total)
+                sparseProgress = SparseProgress(label, sent, dataNs, image.downloadBytes)
+                log("$label → flash:$partition (${part.length()} bytes)")
+                val current = proto.flashPartitionDetailed(partition, part)
+                sent = Math.addExact(sent, current.dataBytesTransferred)
+                dataNs = Math.addExact(dataNs, current.dataElapsedNs)
+                if (current.success) {
+                    completed++
+                    onPartConfirmed(completed.toInt(), totalParts)
+                }
+                result = current.copy(dataBytesTransferred = sent, dataElapsedNs = dataNs,
+                    message = if (current.success) current.message else "$label: ${current.message}. Completed packets: $completed/$total; no automatic retry.")
+                current.success
+            }
+            return result
+        } finally {
+            sparseProgress = null
+            if (!directory.deleteRecursively()) log("Could not remove sparse packet workspace: ${directory.name}")
+            if (completed < image.partCount) log("Resparse stopped after $completed/${image.partCount} completed packets. Previous writes were not rolled back.")
         }
     }
 
 
     private fun formatFlashFailure(partition: String, result: FastbootProtocol.FlashResult): String {
-        return buildString {
-            append("Flashing $partition failed")
-            append(" [stage=${result.stage}, kind=${result.failureKind}]")
-            if (result.message.isNotBlank()) append(": ${result.message}")
-            if (result.sessionCorrupted) append(". A full target-device re-entry into Fastboot is required")
+        logFileOnly("flash:$partition stage=${result.stage} kind=${result.failureKind} " +
+            "data_bytes=${result.dataBytesTransferred} broken=${result.sessionCorrupted}: ${result.message}")
+        val reason = when {
+            // Keep the bootloader's own FAIL text. A device rejection is not a USB failure.
+            result.failureKind == FastbootProtocol.FlashFailureKind.PROTOCOL && !result.sessionCorrupted &&
+                result.message.isNotBlank() -> result.message
+            result.failureKind == FastbootProtocol.FlashFailureKind.CANCELLED -> text(R.string.operation_cancelled)
+            result.stage == FastbootProtocol.FlashStage.SEND_FLASH ||
+                result.stage == FastbootProtocol.FlashStage.WAIT_FLASH_FINAL -> text(R.string.op_flash_no_receipt)
+            result.failureKind == FastbootProtocol.FlashFailureKind.SESSION_BROKEN -> text(R.string.op_flash_unready)
+            result.stage == FastbootProtocol.FlashStage.VALIDATION -> text(R.string.op_flash_prepare_error)
+            else -> text(R.string.op_flash_transfer_error)
         }
+        return text(R.string.op_flash_error, partition, reason)
     }
 
     fun currentFlashOperationDraft(): FlashOperationDraft = synchronized(flashDraftLock) {
         flashDraftSnapshot
     }
+
+    /** Called on main only for the first UI client. Never resets a running service,
+     * transport, operation journal, user file or an explicitly exported plan. */
+    internal fun attachForm(savedOwner: String?, resumeQuick: Boolean, resumeMass: Boolean) {
+        // An unrelated active ADB/ROM/service operation is not evidence that a
+        // new UI belongs to its old Android task. Its immutable inputs and job
+        // live outside this form and must continue even when the form is reset.
+        if (savedOwner != null && savedOwner == formOwner) {
+            formAttached = true
+            return
+        }
+        val restoring = !formAttached && savedOwner != null &&
+            runCatching { UUID.fromString(savedOwner).toString() == savedOwner }.getOrDefault(false)
+        formAttached = true
+        formOwner = if (restoring) requireNotNull(savedOwner) else UUID.randomUUID().toString()
+        val owner = formOwner
+        val quickEpoch = synchronized(quickSourceLock) {
+            quickSourceSnapshot = QuickFlashSourceState()
+            ++quickSourceGeneration
+        }
+        _quickFlashSource.value = quickSourceSnapshot
+        val draftEpoch = synchronized(flashDraftLock) {
+            pendingQueueSources.clear()
+            queueSourceGeneration++
+            draftWriteSequence++
+            draftSaving = false
+            draftSaveError = null
+            draftWrite = null
+            flashDraftSnapshot = FlashOperationDraft()
+            queueSourceGeneration to draftWriteSequence
+        }
+        _flashOperationDraft.value = flashDraftSnapshot
+        publishQueueSourceState()
+        checkpointWriter.submit {
+            if (!restoring) {
+                // Invalidate all #1042 legacy records and any older task, after its queued writes.
+                runCatching { recoveryStore.forgetTemporaryForms() }.onFailure { logFileOnly("Clear form journal: ${it.message}") }
+            } else {
+                val quick = if (resumeQuick) runCatching { recoveryStore.readQuickSource(owner) }
+                    .onFailure { log(text(R.string.rev24_source_save_failed, it.message ?: it.javaClass.simpleName)) }.getOrNull() else null
+                val draft = if (resumeMass) runCatching { recoveryStore.readDraft(owner) }
+                    .onFailure { log(text(R.string.rev20_draft_save_failed, it.message ?: it.javaClass.simpleName)) }.getOrNull() else null
+                mainHandler.post {
+                    if (viewModelCleared.get() || formOwner != owner) return@post
+                    if (quick != null && synchronized(quickSourceLock) { quickSourceGeneration == quickEpoch }) {
+                        checkQuickFlashSource(quick)
+                    }
+                    if (draft != null && synchronized(flashDraftLock) {
+                            queueSourceGeneration == draftEpoch.first && draftWriteSequence == draftEpoch.second
+                        }) publishFlashOperationDraft(draft, persist = false)
+                }
+            }
+        }
+    }
+
+    /** Same-process owner handoff of the form only. A truly new task still resets it on attach. */
+    internal fun inheritPendingFormSelections(previous: DeviceViewModel) {
+        if (!previous.viewModelCleared.get() || getApplication<Application>() !== previous.getApplication<Application>()) return
+        formOwner = previous.formOwner
+        formAttached = previous.formAttached
+        val (draft, pending) = synchronized(previous.flashDraftLock) {
+            previous.flashDraftSnapshot to (previous.draftSaving || previous.draftSaveError != null)
+        }
+        publishFlashOperationDraft(draft, persist = pending)
+        synchronized(previous.quickSourceLock) { previous.quickSourceSnapshot.selection }?.let(::checkQuickFlashSource)
+    }
+
+    /** Forget metadata only. Invalidate previous checks before queueing removal on the shared FIFO. */
+    internal fun clearQuickFlashSource() {
+        val cleared = synchronized(quickSourceLock) {
+            if (viewModelCleared.get()) return
+            quickSourceGeneration++
+            QuickFlashSourceState().also {
+                quickSourceSnapshot = it
+                checkpointWriter.submit {
+                    runCatching { recoveryStore.forgetQuickSource() }.onFailure { error ->
+                        log(text(R.string.rev24_source_save_failed, error.message ?: error.javaClass.simpleName))
+                    }
+                }
+            }
+        }
+        _quickFlashSource.value = cleared
+    }
+
+    internal fun hasQuickFlashSelection() = quickSourceSnapshot.selection != null
 
     internal fun currentQuickFlashSelection(): FirmwareSelection? =
         quickSourceSnapshot.takeIf { it.ready }?.selection
@@ -2561,8 +3197,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             // Persist the user's new choice even when its provider is temporarily unavailable.
             publishQuickSource(generation, QuickFlashSourceState(selection, checking = true), persist = true)
             try {
-                val checked = selection.verify(getApplication<Application>().contentResolver) { coroutineContext.ensureActive() }
-                publishQuickSource(generation, QuickFlashSourceState(checked, ready = true), persist = true)
+                var format: SelectedImageFormat? = null
+                val checked = selection.verify(getApplication<Application>().contentResolver, { format = it }) {
+                    coroutineContext.ensureActive()
+                }
+                publishQuickSource(generation, QuickFlashSourceState(checked, ready = true, format = format), persist = true)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 publishQuickSource(generation, QuickFlashSourceState(selection,
@@ -2572,16 +3211,30 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun publishQuickSource(generation: Long, state: QuickFlashSourceState, persist: Boolean = false) {
+        // Submit in generation order. The worker may block on fsync, but no selecting
+        // or rendering thread ever needs the worker's monitor. Only IO callers persist.
+        val write = synchronized(quickSourceLock) {
+            if (generation != quickSourceGeneration || viewModelCleared.get()) return
+            val owner = formOwner
+            if (persist) checkpointWriter.submit { recoveryStore.writeQuickSource(requireNotNull(state.selection), owner) } else null
+        }
+        val published = try {
+            write?.get()
+            state
+        } catch (error: java.util.concurrent.ExecutionException) {
+            val cause = error.cause ?: error
+            val message = text(R.string.rev24_source_save_failed, cause.message ?: cause.javaClass.simpleName)
+            log(message)
+            state.copy(checking = false, ready = false, error = message)
+        }
         synchronized(quickSourceLock) {
             if (generation != quickSourceGeneration || viewModelCleared.get()) return
-            if (persist) runCatching { recoveryStore.writeQuickSource(requireNotNull(state.selection)) }
-                .onFailure { log(text(R.string.rev24_source_save_failed, it.message ?: it.javaClass.simpleName)) }
-            quickSourceSnapshot = state
-            mainHandler.post {
-                synchronized(quickSourceLock) {
-                    if (generation == quickSourceGeneration && !viewModelCleared.get()) _quickFlashSource.value = state
-                }
-            }
+            quickSourceSnapshot = published
+        }
+        mainHandler.post {
+            if (synchronized(quickSourceLock) {
+                    generation == quickSourceGeneration && !viewModelCleared.get() && quickSourceSnapshot === published
+                }) _quickFlashSource.value = published
         }
     }
 
@@ -2634,7 +3287,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun publishQueueSourceState(error: String? = null) {
-        _queueSourceState.value = QueueSourceState(synchronized(flashDraftLock) { pendingQueueSources.keys.toSet() }, error)
+        queueInputError = error
+        refreshQueueSourceState()
+    }
+
+    private fun refreshQueueSourceState() {
+        _queueSourceState.value = synchronized(flashDraftLock) {
+            QueueSourceState(pendingQueueSources.keys.toSet(), queueInputError, saving = draftSaving, saveError = draftSaveError)
+        }
     }
 
     private fun invalidatePendingQueueSource(partition: String? = null) {
@@ -2665,6 +3325,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         items.forEach { item -> log(text(R.string.flash_queue_updated_log, item.partition, item.displayName)) }
     }
 
+    internal fun retargetFlashQueueItem(expected: FlashQueueDraftItem, destination: String, allowReplace: Boolean) {
+        if (operationActive.value == true || synchronized(flashDraftLock) { pendingQueueSources.isNotEmpty() }) return
+        val draft = currentFlashOperationDraft()
+        val next = FlashOperationDraftPolicy.retarget(draft, expected, destination, allowReplace)
+        if (next != draft) publishFlashOperationDraft(next, persist = true)
+    }
+
     fun moveFlashQueueDraftItem(partition: String, direction: Int) {
         val next = FlashOperationDraftPolicy.move(currentFlashOperationDraft(), partition, direction)
         publishFlashOperationDraft(next, persist = true)
@@ -2691,6 +3358,32 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         if (selected != draft) publishFlashOperationDraft(selected, persist = true)
     }
 
+    private fun reviewedSlotTargets(proto: FastbootProtocol, partition: String, slot: String?): List<String>? {
+        if (FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) return listOf(partition)
+        val resolved = proto.resolveSlotPartitionTargets(partition, slot) ?: return null
+        // A successful base-name match alone cannot distinguish an unslotted partition
+        // from an unsupported has-slot query. Keep legacy default compatibility, but
+        // never promise 'current' on a proven A/B device, or silently ignore an override.
+        if (resolved == listOf(partition) &&
+            (slot != null || FlashFormPolicy.hasMultiSlotEvidence(proto.currentDiagnostics(), currentFastbootPartitionInventory())) &&
+            !proto.getVar("has-slot:${partition.substringBefore(':')}").equals("no", ignoreCase = true)) return null
+        return resolved
+    }
+
+    internal suspend fun previewQuickFlashTargets(proto: FastbootProtocol, partition: String, slot: String?): ReviewedFlashTargets? =
+        withContext(Dispatchers.IO) {
+            val generation = connectionGeneration.get()
+            fun live() = synchronized(operationLaunchLock) {
+                proto === fastbootProtocol && proto.isConnected && !proto.isSessionBroken &&
+                    !hasUnfinishedUsbOperation() && !viewModelCleared.get() &&
+                    connectionJob?.isCompleted != false && generation == connectionGeneration.get()
+            }
+            if (!live()) return@withContext null
+            val targets = reviewedSlotTargets(proto, partition, slot)
+            ensureActive()
+            targets?.takeIf { it.isNotEmpty() && live() }?.let { ReviewedFlashTargets(proto, it) }
+        }
+
     internal suspend fun previewFlashQueueDraft(draft: FlashOperationDraft): List<MassFlashPlan.Step> =
         withContext(Dispatchers.IO) {
             val generation = connectionGeneration.get()
@@ -2703,7 +3396,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         connectionJob?.isCompleted != false && !hasUnfinishedUsbOperation()
                 }
                 // The existing resolver holds the Fastboot transaction lock for its getvar sequence.
-                if (available) proto?.resolveSlotPartitionTargets(partition, slot) else null
+                if (available && proto != null) reviewedSlotTargets(proto, partition, slot) else null
             }
             if (generation == connectionGeneration.get() && proto === fastbootProtocol &&
                 (proto == null || proto.isConnected)
@@ -2724,15 +3417,58 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun publishFlashOperationDraft(draft: FlashOperationDraft, persist: Boolean) {
-        synchronized(flashDraftLock) { flashDraftSnapshot = draft }
-        if (persist) {
-            runCatching { recoveryStore.writeDraft(draft) }
-                .onFailure { log(text(R.string.rev20_draft_save_failed, it.message ?: it.javaClass.simpleName)) }
+        synchronized(flashDraftLock) {
+            if (viewModelCleared.get()) return
+            flashDraftSnapshot = draft
+            if (persist) {
+                val sequence = ++draftWriteSequence
+                draftSaving = true
+                draftSaveError = null
+                val owner = formOwner
+                draftWrite = checkpointWriter.submit {
+                    var failure: String? = null
+                    try { recoveryStore.writeDraft(draft, owner) }
+                    catch (error: Exception) {
+                        val message = text(R.string.rev20_draft_save_failed, error.message ?: error.javaClass.simpleName)
+                        failure = message
+                        log(message)
+                        throw error
+                    } finally {
+                        mainHandler.post {
+                            if (!viewModelCleared.get() && synchronized(flashDraftLock) {
+                                    if (sequence != draftWriteSequence) false else {
+                                        draftSaving = false
+                                        draftSaveError = failure
+                                        true
+                                    }
+                                }) refreshQueueSourceState()
+                        }
+                    }
+                }
+            }
         }
+        refreshQueueSourceState()
         _flashOperationDraft.value = draft
     }
 
-    private fun runFlashQueue(draft: FlashOperationDraft) {
+    internal fun retryFailedDraftSave() {
+        if (synchronized(flashDraftLock) { draftSaveError != null && !draftSaving })
+            publishFlashOperationDraft(currentFlashOperationDraft(), persist = true)
+    }
+
+    internal fun executeReviewedFlashQueue(original: FlashOperationDraft, effective: FlashOperationDraft, reviewed: ReviewedFlashTargets) {
+        if (currentFlashOperationDraft() != original || synchronized(flashDraftLock) {
+                draftSaving || draftSaveError != null || pendingQueueSources.isNotEmpty()
+            } ||
+            reviewed.transport !== fastbootProtocol || !reviewed.transport.isConnected) {
+            log(text(R.string.flash_review_changed))
+            return
+        }
+        runFlashQueue(effective, reviewed)
+    }
+
+    private fun runFlashQueue(draft: FlashOperationDraft, reviewed: ReviewedFlashTargets? = null) {
+        val durableSnapshot = synchronized(flashDraftLock) { draftWrite }
         val ordered = draft.items
         val requested = MassFlashPlan.resolve(draft.copy(slot = null)) { _, _ -> null }
         fun publishQueueSteps(targets: List<MassFlashPlan.Step>) {
@@ -2740,76 +3476,149 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 OperationStep(
                     index = index + 1,
                     total = targets.size,
-                    title = "flash ${item.target ?: item.source.partition} ← ${item.source.displayName}",
-                    subtitle = formatBytesShort(item.source.expectedSizeBytes),
+                    title = text(R.string.op_flash_target, item.target ?: item.source.partition),
+                    subtitle = "${item.source.displayName} · ${formatBytesShort(item.source.expectedSizeBytes)}",
                     status = OperationStepStatus.PENDING
                 )
             })
         }
 
-        val slotLabel = draft.slot?.let { " --slot=$it" }.orEmpty()
-        startOperation(text(R.string.notif_flash_img), "Flash queue: ${ordered.size} item(s)$slotLabel. Do not disconnect the cable.", requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            fun failStep(index: Int, reason: String): Nothing {
-                markOperationStep(index + 1, OperationStepStatus.FAILED, reason)
+        val queueTitle = if (ordered.size == 1) text(R.string.op_flash_target, reviewed?.targets?.joinToString(", ") ?: ordered.single().partition)
+            else text(R.string.op_flash_queue, ordered.size)
+        startOperation(queueTitle, text(R.string.op_preparing_queue), expectedProtocol = reviewed?.transport, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+            fun failStep(index: Int, reason: String, incident: FastbootProtocol.SessionFailure? = null): Nothing {
+                val previous = synchronized(operationStepLock) { operationStepSnapshot.getOrNull(index) }
+                // A local cleanup error cannot retract a bootloader ACK. Preserve a completely
+                // confirmed row, or show the exact confirmed prefix beside a later failure.
+                if (previous?.status != OperationStepStatus.OK) {
+                    val detail = if (previous != null && previous.confirmedParts > 0) {
+                        "$reason · ${text(R.string.mass_flash_parts_confirmed, previous.confirmedParts, previous.totalParts)}"
+                    } else reason
+                    markOperationStep(index + 1, OperationStepStatus.FAILED, detail)
+                }
                 val summary = completeFlashQueueSteps(R.string.mass_flash_step_not_run)
+                if (incident != null) failTransport(reason, TransportFailureNotices.Evidence(fastbootCause(incident),
+                    stepSummary = summary))
                 failOperation("$reason\n$summary")
             }
 
+            // Non-UI callers can submit while the snapshot is still queued. Wait in the
+            // operation worker, never on main, and never write with a failed save.
+            try { durableSnapshot?.get() }
+            catch (error: java.util.concurrent.ExecutionException) {
+                val cause = error.cause ?: error
+                failOperation(text(R.string.rev20_draft_save_failed, cause.message ?: cause.javaClass.simpleName))
+            }
             publishQueueSteps(requested)
             try {
                 val proto = fastbootProtocol
                 if (proto?.isConnected != true) failStep(0, text(R.string.error_no_fastboot))
+                if (reviewed != null && reviewed.transport !== proto) failStep(0, text(R.string.flash_review_changed))
                 val context = kotlinx.coroutines.currentCoroutineContext()
-                // Probe every source before the first download; persisted URI metadata is not a grant.
-                ordered.forEachIndexed { index, item ->
-                    try {
-                        FirmwareSelection.from(item).verify(getApplication<Application>().contentResolver) { context.ensureActive() }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        val reason = text(R.string.rev24_source_unavailable, item.displayName, error.message ?: error.javaClass.simpleName)
-                        failStep(index, reason)
-                    }
-                }
                 val resolved = MassFlashPlan.resolve(draft) { partition, slot ->
                     context.ensureActive()
-                    proto.resolveSlotPartitionTargets(partition, slot)
+                    if (reviewed != null) reviewedSlotTargets(proto, partition, slot)
+                    else proto.resolveSlotPartitionTargets(partition, slot)
                 }
                 context.ensureActive()
+                if (reviewed != null && !reviewed.matches(proto, resolved.map { it.target })) failStep(0, text(R.string.flash_review_changed))
                 if (resolved != requested) publishQueueSteps(resolved)
                 val unresolved = resolved.indexOfFirst { it.target == null }
                 if (unresolved >= 0) {
-                    failStep(unresolved, text(R.string.rev13_fastboot_slot_error, resolved[unresolved].source.partition))
+                    failStep(unresolved, text(R.string.rev13_fastboot_slot_error, resolved[unresolved].source.partition),
+                        proto.sessionFailure)
                 }
                 val repeated = MassFlashPlan.repeatedTargets(resolved)
                 if (repeated.isNotEmpty()) log(text(R.string.mass_flash_repeated_targets, repeated.joinToString()))
 
-                resolved.forEachIndexed { index, item ->
-                    context.ensureActive()
-                    val target = requireNotNull(item.target)
-                    val stepNumber = index + 1
-                    markOperationStep(stepNumber, OperationStepStatus.RUNNING, "fastboot flash $target")
-                    log("=== FLASH QUEUE $stepNumber/${resolved.size}: $target ← ${item.source.displayName} ===")
-                    val result = try {
-                        flashImage(proto, target, FirmwareSelection.from(item.source).source(), expectedSizeBytes = item.source.expectedSizeBytes) { context.ensureActive() }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        failStep(index, text(R.string.mass_flash_step_error, target, error.message ?: error.javaClass.simpleName))
-                    }
-                    val diagnostics = proto.currentDiagnostics()
-                    if (diagnostics != null) _fastbootDiagnostics.postValue(diagnostics)
-                    if (!result.success) {
+                val app = getApplication<Application>()
+                PreparedFlashBatch<String, PreparedFlashSource>().use { batch ->
+                    batch.execute(resolved, key = { it.source.sourceUri }, prepare = { index, item ->
                         context.ensureActive()
-                        failStep(index, formatFlashFailure(target, result))
-                    }
-                    markOperationStep(stepNumber, OperationStepStatus.OK, diagnosticsBrief(diagnostics))
+                        try {
+                            prepareFlashSource(proto, FirmwareSelection.from(item.source).source(),
+                                expectedSizeBytes = item.source.expectedSizeBytes, checkCancelled = { context.ensureActive() })
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            failStep(index, text(R.string.rev24_source_unavailable, item.source.displayName,
+                                error.message ?: error.javaClass.simpleName), proto.sessionFailureFor(error))
+                        }
+                    }, preflight = { index, item, prepared ->
+                        context.ensureActive()
+                        // The same URI may occur with conflicting saved sizes. Verify every row.
+                        if (prepared.sizeBytes != item.source.expectedSizeBytes) {
+                            failStep(index, text(R.string.mass_flash_size_changed, item.source.displayName))
+                        }
+                        if (prepared.image.needsResparse && !hasImmediateSparseSpace(app.cacheDir, prepared.image.largestPartBytes)) {
+                            failStep(index, text(R.string.mass_flash_space_required, prepared.image.largestPartBytes))
+                        }
+                    }, write = { index, item, prepared ->
+                        context.ensureActive()
+                        val target = requireNotNull(item.target)
+                        val stepNumber = index + 1
+                        val parts = prepared.image.partCount
+                        markOperationStep(stepNumber, OperationStepStatus.RUNNING, text(R.string.op_image, item.source.displayName), parts = parts)
+                        log("=== FLASH QUEUE $stepNumber/${resolved.size}: $target ← ${item.source.displayName} ===")
+                        val result = try {
+                            flashPreparedImage(proto, target, prepared, onPartConfirmed = { done, total ->
+                                val detail = text(R.string.mass_flash_parts_confirmed, done, total)
+                                markOperationStep(stepNumber, if (done == total) OperationStepStatus.OK else OperationStepStatus.RUNNING,
+                                    detail, confirmed = done, parts = total.toLong())
+                                logFileOnly("flash:$target · $detail")
+                            }, checkCancelled = { context.ensureActive() })
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            context.ensureActive()
+                            val incident = proto.sessionFailureFor(error)
+                            if (incident?.commandMayHaveRun == true) {
+                                failFastbootResult(proto, error.message ?: error.javaClass.simpleName,
+                                    completeFlashQueueSteps(R.string.mass_flash_step_not_run), incident)
+                            }
+                            failStep(index, text(R.string.mass_flash_step_error, target, error.message ?: error.javaClass.simpleName),
+                                incident)
+                        }
+                        if (!result.success) {
+                            context.ensureActive()
+                            // Without the flash response the device may have performed the write.
+                            if (result.failureKind == FastbootProtocol.FlashFailureKind.CANCELLED) {
+                                throw CancellationException(result.message)
+                            }
+                            if (result.stage in setOf(FastbootProtocol.FlashStage.SEND_FLASH, FastbootProtocol.FlashStage.WAIT_FLASH_FINAL)
+                                && result.failureKind in setOf(FastbootProtocol.FlashFailureKind.TRANSPORT, FastbootProtocol.FlashFailureKind.SESSION_BROKEN)) {
+                                failFastbootResult(proto, formatFlashFailure(target, result),
+                                    completeFlashQueueSteps(R.string.mass_flash_step_not_run))
+                            }
+                            failStep(index, formatFlashFailure(target, result), proto.sessionFailure.takeUnless {
+                                result.failureKind == FastbootProtocol.FlashFailureKind.VALIDATION
+                            })
+                        }
+                        val diagnostics = proto.currentDiagnostics()
+                        if (diagnostics != null) {
+                            _fastbootDiagnostics.postValue(diagnostics)
+                            logFileOnly("flash:$target · ${diagnosticsBrief(diagnostics)}")
+                        }
+                        markOperationStep(stepNumber, OperationStepStatus.OK, text(R.string.op_flash_done, target))
+                    })
                 }
                 val summary = completeFlashQueueSteps(R.string.mass_flash_step_not_run)
                 log("✅ $summary")
                 confirmSuccess(summary)
+                val consumed = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<FlashQueueDraftItem, Boolean>())
+                consumed.addAll(ordered)
+                mainHandler.post {
+                    // Preserve replacements/new rows. Data-class equality alone is insufficient:
+                    // a user can remove and re-add the same image within one millisecond.
+                    if (!viewModelCleared.get()) {
+                        val current = currentFlashOperationDraft()
+                        val remaining = current.items.filterNot(consumed::contains)
+                        if (remaining.size != current.items.size)
+                            publishFlashOperationDraft(current.copy(items = remaining, revision = current.revision + 1), persist = true)
+                    }
+                }
             } catch (cancelled: CancellationException) {
-                log(completeFlashQueueSteps(R.string.operation_cancelled))
+                log(completeFlashQueueSteps(R.string.mass_flash_step_not_run))
                 throw cancelled
             }
         }
@@ -2818,10 +3627,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private fun completeFlashQueueSteps(skippedDetail: Int): String {
         val finalSteps = synchronized(operationStepLock) {
             operationStepSnapshot.map { step ->
-                when (step.status) {
-                    OperationStepStatus.PENDING, OperationStepStatus.RUNNING ->
-                        step.copy(status = OperationStepStatus.SKIPPED, subtitle = text(skippedDetail))
-                    else -> step
+                step.finalizeQueueStep({ text(skippedDetail) }) { done, total ->
+                    text(R.string.mass_flash_interrupted, done, total)
                 }
             }
         }
@@ -2830,23 +3637,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             R.string.mass_flash_result,
             finalSteps.count { it.status == OperationStepStatus.OK },
             finalSteps.count { it.status == OperationStepStatus.FAILED },
-            finalSteps.count { it.status == OperationStepStatus.SKIPPED }
+            finalSteps.count { it.status == OperationStepStatus.SKIPPED },
+            finalSteps.count { it.status == OperationStepStatus.INTERRUPTED }
         )
     }
 
 
 
 
-    private fun formatBytesShort(bytes: Long): String {
-        val units = arrayOf("B", "KB", "MB", "GB")
-        var value = bytes.toDouble()
-        var unit = 0
-        while (value >= 1024.0 && unit < units.lastIndex) {
-            value /= 1024.0
-            unit += 1
-        }
-        return if (unit == 0) "${bytes} B" else String.format(Locale.US, "%.2f %s", value, units[unit])
-    }
+    private fun formatBytesShort(bytes: Long): String = getApplication<Application>().withAppLanguage().imageSize(bytes)
 
     private fun diagnosticsBrief(diagnostics: FastbootProtocol.DeviceDiagnostics?): String {
         if (diagnostics == null) return "none"
@@ -2917,12 +3716,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }?.boundary
         val attempt = PendingSideloadVerification(
             UUID.randomUUID().toString(), source.displayName, source.sizeHint ?: -1L,
-            serial, now, boundary, false, sourceRecovery, false
+            serial, now, boundary, false, sourceRecovery, false, (source as? FirmwareSource.SafDocument)?.sideloadChoice?.id
         )
         sideloadGuiAttemptId = attempt.attemptId
         @Suppress("UseKtx")
         val saved = sideloadVerificationPrefs().edit().clear()
             .putString(SIDELOAD_VERIFY_ATTEMPT_ID, attempt.attemptId)
+            .putString(SIDELOAD_VERIFY_CHOICE_ID, attempt.choiceId)
             .putString(SIDELOAD_VERIFY_PACKAGE, attempt.packageName)
             .putLong(SIDELOAD_VERIFY_PACKAGE_SIZE, attempt.packageSize)
             .putString(SIDELOAD_VERIFY_SERIAL, serial)
@@ -2974,7 +3774,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     prefs.getInt(SIDELOAD_VERIFY_RECOVERY_PID, -1)
                 )
             },
-            recoveryTransitionObserved = prefs.getBoolean(SIDELOAD_VERIFY_RECOVERY_CHANGED, false)
+            recoveryTransitionObserved = prefs.getBoolean(SIDELOAD_VERIFY_RECOVERY_CHANGED, false),
+            choiceId = prefs.getString(SIDELOAD_VERIFY_CHOICE_ID, null)
         )
     }
 
@@ -3094,6 +3895,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         when (verification.verdict) {
             RecoveryInstallVerifier.Verdict.SUCCESS -> {
                 clearPendingSideloadVerification(pending.attemptId)
+                pending.choiceId?.let(_installedSideloadChoice::postValue)
                 log(text(R.string.notice_recovery_ok, verification.message))
                 publishSideloadRecoveryVerdict(
                     pending.attemptId,
@@ -3209,10 +4011,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     fun runSideload(file: File) = runSideload(FirmwareSource.WorkspaceFile(file))
 
-    internal fun runSideload(source: FirmwareSource) {
-        startOperation(text(R.string.notif_adb_sideload), text(R.string.notif_sideload_sending, source.displayName), requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
+    internal fun runSideload(source: FirmwareSource) = runSideload(source, adbProtocol)
+
+    internal fun runSideload(source: FirmwareSource, expectedProtocol: AdbProtocol?) {
+        startOperation(text(R.string.notif_adb_sideload), text(R.string.notif_sideload_sending, source.displayName), expectedAdbProtocol = expectedProtocol, requiredTransport = UsbOperationAdmission.RequiredTransport.ADB) {
             val proto = adbProtocol ?: failOperation(text(R.string.error_no_adb))
             if (!proto.isConnected) failOperation(text(R.string.error_no_adb))
+            if (proto !== expectedProtocol) failOperation(text(R.string.flash_review_changed))
             if (proto.peerMode != AdbProtocol.PeerMode.SIDELOAD) {
                 failOperation(text(R.string.rev12_sideload_mode_inactive, proto.peerMode.name))
             }
@@ -3220,7 +4025,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val attempt = persistPendingSideloadVerification(source, proto)
             var awaitingVerdict = false
             try {
-                when (val result = proto.sideloadZip(source, getApplication<Application>().contentResolver)) {
+                val review = (source as? FirmwareSource.SafDocument)?.sideloadChoice?.review
+                val result = try {
+                    proto.sideloadZip(source, getApplication<Application>().contentResolver) { fd, stopped ->
+                        val actual = SideloadPackage.inspect(source.displayName, source.sizeHint, fd) {
+                            if (stopped()) throw CancellationException("Sideload validation stopped")
+                        }
+                        if (review != null && review != actual) throw SideloadPackage.Invalid(SideloadPackage.Problem.CHANGED)
+                    }
+                } catch (e: SideloadPackage.Invalid) {
+                    failOperation(text(e.problem.label))
+                } catch (e: IOException) {
+                    logFileOnly("Sideload input preflight: ${e.javaClass.simpleName}")
+                    failOperation(text(R.string.rev12_sideload_saf_unsupported))
+                }
+                when (result) {
                     AdbProtocol.SideloadResult.TransferComplete -> {
                         markSideloadTransferFinished(attempt.attemptId)
                         awaitingVerdict = true
@@ -3265,7 +4084,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         heavy: Boolean = true,
         prepareFastbootSession: Boolean = true,
         expectedFastbootSerial: String? = null,
+        expectedProtocol: FastbootProtocol? = null,
+        expectedAdbProtocol: AdbProtocol? = null,
         requiredTransport: UsbOperationAdmission.RequiredTransport = UsbOperationAdmission.RequiredTransport.ANY_USB,
+        failureAction: TransportFailureNotices.Action = if (requiredTransport == UsbOperationAdmission.RequiredTransport.FASTBOOT)
+            TransportFailureNotices.Action.FASTBOOT else TransportFailureNotices.Action.OTHER,
         block: suspend OperationContext.() -> Unit
     ): ServiceOwnedOperation? {
         synchronized(operationLaunchLock) {
@@ -3281,7 +4104,18 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 log(text(R.string.notice_usb_changing))
                 return null
             }
-            if (localTerminalOperation != null) {
+            // A review is valid only for the exact session the user saw. Admission and identity
+            // share the lock, before a marker, FGS or any preparation can reach a replacement.
+            if (expectedProtocol != null && expectedProtocol !== fastbootProtocol) {
+                log(text(R.string.usb_session_changed))
+                return null
+            }
+            if (expectedAdbProtocol != null && expectedAdbProtocol !== adbProtocol) {
+                log(text(R.string.notice_adb_changed))
+                return null
+            }
+            val sourceTab = selected.takeIf { terminalSubmission.get() == true }
+            if (sourceTab?.operation != null || (sourceTab == null && anyLocalRunning())) {
                 log(DiagnosticLogPolicy.Level.WARNING, text(R.string.local_terminal_usb_blocked))
                 return null
             }
@@ -3309,38 +4143,54 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected, reason.trimEnd('.')))
                 return null
             }
+            val admittedAdb = adbProtocol
+            val admittedFastboot = fastbootProtocol
+            // A new operation, even one still preparing its inputs, cannot inherit an old receipt.
+            if (admittedFastboot?.rebootDetach?.start() == false) {
+                log(text(R.string.notice_usb_changing))
+                return null
+            }
             val gen = operationGeneration.incrementAndGet()
             val id = UUID.randomUUID().toString()
+            transportNotices.start(connectionGeneration.get(), id, failureAction)
             sideloadGuiAttemptId = null
             val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING)
             val result = AtomicReference<OperationOutcome>(OperationOutcome.Success)
+            val preparation = checkpointWriter.submit { recoveryStore.writeOperation(pending) }
             lateinit var task: ServiceOwnedOperation
             task = ServiceOwnedOperation(
                 id, title, text, heavy,
                 cancelTransport = {
                     synchronized(operationLaunchLock) {
                         if (activeServiceOperation?.id == id) {
-                            fastbootProtocol?.cancel()
-                            adbProtocol?.cancel()
+                            admittedFastboot?.cancel()
+                            if (task.serviceLost) admittedAdb?.cancelForTransportShutdown() else admittedAdb?.cancel()
                         }
                     }
                 },
                 onFinished = { completed, cause ->
                     finishServiceOperation(completed, gen, result.get(), cause)
-                }
+                },
+                finishDispatcher = Dispatchers.IO
             ) {
-                val context = OperationContext { message -> confirmOperationSuccess(task, message) }
+                val context = OperationContext(admittedAdb, failureAction) { message -> confirmOperationSuccess(task, message) }
                 try {
                     // This body can start only after the service acknowledges startForeground.
+                    preparation.get()
+                    coroutineContext.ensureActive()
+                    val running = pending.copy(phase = PersistedOperationPhase.RUNNING)
+                    checkpointWriter.submit { recoveryStore.writeOperation(running) }.get()
                     synchronized(checkpointLock) {
-                        val running = pending.copy(phase = PersistedOperationPhase.RUNNING)
-                        recoveryStore.writeOperation(running)
                         persistedOperation = running
                         lastCheckpointAtMs = SystemClock.elapsedRealtime()
                     }
                     coroutineContext.ensureActive()
                     acquireOperationWakeLock()
                     val fastboot = fastbootProtocol
+                    if (expectedProtocol != null && expectedProtocol !== fastboot ||
+                        expectedAdbProtocol != null && expectedAdbProtocol !== adbProtocol) {
+                        context.failOperation(text(R.string.flash_review_changed))
+                    }
                     if (prepareFastbootSession && fastboot?.isConnected == true && !fastboot.beginOperation()) {
                         context.failOperation(text(R.string.notice_fastboot_unready))
                     }
@@ -3353,18 +4203,33 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                     coroutineContext.ensureActive()
-                    context.block()
+                    withContext(terminalWorker.asContextElement(sourceTab)) { context.block() }
                 } catch (abort: OperationAbort) {
+                    abort.evidence?.let {
+                        logFileOnly("Operation $id failed: ${abort.outcome}; transport=${it.cause}")
+                        synchronized(operationLaunchLock) { transportNotices.failed(id, it) }
+                    }
                     result.set(abort.outcome)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     val message = error.message ?: error.javaClass.simpleName
+                    admittedFastboot?.sessionFailureFor(error)?.let {
+                        transportNotices.failed(id, TransportFailureNotices.Evidence(fastbootCause(it)))
+                    }
                     result.set(OperationOutcome.Failed(message))
-                    log(text(R.string.operation_error, message))
+                    logFileOnly("Operation $id failed: ${error.stackTraceToString()}")
                 }
             }
-            terminalOperationId = id.takeIf { terminalSubmission.get() == true }
+            transportTab = sourceTab
+            terminalOperationId = id.takeIf { sourceTab != null }
+            if (sourceTab != null) {
+                val route = submittedTarget.get() ?: when (requiredTransport) {
+                    UsbOperationAdmission.RequiredTransport.FASTBOOT -> "FASTBOOT"
+                    else -> "ADB"
+                }
+                sourceTab.run = TerminalRun(route, local = false)
+            }
             activeServiceOperation = task
             operationJob = task.job
             synchronized(checkpointLock) { persistedOperation = pending }
@@ -3373,7 +4238,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             diagnosticSessionTracker.recordOperationStarted(title)
             persistSessionSummary()
             try {
-                recoveryStore.writeOperation(pending)
                 FlashOperationService.submit(getApplication(), task)
             } catch (error: Exception) {
                 task.rejectStartup(text(R.string.rev20_state_save_failed, error.message ?: error.javaClass.simpleName))
@@ -3385,13 +4249,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     /** Persist the received terminal result before transport shutdown can cancel the Job. */
     internal fun confirmOperationSuccess(task: ServiceOwnedOperation, message: String) {
         check(task.confirmSuccess(message)) { "Operation cannot accept a terminal success receipt" }
-        synchronized(checkpointLock) {
+        val durable = synchronized(checkpointLock) {
             val current = persistedOperation?.takeIf { it.id == task.id } ?: return
             val confirmed = current.copy(detail = message, percent = 100, phase = PersistedOperationPhase.SUCCESS)
             persistedOperation = confirmed
-            runCatching { recoveryStore.writeOperation(confirmed) }
-                .onFailure { logFileOnly("Confirmed operation checkpoint failed: ${it.message}") }
+            checkpointWriter.submit { recoveryStore.writeOperation(confirmed) }
         }
+        // Transport callback runs on IO and retains its real terminal receipt before returning.
+        runCatching { durable.get() }
+            .onFailure { logFileOnly("Confirmed operation checkpoint failed: ${it.message}") }
     }
 
     private fun finishServiceOperation(
@@ -3400,12 +4266,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         reported: OperationOutcome,
         cause: Throwable?
     ) {
+        var durable: java.util.concurrent.Future<*>? = null
         synchronized(operationLaunchLock) {
             if (generation != operationGeneration.get()) {
                 FlashOperationService.complete(task.id)
                 return
             }
-            val outcome = when {
+            val initial = when {
                 task.startupFailure != null -> OperationOutcome.Failed(requireNotNull(task.startupFailure))
                 // A real terminal response outranks a later detach/cancel/service cleanup.
                 task.confirmedSuccessMessage != null -> OperationOutcome.Success
@@ -3418,6 +4285,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 cause != null -> OperationOutcome.Failed(cause.message ?: cause.javaClass.simpleName)
                 else -> reported
             }
+            val resolution = transportNotices.finish(task.id,
+                failed = initial is OperationOutcome.Failed, cancelled = initial is OperationOutcome.Cancelled)
+            resolution?.independent?.let { logInternal(linkMessage(it), DiagnosticLogPolicy.Level.WARNING,
+                destination = transportTab) }
+            val outcome = if (resolution?.related != null) {
+                OperationOutcome.Interrupted(interruptedMessage(resolution.action, resolution.related))
+            } else initial
             val kind = when (outcome) {
                 OperationOutcome.Success -> OperationOutcomeKind.SUCCESS
                 is OperationOutcome.Failed -> OperationOutcomeKind.FAILED
@@ -3427,7 +4301,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             val message = when (outcome) {
                 OperationOutcome.Success -> task.confirmedSuccessMessage
-                    ?: if (task.tracksProgress) operationProgressSnapshot?.detail.orEmpty() else text(R.string.layout_operation_center_completed)
+                    ?: text(R.string.layout_operation_center_completed) // A last progress sample is not a final receipt.
                 is OperationOutcome.Failed -> outcome.message
                 is OperationOutcome.Cancelled -> outcome.message
                 is OperationOutcome.VerifyPending -> outcome.message
@@ -3441,30 +4315,43 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 if (record != null) {
                     val finished = record.copy(detail = message, percent = percent, phase = PersistedOperationPhase.valueOf(kind.name))
                     persistedOperation = finished
-                    runCatching { recoveryStore.writeOperation(finished) }
-                        .onFailure { log(text(R.string.rev20_state_save_failed, it.message ?: it.javaClass.simpleName)) }
+                    durable = checkpointWriter.submit { recoveryStore.writeOperation(finished) }
                 }
             }
-            if (terminalOperationId == task.id) {
+            val finishedTab = transportTab
+            if (terminalOperationId == task.id && finishedTab != null) {
                 val terminalResult = when (kind) {
                     OperationOutcomeKind.SUCCESS -> text(R.string.rev26_terminal_completed)
                     OperationOutcomeKind.CANCELLED -> text(R.string.operation_cancelled)
                     OperationOutcomeKind.VERIFY_PENDING -> message
                     else -> null // Failure is emitted by the journal below.
                 }
-                synchronized(logLock) { terminalResult?.let(::appendTerminalLocked) }
+                synchronized(logLock) { terminalResult?.let { appendTerminalLocked(it, finishedTab) } }
                 terminalOperationId = null
+                finishedTab.run = null
+                transportTab = null
+                sessionChanged()
             }
             postOperationProgress(OperationProgress(task.title, percent, message, finished = true, success = successful, outcome = kind))
-            if (kind == OperationOutcomeKind.FAILED || kind == OperationOutcomeKind.INTERRUPTED) log("❌ $message")
+            if (kind == OperationOutcomeKind.FAILED || kind == OperationOutcomeKind.INTERRUPTED) {
+                logInternal("❌ $message", null, destination = finishedTab, alreadyInResult = true)
+            }
             diagnosticSessionTracker.recordOperationFinished(task.title, kind.name)
             persistSessionSummary()
-            _operationActive.postValue(false)
+        }
+        // Keep the reservation, foreground service, and task.finished behind durable
+        // finalization. UI admission/teardown remains responsive during this fsync.
+        runCatching { durable?.get() }.onFailure {
+            log(text(R.string.rev20_state_save_failed, it.message ?: it.javaClass.simpleName))
+        }
+        synchronized(operationLaunchLock) {
             FlashOperationService.complete(task.id)
-            // The execution block may never run if service startup failed.
-            localScriptServiceOwned = false
-            activeServiceOperation = null
-            operationJob = null
+            if (generation == operationGeneration.get()) {
+                _operationActive.postValue(false)
+                localScriptServiceOwned = false
+                activeServiceOperation = null
+                operationJob = null
+            }
         }
     }
 
@@ -3509,13 +4396,41 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     // ─── ОТКЛЮЧЕНИЕ ──────────────────────────────────────────────────────────
 
-    fun disconnectCurrent() {
+    fun disconnectIfCurrentUsbDevice(device: UsbDevice): Boolean = synchronized(operationLaunchLock) {
+        if (viewModelCleared.get() || !isCurrentUsbDevice(device)) return@synchronized false
+        val generation = connectionGeneration.get()
+        logFileOnly(text(R.string.rev11_usb_disconnected, device.productName ?: device.deviceName))
+        // Same receiver entry point from the Activity and the process-owned background session.
+        val reboot = fastbootProtocol?.takeIf { generation == qualifiedFastbootGeneration }?.rebootDetach?.detach()
+        if (reboot == null) {
+            observeLinkFailure(generation, TransportFailureNotices.Cause(TransportFailureNotices.Link.USB_DETACHED),
+                detachCancelsOwner = activeServiceOperation?.job?.let { !it.isCancelled && !it.isCompleted } == true)
+        } else {
+            // A wire receipt proves command acceptance, not successful boot into the new mode.
+            logFileOnly("Expected USB detach after Fastboot OKAY: command=$reboot generation=$generation")
+        }
+        disconnectCurrent(reboot)
+        true
+    }
+
+    fun disconnectCurrent() = disconnectCurrent(null)
+
+    private fun disconnectCurrent(acceptedReboot: String?) {
         synchronized(operationLaunchLock) {
+            requestedUsbDevice = null
+            pendingUsbTargetKey = null
             val generation = connectionGeneration.incrementAndGet()
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
-                    val clean = shutdownCurrentTransportsSafely("disconnect generation=$generation")
-                    if (clean) publishDisconnectedState("disconnect")
+                    disconnectIfLatest(generation, connectionGeneration::get,
+                        drain = { shutdownCurrentTransportsSafely("disconnect generation=$generation") },
+                        publish = {
+                            synchronized(operationLaunchLock) {
+                                if (generation == connectionGeneration.get()) {
+                                    publishDisconnectedState(acceptedReboot?.let { "expected Fastboot detach after $it OKAY" } ?: "disconnect")
+                                }
+                            }
+                        })
                 }
             }
             connectionJob = transitionJob
@@ -3525,7 +4440,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         viewModelCleared.set(true)
-        cancelLocalTerminalCommand()
+        cancelUiOwnedTerminalJobs()
         localTerminalScope.cancel()
         workspaceImport.close()
         mainHandler.removeCallbacksAndMessages(null)
@@ -3546,6 +4461,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
+        private const val ACCEPTED_REBOOT_FINALIZATION_MS = 2_000L
         private const val TRANSPORT_SHUTDOWN_TIMEOUT_MS = 100_000L
         private const val TRANSPORT_IDLE_POLL_MS = 10L
         private const val MI_UNLOCK_VERIFY_TIMEOUT_MS = 24L * 60L * 60L * 1000L
@@ -3557,6 +4473,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         private const val MI_UNLOCK_VERIFY_EXPECTED_UNLOCKED = "expected_unlocked"
         private const val MI_UNLOCK_VERIFY_OPERATION_LABEL = "operation_label"
         private const val MI_UNLOCK_VERIFY_CREATED_AT = "created_at"
+        private const val SIDELOAD_VERIFY_CHOICE_ID = "choice_id"
         private const val SIDELOAD_VERIFY_PACKAGE = "package_name"
         private const val SIDELOAD_VERIFY_PACKAGE_SIZE = "package_size"
         private const val SIDELOAD_VERIFY_ATTEMPT_ID = "attempt_id"

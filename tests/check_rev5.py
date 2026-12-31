@@ -42,9 +42,10 @@ def run():
     # REV55: approved safety improvement adds an explicit START button;
     # selection must not directly mutate the target.
     button_ids = [el.attrib.get(AND + 'id') for el in buttons]
-    for value in ['btnAdbSideload', 'btnClearSideloadSelection', 'btnStartAdbSideload']:
+    for value in ['btnAdbSideload', 'btnStartAdbSideload']:
         require(button_ids.count('@+id/' + value) == 1, 'Sideload MaterialButton missing or duplicated: ' + value)
-    clear_button = next(el for el in buttons if el.attrib.get(AND + 'id') == '@+id/btnClearSideloadSelection')
+    clear_button = next(el for el in texts if el.attrib.get(AND + 'id') == '@+id/btnClearSideloadSelection')
+    require(clear_button.tag.endswith('ImageButton') and clear_button.attrib.get('style') == '@style/NekoFileClearButton', 'Shared accessible clear control missing')
     require(clear_button.attrib.get(AND + 'visibility') == 'gone',
             'Clear button must be hidden until a ZIP is selected')
     for value in ['containerAdb', 'btnAdbSideload', 'btnClearSideloadSelection', 'btnStartAdbSideload', 'tvSideloadSelectedZip']:
@@ -60,16 +61,19 @@ def run():
         'private fun updateSideloadSelectionUi()', 1)[0]
     require('selectedSideloadSource = null' in clear_handler,
             'Clear must reset in-memory Sideload selection')
-    require('SIDELOAD_SELECTION_PREFS' in clear_handler and '.edit { clear() }' in clear_handler,
-            'Clear must remove the remembered ZIP preference')
+    require('documentLoads.cancel("sideload")' in clear_handler and 'pendingSideloadReview = null' in clear_handler,
+            'Clear must invalidate outstanding validation before resetting selection')
+    migration = main.split('private fun restoreSideloadSelection(', 1)[1].split('private fun clearSideloadSelection()',1)[0]
+    require('SIDELOAD_SELECTION_PREFS' in migration and '.edit { clear() }' in migration,
+            'Legacy remembered ZIP must be cleared on independent launch')
     require('viewModel.runSideload(' not in clear_handler,
             'Clearing ZIP must never start a flash')
     require('R.id.btnClearSideloadSelection).setOnClickListener' in main,
             'Clear action is not wired to its button')
-    require('viewModel.runSideload(source)' in main, 'Explicit SAF Sideload action is disconnected')
+    require('viewModel.runSideload(source, protocol)' in main, 'Explicit SAF Sideload action is disconnected')
     picker = main.split('private fun registerDirectSideloadLauncher()', 1)[1].split(
         'private fun restoreSideloadSelection(', 1)[0]
-    require('viewModel.runSideload(source)' not in picker,
+    require('viewModel.runSideload(' not in picker,
             'Picking ZIP must never send ADB Sideload data')
     require('startSelectedSideloadWithConfirmation()' in main and
             'R.id.btnStartAdbSideload' in main,

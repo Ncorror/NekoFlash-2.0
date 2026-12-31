@@ -34,7 +34,7 @@ internal fun AlertDialog.Builder.showPanel(title: CharSequence, icon: Int) =
     createPanel(title, icon).also { it.show() }
 
 /** A fixed header, one scrolling body, and an optional primary action. */
-internal class AppPanel(private val context: Context, title: Int, icon: Int) {
+internal class AppPanel(private val context: Context, title: Int, icon: Int, private val compact: Boolean = false) {
     private val ui = ConnectionUi(context)
     private fun dp(value: Int) = ui.dp(value)
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -92,14 +92,24 @@ internal class AppPanel(private val context: Context, title: Int, icon: Int) {
         icon: Int,
         detail: CharSequence? = null,
         destructive: Boolean = false,
+        iconSizeDp: Int = 20,
         click: () -> Unit
     ) {
         val tint = if (destructive) R.color.log_error else R.color.accent
         val row = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(52)
-            setBackgroundResource(R.drawable.bg_panel_row)
-            setPaddingRelative(dp(12), dp(10), dp(8), dp(10))
+            if (compact) {
+                minimumHeight = dp(48)
+                val feedback = android.util.TypedValue()
+                if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, feedback, true)) {
+                    setBackgroundResource(feedback.resourceId)
+                }
+                setPaddingRelative(dp(2), dp(8), 0, dp(8))
+            } else {
+                minimumHeight = dp(52)
+                setBackgroundResource(R.drawable.bg_panel_row)
+                setPaddingRelative(dp(12), dp(10), dp(8), dp(10))
+            }
             isFocusable = true
             setOnClickListener {
                 if (dialog.isShowing) {
@@ -113,16 +123,16 @@ internal class AppPanel(private val context: Context, title: Int, icon: Int) {
             imageTintList = ColorStateList.valueOf(context.getColor(color))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        row.addView(image(icon, tint), LinearLayout.LayoutParams(dp(20), dp(20)))
+        row.addView(image(icon, tint), LinearLayout.LayoutParams(dp(iconSizeDp), dp(iconSizeDp)))
         row.addView(column().apply {
             setPaddingRelative(dp(10), 0, dp(4), 0)
-            addView(textView(label, 15f, if (destructive) tint else R.color.text_primary, true))
+            addView(textView(label, 15f, if (destructive) tint else R.color.text_primary, !compact))
             if (!detail.isNullOrBlank()) addView(textView(detail, 13f, R.color.text_secondary).apply {
                 setPaddingRelative(0, dp(3), 0, 0)
             })
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row.addView(image(R.drawable.ic_arrow_right, R.color.text_muted), LinearLayout.LayoutParams(dp(18), dp(18)))
-        setView(row)
+        if (compact) body.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) else setView(row)
     }
 
     fun disclosure(label: Int, content: CharSequence, onFirstOpen: ((TextView) -> Unit)? = null) {

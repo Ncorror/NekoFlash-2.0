@@ -30,6 +30,8 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.forum.adbfastboottool.AdbWifiDiscovery.Endpoint
+import ru.forum.adbfastboottool.AdbWifiDiscovery.Kind
 
 /** Installed-app UI checks use emulator fixtures only and never execute a device operation. */
 @RunWith(AndroidJUnit4::class)
@@ -85,8 +87,8 @@ class InterfacePolishAndroidTest {
         }
     }
     private fun list(activity: MainActivity) = activity.findViewById<RecyclerView>(R.id.rvMassQueue)
-    private fun waitUi(scenario: ActivityScenario<MainActivity>, condition: (MainActivity) -> Boolean) {
-        val deadline = System.nanoTime() + 10_000_000_000L
+    private fun waitUi(scenario: ActivityScenario<MainActivity>, seconds: Long = 10, condition: (MainActivity) -> Boolean) {
+        val deadline = System.nanoTime() + seconds * 1_000_000_000L
         while (true) {
             var ready = false
             scenario.onActivity { ready = condition(it) }
@@ -126,20 +128,25 @@ class InterfacePolishAndroidTest {
 
     @Test fun thousandRowsRecycleAndKeepOrderFormAndScrollAcrossRecreation() {
         fixture.writeBytes(ByteArray(512))
-        val source = FirmwareSelection.from(FirmwareSource.WorkspaceFile(fixture)).verify()
-        val items = (0 until 1000).map { source.queueItem("p${it.toString().padStart(4, '0')}") }
-        OperationRecoveryStore(state).writeDraft(FlashOperationDraft(items))
+        val source = FirmwareSource.WorkspaceFile(fixture)
+        val targets = (0 until 1000).map { "p${it.toString().padStart(4, '0')}" }
+        lateinit var items: List<FlashQueueDraftItem>
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openMass(scenario)
+            // A standalone launch must discard an old uncommitted draft. Populate this
+            // live task through the real batched verification path instead of reviving a ghost.
+            scenario.onActivity { vm().addFlashQueueSources(targets.map { it to source }) }
+            waitUi(scenario, seconds = 45) { list(it).adapter!!.itemCount == targets.size + 1 }
             scenario.onActivity { activity ->
+                items = vm().currentFlashOperationDraft().items
+                assertEquals(targets, items.map { it.partition })
                 assertEquals(1001, list(activity).adapter!!.itemCount)
                 assertEquals("Populated ConcatAdapter must allow saved scroll restoration",
                     RecyclerView.Adapter.StateRestorationPolicy.ALLOW,
                     list(activity).adapter!!.stateRestorationPolicy)
                 assertTrue("Queue inflated too many views", list(activity).childCount < 30)
-                val spinner = activity.findViewById<Spinner>(R.id.spinMassPartition)
-                spinner.setSelection(spinner.count - 1)
-                activity.findViewById<EditText>(R.id.edMassManualPartition).setText("vendor_boot_b")
+                assertTrue(activity.findViewById<View>(R.id.btnMassSelectImage).hasOnClickListeners())
+                assertTrue(activity.findViewById<View>(R.id.btnMassSelectMultiple).hasOnClickListeners())
             }
             dismissIme(scenario)
             AndroidUiCapture.save(scenario, "mass-1000-header.png")
@@ -152,7 +159,7 @@ class InterfacePolishAndroidTest {
             }
             waitUi(scenario) { list(it).findViewHolderForAdapterPosition(251) != null }
             scenario.onActivity { activity ->
-                assertNull(activity.findViewById<View>(R.id.spinMassPartition))
+                assertNull(activity.findViewById<View>(R.id.btnMassSelectMultiple))
                 val row = list(activity).findViewHolderForAdapterPosition(251)!!.itemView
                 assertTrue(row.findViewById<TextView>(R.id.tvQueuePartition).text.contains("p0250"))
                 row.findViewById<View>(R.id.btnQueueUp).performClick()
@@ -203,16 +210,17 @@ class InterfacePolishAndroidTest {
             scenario.onActivity {
                 assertEquals(View.VISIBLE, it.findViewById<View>(R.id.fastbootMassSection).visibility)
                 fullyVisible(it.findViewById(R.id.btnMassExecute))
+                fullyVisible(it.findViewById(R.id.btnMassReboot))
                 assertTrue(list(it).childCount < 30)
                 assertFalse(vm().operationActive.value!!)
             }
             AndroidUiCapture.save(scenario, "mass-999-restored.png")
             scenario.onActivity { (list(it).layoutManager as LinearLayoutManager).scrollToPositionWithOffset(0, 0) }
-            waitUi(scenario) { it.findViewById<Spinner>(R.id.spinMassPartition) != null }
+            waitUi(scenario) { it.findViewById<View>(R.id.btnMassSelectMultiple) != null }
             scenario.onActivity {
-                val spinner = it.findViewById<Spinner>(R.id.spinMassPartition)
-                assertEquals(spinner.count - 1, spinner.selectedItemPosition)
-                assertEquals("vendor_boot_b", it.findViewById<EditText>(R.id.edMassManualPartition).text.toString())
+                fullyVisible(it.findViewById(R.id.btnMassPreview))
+                assertTrue(it.findViewById<View>(R.id.btnMassClearQueue).hasOnClickListeners())
+                assertEquals(items.filter { item -> item.partition != "p0250" }, vm().currentFlashOperationDraft().items)
             }
         }
     }
@@ -253,7 +261,7 @@ class InterfacePolishAndroidTest {
                     assertEquals("Navigation label wraps: ${label.text}", 1, label.lineCount)
                 }
                 if (page == R.id.containerFastboot) {
-                    listOf(R.id.btnFastbootSectionQuick, R.id.btnFastbootSectionMass).forEach { id ->
+                    listOf(R.id.btnFastbootSectionQuick, R.id.btnFastbootSectionMass, R.id.btnFastbootSectionTools).forEach { id ->
                         val label = it.findViewById<TextView>(id)
                         assertEquals("Section label wraps: ${label.text}", 1, label.lineCount)
                     }
@@ -269,12 +277,249 @@ class InterfacePolishAndroidTest {
                 list(it).adapter!!.stateRestorationPolicy)
             assertFalse(it.findViewById<View>(R.id.btnMassExecute).isEnabled)
             fullyVisible(it.findViewById(R.id.btnMassExecute))
+            val reboot = it.findViewById<TextView>(R.id.btnMassReboot)
+            fullyVisible(reboot)
+            assertTrue(reboot.hasOnClickListeners())
+            assertEquals(it.getString(R.string.flash_rev7_reboot), (reboot.text.takeIf { label -> label.isNotEmpty() } ?: reboot.contentDescription).toString())
             if (it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                fullyVisible(it.findViewById(R.id.spinMassPartition))
+                fullyVisible(it.findViewById(R.id.btnMassSelectMultiple))
                 fullyVisible(it.findViewById(R.id.btnMassSelectImage))
             }
-            assertEquals(View.GONE, it.findViewById<View>(R.id.btnFastbootSectionTools).visibility)
+            val tools = it.findViewById<View>(R.id.btnFastbootSectionTools)
+            fullyVisible(tools)
             assertEquals(View.GONE, it.findViewById<View>(R.id.fastbootToolsSection).visibility)
+            assertTrue(tools.performClick())
+            assertTrue(it.findViewById<View>(R.id.fastbootToolsSection).isShown)
+            assertFalse(it.findViewById<View>(R.id.fastbootMassSection).isShown)
+            assertFalse(it.findViewById<View>(R.id.btnToolErase).isShown)
+            assertTrue(it.findViewById<View>(R.id.sparseSource).isShown)
+            if (prefix != "landscape-large") assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled)
+            assertEquals("512 МиБ", it.imageSize(512L * 1024 * 1024))
+            assertTrue(it.sparseFailure("simg2img: bad CRC32 chunk").startsWith("Ошибка"))
+            assertTrue(it.sparseFailure("simg2img: truncated sparse image").contains("обрывается"))
+            assertFalse(it.sparseFailure("simg2img: system failure").contains("system failure"))
+            assertEquals("Конвертация образа · sample.img → RAW", it.getString(R.string.sparse_started, "sample.img"))
+        }
+        AndroidSparseImage.Writer(fixture, 4096, 131072L).use { writer ->
+            writer.fill(0x04030201, 131072L)
+            writer.finish()
+        }
+        scenario.onActivity { it.sparsePanel.select(android.net.Uri.fromFile(fixture)) }
+        waitUi(scenario) { it.findViewById<TextView>(R.id.sparseSize).text.toString() == "512 МиБ" }
+        scenario.onActivity {
+            assertEquals("ui-queue-fixture_raw.img", it.findViewById<EditText>(R.id.sparseOutput).text.toString())
+            assertFalse(vm().workspaceImport.isBusy)
+        }
+        AndroidUiCapture.save(scenario, "$prefix-tools.png")
+        if (prefix == "portrait") {
+            // Validate conversion admission with a tiny real seekable provider input; do not
+            // depend on the emulator having 512 MiB free for the preceding display fixture.
+            val share = File(context.cacheDir, "shared-logs").apply { mkdirs() }
+            val tiny = File.createTempFile("stage5-replace-", ".img", share)
+            try {
+                AndroidSparseImage.Writer(tiny, 4096, 1L).use { it.fill(0x04030201, 1L); it.finish() }
+                val bytes = tiny.readBytes()
+                val choice = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", tiny)
+                scenario.onActivity { it.sparsePanel.select(choice) }
+                ScreenGallery(scenario).cancelReadyConverterReplacement(tiny.name)
+                assertArrayEquals("SAF Back never modifies input", bytes, tiny.readBytes())
+            } finally { tiny.delete() }
+            val dir = File(context.cacheDir, "local-image-fixtures").apply { mkdirs() }
+            val superFile = ImageFixtures.superImage(dir)
+            val payload = ImageFixtures.payload(dir)
+            try {
+                val fragment = fixture.copyTo(File(dir, "super.img.0"), overwrite = true)
+                scenario.onActivity {
+                    it.sparsePanel.changeMode(ImageTool.SUPER)
+                    it.sparsePanel.select(android.net.Uri.fromFile(fragment))
+                }
+                waitUi(scenario) {
+                    it.findViewById<TextView>(R.id.sparseInfo).text.toString() == it.getString(R.string.image_super_part)
+                }
+                scenario.onActivity { assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled) }
+                val raw = superFile.readBytes()
+                val second = File(dir, "super.img.1")
+                fun splitPart(file: File, first: Int, end: Int) {
+                    AndroidSparseImage.Writer(file, 4096, 16L).use { writer ->
+                        writer.skip(first.toLong())
+                        writer.raw(raw.copyOfRange(first * 4096, end * 4096))
+                        writer.skip(16L - end)
+                        writer.finish()
+                    }
+                }
+                splitPart(fragment, 0, 8)
+                splitPart(second, 8, 12)
+                // A missing tail can still have consecutive file numbers.
+                assertTrue(runCatching { SuperParts.scan(fragment) {} }.isFailure)
+                splitPart(second, 7, 16)
+                assertTrue(runCatching { SuperParts.scan(fragment) {} }.isFailure)
+                splitPart(second, 8, 16)
+                val provider = "com.android.externalstorage.documents"
+                fun doc(id: String) = android.provider.DocumentsContract.buildDocumentUri(provider, id)
+                val selected = doc("primary:local-image-fixtures/super.img.0")
+                val resolved = primarySuperPart(context.cacheDir, selected, fragment.name, fragment.length())
+                assertEquals(fragment.canonicalFile, resolved)
+                assertTrue(primarySuperPart(context.cacheDir, selected, fragment.name, 1L) == null)
+                assertTrue(primarySuperPart(context.cacheDir, doc("primary:../super.img.0"), fragment.name, null) == null)
+                assertTrue(primarySuperPart(context.cacheDir, selected.buildUpon().authority("other").build(), fragment.name, null) == null)
+                val set = SuperParts.scan(requireNotNull(resolved)) {}
+                assertEquals(2, set.count())
+                val decoded = File(dir, "joined.img")
+                val cancellation = ImportCancellation()
+                set.open(cancellation::check).use { stream ->
+                    SparseConversion.run(File(context.applicationInfo.nativeLibraryDir, "libneko_simg2img.so"),
+                        stream, decoded, cancellation, {}) { _, _ -> }
+                }
+                assertArrayEquals(raw, decoded.readBytes())
+                scenario.onActivity { it.sparsePanel.select(android.net.Uri.fromFile(fragment)) }
+                waitUi(scenario) {
+                    it.findViewById<View>(R.id.imagePartitions).isShown &&
+                        it.findViewById<TextView>(R.id.sparseSource).text.toString() == it.getString(R.string.super_set, 2)
+                }
+                AndroidUiCapture.save(scenario, "tools-super-parts.png")
+                for ((mode, file) in listOf(ImageTool.ENCODE to superFile, ImageTool.SUPER to superFile,
+                        ImageTool.PAYLOAD to payload)) {
+                    scenario.onActivity {
+                        it.sparsePanel.changeMode(mode)
+                        it.sparsePanel.select(android.net.Uri.fromFile(file))
+                    }
+                    waitUi(scenario) {
+                        if (mode.extract) it.findViewById<View>(R.id.imagePartitions).isShown
+                        else it.findViewById<EditText>(R.id.sparseOutput).text.toString() == "super_sparse.img"
+                    }
+                    AndroidUiCapture.save(scenario, "tools-" + mode.command + ".png")
+                    if (mode.extract) scenario.onActivity { activity ->
+                        assertFalse(activity.findViewById<View>(R.id.sparseConvert).isEnabled)
+                        assertFalse(activity.findViewById<View>(R.id.imageResultFields).isShown)
+                        val parts = activity.findViewById<TextView>(R.id.imagePartitions)
+                        assertEquals(activity.getString(R.string.image_pick), parts.text.toString())
+                        assertTrue(parts.performClick())
+                        val picker = SparsePanel::class.java.getDeclaredField("options").apply {
+                            isAccessible = true
+                        }.get(activity.sparsePanel) as androidx.appcompat.app.AlertDialog
+                        val toggle = picker.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+                        val applySelection = picker.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                        assertFalse(applySelection.isEnabled)
+                        toggle.performClick()
+                        assertTrue(applySelection.isEnabled)
+                        assertEquals(activity.getString(R.string.image_clear), toggle.text.toString())
+                        toggle.performClick()
+                        assertFalse(applySelection.isEnabled)
+                        toggle.performClick()
+                        applySelection.performClick()
+                    }
+                    if (mode.extract) waitUi(scenario) {
+                        it.findViewById<View>(R.id.imageResultFields).isShown &&
+                            it.findViewById<TextView>(R.id.imagePartitions).text.toString() ==
+                                it.getString(R.string.image_parts, 2, 2)
+                    }
+                }
+            } finally {
+                scenario.onActivity { it.sparsePanel.changeMode(ImageTool.DECODE) }
+                for (file in listOf("super.img.0", "super.img.1", "joined.img")) File(dir, file).delete()
+                superFile.delete()
+                payload.delete()
+            }
+        }
+        scenario.onActivity { it.findViewById<View>(R.id.btnFastbootSectionMass).performClick() }
+    }
+
+    @Test fun wifiPairsByCodeAndReconnectsOnlyAfterAnExplicitTap() {
+        val history = context.getSharedPreferences("wireless_adb", Context.MODE_PRIVATE)
+        val old = history.getString("last_service", null)
+        val id = "adb-TEST-PHONE-Qx03aB"
+        val target = Endpoint(id, "192.0.2.7", 34210, Kind.PAIR)
+        val link = target.copy(kind = Kind.CONNECT, port = 40819)
+        val other = link.copy(name = "adb-OTHER-PHONE-Qx03aB", host = "192.0.2.8")
+        val calls = mutableListOf<Pair<String, Int>>()
+        var pairCount = 0
+        var refusePort: Int? = null
+        var dialTransient = false
+        var closed = 0
+        lateinit var emit: (List<Endpoint>, Boolean) -> Unit
+        lateinit var wifi: androidx.appcompat.app.AlertDialog
+        var draft = AdbWifiDialog.Draft()
+        fun open(activity: MainActivity) = AdbWifiDialog(
+            activity, vm(), activity.lifecycleScope, AdbWifiDialog.Draft(), {}, { draft = it },
+            discover = { listener ->
+                emit = listener
+                listener(emptyList(), false)
+                java.io.Closeable { closed++ }
+            },
+            pairDevice = { host, port, pin ->
+                assertEquals(target.host, host)
+                assertEquals(target.port, port)
+                assertEquals("012345", pin)
+                pairCount++
+                if (pairCount == 1) throw WifiPairFailure.beforeExchange(java.net.ConnectException())
+                AdbWifiEndpointMatch.Paired(id, host, port)
+            },
+            connectDevice = { host, port, done ->
+                calls.add(host to port)
+                dialTransient = port == refusePort
+                done(!dialTransient)
+                null
+            },
+            wasTransientDial = { dialTransient }
+        ).show()
+        try {
+            history.edit().remove("last_service").commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity -> wifi = open(activity) }
+                scenario.onActivity {
+                    val code = wifi.findViewById<EditText>(R.id.wifiPairingCode)!!
+                    val submit = wifi.findViewById<View>(R.id.wifiSubmit)!!
+                    assertTrue(code.isShown)
+                    assertFalse(code.isSaveEnabled)
+                    assertFalse(submit.isEnabled)
+                    code.setText("012345")
+                    assertFalse(submit.isEnabled)
+                    emit(listOf(other, target), false)
+                    assertFalse(wifi.findViewById<View>(R.id.wifiReconnect)!!.isShown)
+                    assertTrue(submit.isEnabled)
+                    code.setText("01234")
+                    assertFalse(submit.isEnabled)
+                    code.setText("012345")
+                    submit.performClick()
+                    assertEquals("012345", code.text.toString()) // retry window, no second entry
+                    assertFalse(code.isEnabled)
+                }
+                waitUi(scenario) { pairCount == 2 }
+                scenario.onActivity {
+                    assertEquals("", wifi.findViewById<EditText>(R.id.wifiPairingCode)!!.text.toString())
+                    // A stale PAIR or a different device cannot finish this request.
+                    emit(listOf(target, other), false)
+                    assertTrue(calls.isEmpty())
+                    emit(listOf(other, link), false)
+                    assertEquals(listOf(link.host to link.port), calls)
+                    assertEquals(id, draft.serviceName)
+                    assertEquals(id, history.getString("last_service", null))
+                }
+                waitUi(scenario) { closed == 1 }
+                scenario.onActivity { activity ->
+                    val stale = emit
+                    wifi = open(activity)
+                    val moved = link.copy(host = "192.0.2.9", port = 45010)
+                    emit(listOf(other, moved), false)
+                    stale(listOf(other), false)
+                    assertEquals(1, calls.size)
+                    assertFalse(wifi.findViewById<View>(R.id.wifiPairingCode)!!.isShown)
+                    val reconnect = wifi.findViewById<TextView>(R.id.wifiReconnect)!!
+                    assertEquals(activity.getString(R.string.adb_wifi_reconnect), reconnect.text.toString())
+                    refusePort = moved.port
+                    reconnect.performClick()
+                    assertEquals(listOf(link.host to link.port, moved.host to moved.port), calls)
+                    val fresh = moved.copy(port = 45011)
+                    emit(listOf(other, fresh.copy(host = "192.0.2.99")), false)
+                    assertEquals(2, calls.size) // no port-following across devices/addresses
+                    emit(listOf(other, fresh), false)
+                    assertEquals(listOf(link.host to link.port, moved.host to moved.port, fresh.host to fresh.port), calls)
+                    assertEquals(2, pairCount)
+                }
+                waitUi(scenario) { closed == 2 }
+            }
+        } finally {
+            history.edit().putString("last_service", old).commit()
         }
     }
 
@@ -323,7 +568,7 @@ class InterfacePolishAndroidTest {
                 assertEquals("40502", wifiDraft.pairingPort)
                 assertEquals("40401", wifiDraft.connectionPort)
                 root.descendants.filterIsInstance<android.widget.Button>()
-                    .first { it.text == activity.getString(R.string.adb_wifi_use_connection) }.performClick()
+                    .first { it.isShown && it.text == activity.getString(R.string.adb_wifi_use_connection) }.performClick()
                 assertEquals("192.0.2.1", host.text.toString())
                 root.descendants.filterIsInstance<android.widget.Button>()
                     .first { it.text == activity.getString(R.string.adb_wifi_use_pairing) }.performClick()

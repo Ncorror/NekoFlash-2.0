@@ -11,7 +11,8 @@
     android:paddingEnd="12dp"
     android:singleLine="true"
     android:ellipsize="end"
-    android:textSize="16sp"
+    android:textSize="15sp"
+    app:drawableTint="@color/accent"
     android:textColor="@color/text_primary"
     app:drawableEndCompat="@drawable/ic_expand_more"
     android:drawablePadding="12dp" />

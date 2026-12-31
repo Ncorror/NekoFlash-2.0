@@ -82,11 +82,4 @@ object DiagnosticLogPolicy {
     fun uiProgressStepPercent(): Int = 1
 
     fun uiProgressIntervalMs(): Long = 1_000L
-
-    /**
-     * Historical compatibility value only. REV51 does not suppress duplicate
-     * events in either the compact journal or the raw trace.
-     */
-    @Deprecated("Diagnostic evidence must never suppress repeated events")
-    fun duplicateWindowMs(): Long = 1_500L
 }

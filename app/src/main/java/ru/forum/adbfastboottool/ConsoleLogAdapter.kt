@@ -1,5 +1,6 @@
 package ru.forum.adbfastboottool
 
+import android.content.Context
 import android.graphics.Color
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
@@ -23,7 +24,7 @@ import androidx.recyclerview.widget.RecyclerView
  */
 internal class ConsoleLogAdapter(
     initialTextSizeSp: Float,
-    private val welcomeText: String,
+    private val welcomeText: String?,
 ) : RecyclerView.Adapter<ConsoleLogAdapter.LineViewHolder>() {
     internal data class Item(
         val id: Long,
@@ -32,6 +33,18 @@ internal class ConsoleLogAdapter(
     )
 
     private val items = ArrayList<Item>()
+    var startSelection: ((TextView) -> Boolean)? = null
+
+    /** Same UTF-16 offsets as the rendered row, even when the row is recycled. */
+    fun displayedLine(position: Int): String {
+        val item = items[position]
+        if (item.tone == CompactLogRenderPolicy.Tone.COMMAND) {
+            val (prompt, body) = TerminalInput.displayCommand(item.text)
+            return prompt + body
+        }
+        val value = item.text.removePrefix("> [Local] ")
+        return if ('\u001B' in value) ansiPattern.replace(value, "") else value
+    }
     private var nextId = 1L
     var textSizeSp = initialTextSizeSp
         set(value) {
@@ -52,6 +65,7 @@ internal class ConsoleLogAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineViewHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_console_line, parent, false) as TextView
+        view.setOnLongClickListener { startSelection?.invoke(view) == true }
         return LineViewHolder(view)
     }
 
@@ -120,12 +134,25 @@ internal class ConsoleLogAdapter(
 
     private val ansiPattern = Regex("\\u001B\\[([0-9;]*)m")
 
-    private fun renderAnsi(value: String, defaultColor: Int, lightMode: Boolean): CharSequence {
-        if ('\u001B' !in value) return value
-        val matches = ansiPattern.findAll(value)
+    // Recognise the visible shell prefix only. Never infer privileges or change the payload.
+    private val prompt = Regex("""^(?:[0-9]+\|)?(?:(?:[\w.-]*:|[\w.-]+@[\w.-]+[ :])[~/].*? )?[$#] """)
+
+    internal fun shellLine(context: Context, value: String, fallback: Int = R.color.log_local_output): CharSequence {
+        val lightMode = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_NO
+        val plain = if ('\u001B' in value) ansiPattern.replace(value, "") else value
+        val boundary = prompt.find(plain)?.value?.length ?: 0
         val result = SpannableStringBuilder()
+        val output = context.getColor(fallback)
+        val accent = context.getColor(R.color.accent)
+        val command = context.getColor(R.color.text_primary)
+        fun color(start: Int, end: Int, ink: Int) {
+            if (start < end) result.setSpan(ForegroundColorSpan(ink), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val matches = ansiPattern.findAll(value)
         var cursor = 0
-        var activeColor = defaultColor
+        var activeColor: Int? = null
         var bold = false
 
         fun appendSegment(end: Int) {
@@ -133,9 +160,15 @@ internal class ConsoleLogAdapter(
             val start = result.length
             result.append(value, cursor, end)
             val finish = result.length
-            if (activeColor != defaultColor) result.setSpan(
-                ForegroundColorSpan(activeColor), start, finish, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
+            val explicit = activeColor
+            when {
+                explicit != null -> color(start, finish, explicit)
+                boundary == 0 -> color(start, finish, output)
+                else -> {
+                    color(start, minOf(finish, boundary), accent)
+                    color(maxOf(start, boundary), finish, command)
+                }
+            }
             if (bold) result.setSpan(
                 StyleSpan(Typeface.BOLD), start, finish, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
@@ -150,15 +183,41 @@ internal class ConsoleLogAdapter(
             else -> null
         }
 
+        fun indexed(index: Int): Int? = when (index) {
+            in 0..7 -> base[index]
+            in 8..15 -> bright[index - 8]
+            in 16..231 -> {
+                val n = index - 16
+                fun level(i: Int) = if (i == 0) 0 else 55 + i * 40
+                Color.rgb(level(n / 36), level(n / 6 % 6), level(n % 6))
+            }
+            in 232..255 -> (8 + 10 * (index - 232)).let { Color.rgb(it, it, it) }
+            else -> null
+        }
         matches.forEach { match ->
             appendSegment(match.range.first)
-            val codes = match.groupValues[1].ifEmpty { "0" }.split(';').mapNotNull { it.toIntOrNull() }
-            codes.forEach { code ->
-                when (code) {
-                    0 -> { activeColor = defaultColor; bold = false }
+            val codes = match.groupValues[1].split(';').map { it.ifEmpty { "0" }.toIntOrNull() ?: -1 }
+            var i = 0
+            while (i < codes.size) {
+                when (val code = codes[i++]) {
+                    0 -> { activeColor = null; bold = false }
                     1 -> bold = true
                     22 -> bold = false
-                    39 -> activeColor = defaultColor
+                    39 -> activeColor = null
+                    38, 48, 58 -> {
+                        // Consume background/underline operands too, so RGB zeros cannot reset foreground.
+                        val color = when (codes.getOrNull(i++)) {
+                            5 -> codes.getOrNull(i++)?.let { indexed(it) }
+                            2 -> {
+                                val r = codes.getOrNull(i++) ?: -1
+                                val g = codes.getOrNull(i++) ?: -1
+                                val b = codes.getOrNull(i++) ?: -1
+                                if (r in 0..255 && g in 0..255 && b in 0..255) Color.rgb(r, g, b) else null
+                            }
+                            else -> null
+                        }
+                        if (code == 38 && color != null) activeColor = color
+                    }
                     else -> ansiColor(code)?.let { activeColor = it }
                 }
             }
@@ -173,24 +232,12 @@ internal class ConsoleLogAdapter(
     ) : RecyclerView.ViewHolder(textView) {
         private val density = textView.resources.displayMetrics.density
         private fun dp(value: Int) = (value * density + 0.5f).toInt()
-        private val lightMode = (textView.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_NO
-
         fun bind(item: Item, textSizeSp: Float) = with(textView) {
             val intro = item.text == welcomeText
             val command = item.tone == CompactLogRenderPolicy.Tone.COMMAND
-            val panel = intro || command
-            // Restore every style on reuse. A command view may next display a single byte of stdout.
-            setBackgroundResource(if (panel) R.drawable.bg_panel_inset else 0)
-            val horizontal = dp(if (panel) 10 else 4)
-            val vertical = dp(if (panel) 7 else 2)
-            setPaddingRelative(horizontal, vertical, horizontal, vertical)
-            val params = layoutParams as RecyclerView.LayoutParams
-            params.topMargin = dp(if (command) 6 else 0)
-            params.bottomMargin = dp(if (panel) 3 else 0)
+            setPaddingRelative(0, 0, 0, dp(1))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
-            setLineSpacing(dp(if (intro) 4 else 2).toFloat(), 1f)
+            setLineSpacing(0f, 1f)
             val ink = context.getColor(if (intro) R.color.text_secondary else item.tone.colorResource())
             setTextColor(ink)
             text = if (intro) {
@@ -204,7 +251,24 @@ internal class ConsoleLogAdapter(
                         help + TerminalWelcomeMessage.HELP_COMMAND.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-            } else renderAnsi(item.text, ink, lightMode)
+            } else if (command) {
+                val (prefix, body) = TerminalInput.displayCommand(item.text)
+                SpannableStringBuilder(prefix + body).apply {
+                    setSpan(ForegroundColorSpan(context.getColor(R.color.accent)), 0, prefix.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(context.getColor(R.color.text_primary)), prefix.length, length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            } else {
+                val value = item.text.removePrefix("> [Local] ")
+                val fallback = when {
+                    item.tone == CompactLogRenderPolicy.Tone.INFO || value.startsWith("/") &&
+                        item.tone in setOf(CompactLogRenderPolicy.Tone.OPERATION, CompactLogRenderPolicy.Tone.TRANSPORT,
+                            CompactLogRenderPolicy.Tone.FILE) -> R.color.log_local_output
+                    else -> item.tone.colorResource()
+                }
+                shellLine(context, value, fallback)
+            }
         }
     }
 }

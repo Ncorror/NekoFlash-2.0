@@ -20,8 +20,13 @@ class FastbootProtocol(
     private val device: UsbDevice,
     private val onLog: (String) -> Unit,
     private val onLogVerbose: (String) -> Unit = onLog,
-    private val onProgress: (Int, String) -> Unit = { _, _ -> },
-    private val preferredInterfaceIndex: Int? = null
+    private val onProgress: (NativeTransferProgress.Metrics) -> Unit = {},
+    private val preferredInterfaceIndex: Int? = null,
+    // Called on the protocol worker under transactionLock. The observer may only
+    // post/capture the event; transport teardown and operation locks belong to its owner.
+    private val onSessionFailure: ((SessionFailure) -> Unit)? = null,
+    private val onWritingPartition: (String) -> Unit = {},
+    private val dataClockNs: () -> Long = System::nanoTime
 ) {
     private var connection: UsbDeviceConnection? = null
     private var endpointIn: UsbEndpoint? = null
@@ -39,6 +44,7 @@ class FastbootProtocol(
         USB_IN_TIMEOUT,
         SHORT_WRITE,
         SHORT_READ,
+        USB_IO_ERROR,
         PROTOCOL_DESYNC,
         DEVICE_DISCONNECTED,
         INTERFACE_LOST,
@@ -47,6 +53,29 @@ class FastbootProtocol(
         INVALID_STATE,
         NATIVE_USBFS_FAILURE,
         UNKNOWN
+    }
+
+    /** A broken session is not proof of physical detach. No receipt means the
+     * command may have run; callers must not automatically repeat it. */
+    data class SessionFailure(
+        val code: BrokenReasonCode,
+        val commandMayHaveRun: Boolean,
+        internal val cause: Throwable? = null
+    )
+    @Volatile var sessionFailure: SessionFailure? = null
+        private set
+
+    /** Match a thrown USB exception by identity, not text, class or a global broken flag. */
+    fun sessionFailureFor(error: Throwable): SessionFailure? {
+        val incident = sessionFailure ?: return null
+        val wireCause = incident.cause ?: return null
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+        var current: Throwable? = error
+        while (current != null && seen.add(current)) {
+            if (current === wireCause) return incident
+            current = current.cause
+        }
+        return null
     }
 
     enum class DataTransportMode {
@@ -65,7 +94,9 @@ class FastbootProtocol(
         val failureKind: FlashFailureKind = FlashFailureKind.NONE,
         val message: String = "",
         val sessionCorrupted: Boolean = false,
-        val dataBytesTransferred: Long = 0L
+        val dataBytesTransferred: Long = 0L,
+        /** DATA phase only: excludes validation, file preparation and bootloader write time. */
+        val dataElapsedNs: Long = 0L
     ) {
         companion object {
             fun ok(
@@ -108,8 +139,8 @@ class FastbootProtocol(
         private set
 
     private val transactionLock = ReentrantLock(true)
+    internal val rebootDetach = FastbootRebootDetach()
     private var cachedDiagnostics: DeviceDiagnostics? = null
-    @Volatile private var lastKnownProduct: String? = null
 
     // Monotonic wire timing. Kept separate from wall-clock logging so clock changes cannot
     // corrupt command-to-command turnaround measurements.
@@ -117,9 +148,6 @@ class FastbootProtocol(
     private var lastCommandSentNs: Long? = null
     private var lastCommandName: String? = null
     private var lastCommandSequence: Long = 0L
-
-    val compatibilityProduct: String?
-        get() = cachedDiagnostics?.product?.trim()?.takeIf { it.isNotBlank() } ?: lastKnownProduct
 
     val isConnected: Boolean
         get() = connection != null && endpointIn != null && endpointOut != null && fastbootInterface != null
@@ -186,6 +214,7 @@ class FastbootProtocol(
     // ─── ПОДКЛЮЧЕНИЕ ─────────────────────────────────────────────────────────
 
     fun connect(): Boolean {
+        rebootDetach.open()
         cancelled = false
         sessionState = SessionState.CLOSED
         lastResponseCompletedNs = null
@@ -195,6 +224,7 @@ class FastbootProtocol(
         lastDataTransportUsed = null
         lastBrokenReasonCode = BrokenReasonCode.NONE
         lastBrokenReason = null
+        sessionFailure = null
 
         val iface = findFastbootInterface() ?: run {
             onLog("ERROR: Fastboot interface not found")
@@ -224,8 +254,8 @@ class FastbootProtocol(
         }
 
         sessionState = SessionState.IDLE
-        onLog(
-            "=== FASTBOOT CONNECTION ESTABLISHED === " +
+        onLogVerbose(
+            "=== USB BULK OPEN; FASTBOOT NOT YET QUALIFIED === " +
                 "interface=${iface.id}, class=${iface.interfaceClass}, " +
                 "subclass=${iface.interfaceSubclass}, protocol=${iface.interfaceProtocol}, " +
                 "IN=0x${endpointIn!!.address.toString(16)}, OUT=0x${endpointOut!!.address.toString(16)}"
@@ -256,13 +286,13 @@ class FastbootProtocol(
         }
 
         onLog("=== FASTBOOT HANDSHAKE ===")
+        val before = lastCommandSequence
         val product = getVar("product", timeoutMs)?.trim()?.takeIf { it.isNotBlank() }
         if (product != null) {
-            lastKnownProduct = product
             onLog("✅ Fastboot handshake confirmed: product=$product")
             return@withLock product
         }
-        if (sessionState == SessionState.IDLE) {
+        if (!cancelled && sessionState == SessionState.IDLE && lastCommandSequence != before && lastCommandName == "getvar:product") {
             // Полученный FAIL на необязательный getvar всё равно доказывает, что peer говорит Fastboot.
             // Не превращаем отсутствие product в host-side запрет на реальную сессию.
             onLog("ℹ️ Fastboot peer responded to handshake, but getvar:product was not provided; connection allowed")
@@ -278,8 +308,11 @@ class FastbootProtocol(
             if (index in 0 until device.interfaceCount) {
                 val iface = device.getInterface(index)
                 if (isFastbootCompatibleInterface(iface, allowGeneric = true)) return iface
-                onLog("⚠️ Selected Fastboot interface=$index no longer has bulk IN/OUT — running a new search")
             }
+            // Never send a user's manual probe or operations to another interface if the
+            // chosen function disappeared on re-enumeration. A new selection must qualify it.
+            onLogVerbose("Selected USB interface=$index no longer exposes the requested bulk pair")
+            return null
         }
 
         // Сначала строго канонический Android Fastboot.
@@ -330,7 +363,7 @@ class FastbootProtocol(
     fun beginOperation(): Boolean = transactionLock.withLock {
         if (!isConnected) return@withLock false
         if (sessionState == SessionState.BROKEN || sessionState == SessionState.CLOSED) {
-            onLog("⛔ Fastboot session is not usable for a new operation: $sessionState. Reconnect the device.")
+            reportSessionDetail("⛔ Fastboot session is not usable for a new operation: $sessionState. Reconnect the device.")
             return@withLock false
         }
         if (sessionState != SessionState.IDLE) {
@@ -388,7 +421,7 @@ class FastbootProtocol(
             val elapsedMs = FastbootTerminalWaitPolicy.elapsedMs(startedNs, System.nanoTime())
             if (elapsedMs >= FastbootTerminalWaitPolicy.COMMAND_DEADLINE_MS) {
                 val message = "Terminal Fastboot command timed out: $clean"
-                onLog("❌ $message. USB OUT completed; no final OKAY/FAIL was received. Device state is UNCONFIRMED; do not resend the command.")
+                reportSessionDetail("❌ $message. USB OUT completed; no final OKAY/FAIL was received. Device state is UNCONFIRMED; do not resend the command.")
                 markSessionBroken(message)
                 return@withLock false
             }
@@ -413,7 +446,7 @@ class FastbootProtocol(
                         Thread.sleep(backoffMs)
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
-                        onLog("⚠️ Fastboot terminal wait interrupted")
+                        reportSessionDetail("⚠️ Fastboot terminal wait interrupted")
                         return@withLock false
                     }
                 }
@@ -439,7 +472,7 @@ class FastbootProtocol(
                 }
                 "DATA" -> {
                     val message = "Terminal Fastboot command entered DATA phase without a payload handler: $clean"
-                    onLog("❌ $message")
+                    reportSessionDetail("❌ $message")
                     markSessionBroken(message)
                     return@withLock false
                 }
@@ -447,7 +480,7 @@ class FastbootProtocol(
             }
         }
 
-        onLog("⚠️ Operation cancelled by user")
+        reportSessionDetail("⚠️ Operation cancelled by user")
         false
     }
 
@@ -555,7 +588,7 @@ class FastbootProtocol(
             }
         }
 
-        onLog("⚠️ Operation cancelled by user")
+        reportSessionDetail("⚠️ Operation cancelled by user")
         null
     }
 
@@ -757,7 +790,7 @@ class FastbootProtocol(
         val maxFetchSizeBytes = parseFastbootSize(maxFetchSizeRaw)
 
         if (sessionState == SessionState.BROKEN) {
-            onLog("⚠️ Diagnostic polling stopped: Fastboot transport lost synchronization. New getvar commands are not sent.")
+            reportSessionDetail("⚠️ Diagnostic polling stopped: Fastboot transport lost synchronization. New getvar commands are not sent.")
         }
 
         val diagnostics = DeviceDiagnostics(
@@ -783,7 +816,6 @@ class FastbootProtocol(
             brokenReason = lastBrokenReason
         )
         cachedDiagnostics = diagnostics
-        diagnostics.product?.trim()?.takeIf { it.isNotBlank() }?.let { lastKnownProduct = it }
         logDiagnostics(diagnostics)
         return diagnostics
     }
@@ -825,116 +857,41 @@ class FastbootProtocol(
         }
     }
 
-    fun resolveSlotPartitionTargets(partition: String, slotOverride: String? = null): List<String>? = transactionLock.withLock {
+    internal fun resolveScriptEraseTargets(partition: String, slot: String?): List<String>? =
+        resolveSlotPartitionTargets(partition, slot, erase = true)
+
+    fun resolveSlotPartitionTargets(partition: String, slotOverride: String? = null): List<String>? =
+        resolveSlotPartitionTargets(partition, slotOverride, erase = false)
+
+    private fun resolveSlotPartitionTargets(partition: String, slotOverride: String?,
+        erase: Boolean): List<String>? = transactionLock.withLock {
         val normalized = normalizePartitionName(partition) ?: return@withLock null
-        val slot = slotOverride?.trim()?.removePrefix("_")?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
-            ?: return@withLock resolveCurrentSlotPartitionTarget(normalized)?.let { listOf(it) }
-
-        if (slot != "all" && slot != "other" && !(slot.length == 1 && slot[0] in 'a'..'z')) {
-            onLog("❌ ERROR: invalid slot: $slotOverride")
-            return@withLock null
-        }
-
-        val base = normalized.substringBefore(':')
-        val hasSlot = getVar("has-slot:$base")?.equals("yes", ignoreCase = true) == true
-        if (!hasSlot) {
-            onLog("⚠️ Partition $base does not report has-slot=yes; --slot=$slot will be ignored.")
-            return@withLock listOf(normalized)
-        }
-
-        val count = fastbootSlotCount()
-        if (count <= 0) {
-            onLog("❌ ERROR: device reports has-slot=yes for $base, but slot-count is unknown")
-            return@withLock null
-        }
-
-        when (slot) {
-            "all" -> (0 until count).map { applySlotSuffix(normalized, ('a'.code + it).toChar().toString()) }
-            "other" -> {
-                val current = currentFastbootSlot() ?: return@withLock null
-                val other = ((current[0] - 'a' + 1) % count + 'a'.code).toChar().toString()
-                listOf(applySlotSuffix(normalized, other))
-            }
-            else -> {
-                val index = slot[0] - 'a'
-                if (index !in 0 until count) {
-                    onLog("❌ ERROR: slot $slot does not exist; slot-count=$count")
-                    return@withLock null
-                }
-                listOf(applySlotSuffix(normalized, slot))
-            }
-        }
-    }
-
-    private fun resolveCurrentSlotPartitionTarget(partition: String): String? {
-        val base = partition.substringBefore(':')
-        val hasSlot = getVar("has-slot:$base")?.equals("yes", ignoreCase = true) == true
-        if (!hasSlot) return partition
-        val current = currentFastbootSlot() ?: return null
-        return applySlotSuffix(partition, current)
-    }
-
-    private fun currentFastbootSlot(): String? {
-        val current = getVar("current-slot")
-            ?.trim()
-            ?.removePrefix("_")
-            ?.lowercase(Locale.US)
-            ?.takeIf { it.length == 1 && it[0] in 'a'..'z' }
-        if (current == null) onLog("❌ ERROR: could not determine current-slot")
-        return current
-    }
-
-    private fun fastbootSlotCount(): Int {
-        val raw = getVar("slot-count")?.trim() ?: cachedDiagnostics?.slotCount?.trim()
-        return raw?.toIntOrNull()?.takeIf { it > 0 } ?: 0
-    }
-
-    private fun applySlotSuffix(partition: String, slot: String): String {
-        val pieces = partition.split(':', limit = 2)
-        val suffixed = pieces[0] + "_" + slot
-        return if (pieces.size == 2) "$suffixed:${pieces[1]}" else suffixed
+        FastbootSlotTargets.resolve(normalized, slotOverride, erase, { getVar(it) }, cachedDiagnostics?.slotCount, {
+            // Some supported A-only bootloaders don't implement has-slot. Require both the
+            // established A-only product and positive evidence for the concrete partition.
+            FastbootPartitionInventory.isLegacyAOnlyProduct(cachedDiagnostics?.product) &&
+                getVar("partition-size:$normalized")?.let { runCatching { FastbootHostSyntax.hexSize(it) }.isSuccess } == true
+        }, onLog)
     }
 
     // ─── ПРОШИВКА РАЗДЕЛА ────────────────────────────────────────────────────
 
-    fun flashPartition(partition: String, file: File): Boolean =
-        flashPartitionDetailed(partition, file).success
-
     fun flashPartitionDetailed(partition: String, file: File): FlashResult =
         flashPartitionDetailedInternal(partition, file, file.name, file.length(), null)
 
-    /**
-     * Direct SAF Fastboot on Native USBFS only. The descriptor remains owned
-     * by FirmwareSource through all command, DATA, and final-response stages.
-     * No silent transport switch or temporary workspace copy.
-     */
-    internal fun flashPartitionDetailed(
-        partition: String,
-        source: FirmwareSource,
-        resolver: android.content.ContentResolver
-    ): FlashResult {
-        if (source is FirmwareSource.WorkspaceFile) {
-            return flashPartitionDetailed(partition, source.file)
+    /** Borrow the same privately pinned image used by sparse/size validation. */
+    internal fun flashPartitionDetailed(partition: String, prepared: PreparedFlashSource): FlashResult {
+        if (dataTransportMode != DataTransportMode.NATIVE_USBFS) {
+            return flashPartitionDetailedInternal(partition, null, prepared.displayName, prepared.sizeBytes, null, prepared)
         }
-        val reader = try {
-            source.open(resolver)
+        val descriptor = try {
+            android.os.ParcelFileDescriptor.dup(prepared.fileDescriptor)
         } catch (error: Exception) {
-            return FlashResult.fail(
-                FlashStage.VALIDATION, FlashFailureKind.VALIDATION,
-                "Cannot read Fastboot image: ${error.message ?: error.javaClass.simpleName}"
-            )
+            return FlashResult.fail(FlashStage.VALIDATION, FlashFailureKind.VALIDATION,
+                "Cannot borrow verified image descriptor: ${error.message}")
         }
-        return reader.use { opened ->
-            val fd = opened.nativeFd
-            if (fd == null || dataTransportMode != DataTransportMode.NATIVE_USBFS) {
-                return@use FlashResult.fail(
-                    FlashStage.VALIDATION, FlashFailureKind.VALIDATION,
-                    "Direct SAF requires Native USBFS and a seekable descriptor; use explicit Import for this provider/transport"
-                )
-            }
-            flashPartitionDetailedInternal(
-                partition, null, source.displayName, opened.sizeBytes, fd
-            )
+        return descriptor.use {
+            flashPartitionDetailedInternal(partition, null, prepared.displayName, prepared.sizeBytes, it.fd, prepared)
         }
     }
 
@@ -960,7 +917,8 @@ class FastbootProtocol(
         file: File?,
         displayName: String,
         imageSize: Long,
-        sourceFd: Int?
+        sourceFd: Int?,
+        prepared: PreparedFlashSource? = null
     ): FlashResult = transactionLock.withLock {
         if (!ensureSessionReady("flash:$partition")) {
             return@withLock FlashResult.fail(
@@ -1009,7 +967,7 @@ class FastbootProtocol(
         }
 
         val fileSizeMb = imageSize.toDouble() / 1024.0 / 1024.0
-        onLog("Flashing $normalizedPartition. File: ${displayName} (${"%.2f".format(fileSizeMb)} MB)")
+        onLog("Flashing $normalizedPartition. File: ${displayName} (${"%.2f".format(fileSizeMb)} MiB)")
 
         val hexSize = String.format("%08x", imageSize)
         if (!writeCommand("download:$hexSize", 5000)) {
@@ -1041,13 +999,9 @@ class FastbootProtocol(
             }
         }
 
-        val transfer = if (file != null) {
-            transferDownloadPayload(file, "flash:$normalizedPartition")
-        } else {
-            transferDownloadPayloadNativeUsbfs(
-                null, "flash:$normalizedPartition", imageSize, sourceFd ?: -1
-            )
-        }
+        val dataStartedNs = dataClockNs()
+        val transfer = transferDownloadPayload(file, "flash:$normalizedPartition", imageSize, prepared, sourceFd)
+        val dataElapsedNs = (dataClockNs() - dataStartedNs).coerceAtLeast(0L)
         if (!transfer.success) {
             val kind = if (transfer.cancelled) FlashFailureKind.CANCELLED else FlashFailureKind.TRANSPORT
             return@withLock FlashResult.fail(
@@ -1081,13 +1035,14 @@ class FastbootProtocol(
         }
         sessionState = SessionState.AWAITING_COMMAND_FINAL
 
+        onWritingPartition(normalizedPartition)
         val flashDone = readUntilFinalWithRetry(singleReadTimeoutMs = 2000, maxTotalTimeMs = 600_000)
             ?: return@withLock flashTransportFailure(FlashStage.WAIT_FLASH_FINAL, "No final flash response")
                 .copy(dataBytesTransferred = imageSize)
 
         if (flashDone.type == "OKAY") {
             onLog("✅ Flashing $normalizedPartition completed successfully!")
-            FlashResult.ok(dataBytesTransferred = imageSize)
+            FlashResult.ok(dataBytesTransferred = imageSize).copy(dataElapsedNs = dataElapsedNs)
         } else {
             val message = flashDone.payload.ifBlank { flashDone.raw }
             logFastbootFailure("Partition write ERROR $normalizedPartition", message)
@@ -1114,6 +1069,9 @@ class FastbootProtocol(
         val sizeRaw = getVar("partition-size:$normalized")
         val sizeBytes = parseFastbootSize(sizeRaw)
         val type = getVar("partition-type:$normalized")
+        // Unsupported getvar replies are permitted; a lost session cannot
+        // produce a successful inspection with invented "unknown" values.
+        if (!isConnected || isSessionBroken || cancelled) return null
         val info = LogicalPartitionInfo(
             partition = normalized,
             isLogical = isLogical,
@@ -1127,16 +1085,6 @@ class FastbootProtocol(
         onLog("Type: ${info.type ?: "unknown"}")
         diagnostics.superPartitionName?.let { onLog("Super partition: $it") }
         return info
-    }
-
-    fun runLogicalPartitionCommand(command: String): Boolean = transactionLock.withLock {
-        if (!isConnected) return false
-        val clean = command.trim()
-        if (!isLogicalPartitionManagementCommand(clean)) {
-            onLog("❌ ERROR: command is not a logical partition management command: $clean")
-            return false
-        }
-        return sendCommand(clean)
     }
 
     fun fetchPartition(partition: String, outputFile: File): Boolean = transactionLock.withLock {
@@ -1155,65 +1103,27 @@ class FastbootProtocol(
             onLog("❌ ERROR: could not create folder: ${parent.absolutePath}")
             return false
         }
-        val partFile = try {
-            FilePublication.temporarySibling(outputFile)
-        } catch (error: Exception) {
-            onLog("❌ ERROR: cannot create temporary fetch file: ${error.message}")
-            return false
-        }
-
         val partitionSizeRaw = getVar("partition-size:$normalized")
-        val partitionSize = parseFastbootSize(partitionSizeRaw)
-        val maxFetch = diagnostics.maxFetchSizeBytes?.takeIf { it > 0L }
-        onLog("Fastboot fetch: $normalized → ${outputFile.absolutePath}")
-        partitionSize?.let { onLog("Partition size: $partitionSizeRaw ($it bytes)") }
-        maxFetch?.let { onLog("Max fetch chunk: $it bytes") }
-
+        onLog("Fastboot fetch: $normalized → ${outputFile.absolutePath}, partition-size=$partitionSizeRaw")
         return try {
-            partFile.outputStream().use { out ->
-                if (partitionSize != null && partitionSize > 0L && maxFetch != null) {
-                    var offset = 0L
-                    while (offset < partitionSize && !cancelled) {
-                        val chunkSize = minOf(maxFetch, partitionSize - offset, FastbootDownloadSizePolicy.WIRE_MAX_BYTES)
-                        val command = "fetch:$normalized:$offset:$chunkSize"
-                        val fetched = fetchChunk(command, out, offset, partitionSize, chunkSize) ?: return false
-                        if (fetched <= 0L) {
-                            onLog("❌ ERROR fetch: device returned a zero-length chunk")
-                            return false
-                        }
-                        offset += fetched
-                    }
-                } else {
-                    val command = "fetch:$normalized"
-                    val fetched = fetchChunk(command, out, 0L, partitionSize ?: -1L, partitionSize?.takeIf { it > 0L })
-                    if (fetched == null) return false
-                }
-                out.fd.sync()
-            }
-            if (cancelled) {
-                onLog("⚠️ fetch cancelled by user")
-                false
-            } else {
-                if (partitionSize != null && partitionSize > 0L && partFile.length() != partitionSize) {
-                    onLog("❌ ERROR fetch: size mismatch (${partFile.length()}/$partitionSize bytes)")
-                    false
-                } else {
-                    FilePublication.replace(partFile, outputFile)
-                    onLog("✅ Fastboot fetch completed: ${outputFile.absolutePath} (${outputFile.length()} bytes)")
-                    true
-                }
+            FastbootFetchPolicy.saveVerified(normalized, partitionSizeRaw, diagnostics.maxFetchSizeBytes,
+                outputFile, { cancelled }, onLog, ::fetchChunk).also { saved ->
+                if (saved) onLog("✅ Fastboot fetch completed: ${outputFile.absolutePath} (${outputFile.length()} bytes)")
             }
         } catch (e: Exception) {
-            onLog("❌ ERROR fastboot fetch: ${e.message ?: e.javaClass.simpleName}")
+            onLogVerbose("Fastboot fetch: ${e.stackTraceToString()}")
+            // Output stream close/fsync/publication can itself fail, even after
+            // an earlier USB read failed. Never absorb this independent error.
+            if (sessionFailure?.cause !== e) {
+                onLog("❌ ERROR fastboot fetch: ${e.message ?: e.javaClass.simpleName}")
+                if (sessionState != SessionState.IDLE) markSessionBroken(
+                    "Local fetch output unavailable", reportTransportIncident = false)
+            }
             false
         } finally {
             if (sessionState != SessionState.IDLE && sessionState != SessionState.CLOSED && sessionState != SessionState.BROKEN) {
                 markSessionBroken("Incomplete Fastboot fetch; reconnect before another command")
             }
-            if (partFile.exists() && partFile.length() > 0L) {
-                onLog("ℹ️ Incomplete fetch retained: ${partFile.absolutePath}")
-            }
-            if (partFile.exists() && partFile.length() == 0L) partFile.delete()
         }
     }
 
@@ -1221,7 +1131,22 @@ class FastbootProtocol(
 
 
 
-    fun downloadAndRun(file: File, commandAfterDownload: String): Boolean = transactionLock.withLock {
+    fun downloadAndRun(file: File, commandAfterDownload: String): Boolean =
+        downloadAndRunInternal(file, file.name, file.length(), commandAfterDownload)
+
+    /** Borrow the validated private snapshot: the transfer must not reopen the provider after service preflight. */
+    internal fun bootPrepared(prepared: PreparedFlashSource): Boolean {
+        if (dataTransportMode != DataTransportMode.NATIVE_USBFS) {
+            return downloadAndRunInternal(null, prepared.displayName, prepared.sizeBytes, "boot", prepared)
+        }
+        // Native duplicates the borrowed fd. Both owners outlive the complete operation.
+        return android.os.ParcelFileDescriptor.dup(prepared.fileDescriptor).use {
+            downloadAndRunInternal(null, prepared.displayName, prepared.sizeBytes, "boot", prepared, it.fd)
+        }
+    }
+
+    private fun downloadAndRunInternal(file: File?, name: String, size: Long, commandAfterDownload: String,
+        prepared: PreparedFlashSource? = null, sourceFd: Int? = null): Boolean = transactionLock.withLock {
         if (!isConnected) return false
 
         val command = commandAfterDownload.trim()
@@ -1234,51 +1159,51 @@ class FastbootProtocol(
             return false
         }
 
-        if (!file.exists() || !file.isFile || !file.canRead()) {
-            onLog("❌ ERROR: file is unavailable: ${file.name}")
+        if (file != null && (!file.exists() || !file.isFile || !file.canRead())) {
+            onLog("❌ ERROR: file is unavailable: $name")
             return false
         }
         val sizeRejection = FastbootDownloadSizePolicy.validate(
-            file.length(),
+            size,
             effectiveMaxDownloadSizeBytes()
         )
         if (sizeRejection != null) {
             val message = when (sizeRejection.reason) {
                 FastbootDownloadSizePolicy.Reason.EMPTY ->
-                    "file is empty: ${file.name}"
+                    "file is empty: $name"
                 FastbootDownloadSizePolicy.Reason.WIRE_LIMIT ->
-                    "download:%08x cannot encode ${file.length()} bytes"
+                    "download:%08x cannot encode $size bytes"
                 FastbootDownloadSizePolicy.Reason.DEVICE_LIMIT ->
-                    "file size ${file.length()} exceeds device max-download-size ${sizeRejection.maxBytes}"
+                    "file size $size exceeds device max-download-size ${sizeRejection.maxBytes}"
             }
             onLog("❌ ERROR: $message")
             return false
         }
 
-        val fileSizeMb = file.length().toDouble() / 1024.0 / 1024.0
-        onLog("Fastboot download: ${file.name} (${"%.2f".format(fileSizeMb)} MB), then command: $command")
+        val fileSizeMb = size.toDouble() / 1024.0 / 1024.0
+        onLog("Fastboot download: $name (${"%.2f".format(fileSizeMb)} MiB), then command: $command")
 
-        val hexSize = String.format("%08x", file.length())
+        val hexSize = String.format("%08x", size)
         if (!writeCommand("download:$hexSize", 5000)) {
-            onLog("ERROR: Failed to send download command")
+            if (sessionFailure != null) reportSessionDetail("ERROR: Failed to send download command") else onLog("ERROR: Failed to send download command")
             return false
         }
 
         val downloadPacket = readUntilDataOrFinal(10000) ?: return false
         when (downloadPacket.type) {
             "DATA" -> {
-                if (!verifyDownloadDataReply(downloadPacket.payload, file.length())) return false
+                if (!verifyDownloadDataReply(downloadPacket.payload, size)) return false
                 onLog("Bootloader is ready to receive the file: ${downloadPacket.payload}")
             }
             "FAIL" -> { logFastbootFailure("Bootloader rejected download", downloadPacket.payload); return false }
             else   -> { onLog("ERROR: expected DATA, got ${downloadPacket.raw}"); return false }
         }
 
-        if (!transferDownloadPayload(file, "download + $command").success) return false
+        if (!transferDownloadPayload(file, "download + $command", size, prepared, sourceFd).success) return false
         sessionState = SessionState.AWAITING_DATA_FINAL
 
         if (cancelled) {
-            onLog("⚠️ Operation cancelled by user")
+            reportSessionDetail("⚠️ Operation cancelled by user")
             return false
         }
 
@@ -1295,7 +1220,7 @@ class FastbootProtocol(
         }
 
         if (!writeCommand(command, 5000)) {
-            onLog("ERROR: Failed to send command after download")
+            if (sessionFailure != null) reportSessionDetail("ERROR: Failed to send command after download") else onLog("ERROR: Failed to send command after download")
             return false
         }
 
@@ -1318,9 +1243,6 @@ class FastbootProtocol(
      * API) в download-буфер устройства, затем выполняет oem unlock.
      * Это финальный шаг официального протокола Mi Unlock.
      */
-    fun stageAndOemUnlock(encryptDataFile: File): Boolean =
-        stageAndOemUnlockDetailed(encryptDataFile) {} == MiUnlockDeviceOperation.Result.Confirmed
-
     internal fun stageAndOemUnlockDetailed(
         encryptDataFile: File,
         onConfirmed: () -> Unit
@@ -1360,18 +1282,25 @@ class FastbootProtocol(
     // runs on the healthy transfer path.
     private fun attemptEndpointResetRecovery(reason: String) {
         val conn = connection ?: return
-        onLog("🧯 USB endpoint wedge: trying USBDEVFS_RESET to unwedge ($reason)")
+        reportSessionDetail("🧯 USB endpoint wedge: trying USBDEVFS_RESET to unwedge ($reason)")
         val rc = NativeUsbfsBackend.resetUsbDevice(conn)
         when {
-            rc == 0 -> onLog("✅ USBDEVFS_RESET completed: device is reinitializing. Wait for re-enumeration or reconnect OTG, then enter Fastboot again.")
-            rc > 0 -> onLog("ℹ️ USBDEVFS_RESET failed (errno=$rc). Physically reconnect OTG and enter Fastboot again.")
-            else -> onLog("ℹ️ USBDEVFS_RESET unavailable (no USB fd). Physically reconnect OTG.")
+            rc == 0 -> reportSessionDetail("✅ USBDEVFS_RESET completed: device is reinitializing. Wait for re-enumeration or reconnect OTG, then enter Fastboot again.")
+            rc > 0 -> reportSessionDetail("ℹ️ USBDEVFS_RESET failed (errno=$rc). Physically reconnect OTG and enter Fastboot again.")
+            else -> reportSessionDetail("ℹ️ USBDEVFS_RESET unavailable (no USB fd). Physically reconnect OTG.")
         }
     }
 
-    private fun transferDownloadPayload(file: File, label: String): TransferResult {
+    private inline fun <T> withPayloadChannel(file: File?, prepared: PreparedFlashSource?,
+        read: (java.nio.channels.FileChannel) -> T): T {
+        if (prepared != null) return read(prepared.channel)
+        return requireNotNull(file).inputStream().use { read(it.channel) }
+    }
+
+    private fun transferDownloadPayload(file: File?, label: String,
+        totalBytes: Long = requireNotNull(file).length().coerceAtLeast(1L),
+        prepared: PreparedFlashSource? = null, sourceFd: Int? = null): TransferResult {
         lastDataTransportUsed = dataTransportMode
-        val totalBytes = file.length().coerceAtLeast(1L)
 
         if (sessionState != SessionState.DATA_OUT) {
             val message = "DATA transfer started in an invalid state: $sessionState"
@@ -1388,12 +1317,12 @@ class FastbootProtocol(
         }
 
         if (dataTransportMode == DataTransportMode.SYNC_BULK) {
-            onLog("ℹ️ Fastboot DATA transport: sync bulkTransfer selected before download payload transfer.")
-            return transferDownloadPayloadSync(file, label, totalBytes)
+            onLogVerbose("ℹ️ Fastboot DATA transport: sync bulkTransfer selected before download payload transfer.")
+            return transferDownloadPayloadSync(file, label, totalBytes, prepared)
         }
         if (dataTransportMode == DataTransportMode.NATIVE_USBFS) {
-            onLog("ℹ️ Fastboot DATA transport: Native USBFS selected for production payload transfer.")
-            return transferDownloadPayloadNativeUsbfs(file, label, totalBytes)
+            onLogVerbose("ℹ️ Fastboot DATA transport: Native USBFS selected for production payload transfer.")
+            return transferDownloadPayloadNativeUsbfs(file, label, totalBytes, sourceFd ?: -1)
         }
 
         val request = UsbRequest()
@@ -1409,12 +1338,12 @@ class FastbootProtocol(
         var totalSent = 0L
         var lastLoggedProgress = -1
         var lastUiProgress = -1
-        var lastRateLogMs = System.currentTimeMillis()
+        var lastRateLogMs = android.os.SystemClock.elapsedRealtime()
         var lastUiUpdateMs = lastRateLogMs
         var lastRateLogBytes = 0L
         val startedMs = lastRateLogMs
 
-        onLog(
+        onLogVerbose(
             "Transfer $label: ${formatBytes(totalBytes)}. " +
                 "transport=UsbRequest, block=${formatBytes(blockBytes.toLong())}, " +
                 "watchdog=${formatDuration(DATA_REQUEST_WATCHDOG_MS)}. " +
@@ -1425,7 +1354,7 @@ class FastbootProtocol(
                 "endpoint=${endpointDescriptor(out)} total=$totalBytes block=$blockBytes watchdog_ms=$DATA_REQUEST_WATCHDOG_MS"
         )
         try {
-            file.inputStream().channel.use { input ->
+            withPayloadChannel(file, prepared) { input ->
                 while (true) {
                     if (cancelled) {
                         request.cancel()
@@ -1435,7 +1364,7 @@ class FastbootProtocol(
                     }
 
                     usbBuffer.clear()
-                    val read = input.read(usbBuffer)
+                    val read = input.read(usbBuffer, totalSent)
                     if (read <= 0) break
                     usbBuffer.flip()
 
@@ -1449,9 +1378,9 @@ class FastbootProtocol(
 
                         val absoluteOffset = totalSent
                         val requested = usbBuffer.remaining()
-                        val startedCallMs = System.currentTimeMillis()
+                        val startedCallMs = android.os.SystemClock.elapsedRealtime()
                         val result = queueDataOutRequest(request, conn, usbBuffer, absoluteOffset)
-                        val elapsedMs = System.currentTimeMillis() - startedCallMs
+                        val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedCallMs
 
                         if (debugLogging) {
                             onLogVerbose(
@@ -1462,7 +1391,7 @@ class FastbootProtocol(
 
                         if (result.cancelled) {
                             val message = result.message.ifBlank { "DATA transfer cancelled at offset=$absoluteOffset" }
-                            markSessionBroken(message)
+                            markSessionBroken(message, BrokenReasonCode.USER_CANCELLED_DURING_DATA)
                             return TransferResult(false, cancelled = true, message = message, bytesTransferred = totalSent)
                         }
                         if (result.bytesSent <= 0) {
@@ -1478,7 +1407,7 @@ class FastbootProtocol(
                         totalSent += result.bytesSent
                     }
 
-                    val now = System.currentTimeMillis()
+                    val now = android.os.SystemClock.elapsedRealtime()
                     val progress = dataProgressPercent(totalSent, totalBytes)
                     val elapsedMs = (now - startedMs).coerceAtLeast(1L)
                     val avgBytesPerSec = (totalSent * 1000.0) / elapsedMs.toDouble()
@@ -1489,11 +1418,7 @@ class FastbootProtocol(
                         progress >= lastUiProgress + DiagnosticLogPolicy.uiProgressStepPercent() ||
                         now - lastUiUpdateMs >= DiagnosticLogPolicy.uiProgressIntervalMs()
                     if (shouldUpdateUi) {
-                        onProgress(
-                            progress,
-                            "${formatBytes(totalSent)} / ${formatBytes(totalBytes)}  ·  " +
-                                "avg ${formatBytesPerSecond(avgBytesPerSec)}  ·  ETA ${formatDuration(etaMs)}"
-                        )
+                        onProgress(NativeTransferProgress.calculate(totalSent, totalBytes, elapsedMs))
                         lastUiProgress = progress
                         lastUiUpdateMs = now
                     }
@@ -1518,8 +1443,9 @@ class FastbootProtocol(
                 }
             }
         } catch (e: Exception) {
-            val message = "Read error during UsbRequest file transfer: ${e.message ?: e.javaClass.simpleName}"
-            markSessionBroken(message)
+            val message = "Fastboot DATA transfer failed: ${e.message ?: e.javaClass.simpleName}"
+            onLogVerbose(e.stackTraceToString())
+            markSessionBroken(message, reportTransportIncident = false)
             return TransferResult(false, message = message, bytesTransferred = totalSent)
         } finally {
             activeDataRequest = null
@@ -1528,7 +1454,7 @@ class FastbootProtocol(
 
         if (totalSent != totalBytes) {
             val message = "Transfer ended before the end of the file (${formatBytes(totalSent)}/${formatBytes(totalBytes)})"
-            markSessionBroken(message)
+            markSessionBroken(message, reportTransportIncident = false)
             return TransferResult(false, message = message, bytesTransferred = totalSent)
         }
         return TransferResult(true, bytesTransferred = totalBytes)
@@ -1562,7 +1488,7 @@ class FastbootProtocol(
         val blockBytes = NATIVE_USBFS_BLOCK_BYTES
         val pipelineDepth = NATIVE_USBFS_PIPELINE_DEPTH
         val profileLabel = NATIVE_USBFS_PROFILE_LABEL
-        onLog(
+        onLogVerbose(
             "Transfer $label: ${formatBytes(totalBytes)}. " +
                 "transport=${profileLabel}, depth=$pipelineDepth, block=${formatBytes(blockBytes.toLong())}, " +
                 "stall-timeout=${formatDuration(NATIVE_USBFS_URB_TIMEOUT_MS.toLong())}, " +
@@ -1573,12 +1499,9 @@ class FastbootProtocol(
                 "profile=${profileLabel} total=$totalBytes block=$blockBytes depth=$pipelineDepth " +
                 "stall_timeout_ms=$NATIVE_USBFS_URB_TIMEOUT_MS hard_timeout_ms=$NATIVE_USBFS_HARD_TIMEOUT_MS"
         )
-        onProgress(0, NativeTransferProgress.formatDetail(
-            NativeTransferProgress.calculate(0L, totalBytes, 0L),
-            profileLabel
-        ))
-        onLog("⏳ Native USBFS is waiting for the first URB completion: transferred 0 B/${formatBytes(totalBytes)}, speed=N/A")
-        val startedMs = System.currentTimeMillis()
+        onProgress(NativeTransferProgress.calculate(0L, totalBytes, 0L))
+        onLogVerbose("⏳ Native USBFS is waiting for the first URB completion: transferred 0 B/${formatBytes(totalBytes)}, speed=N/A")
+        val startedMs = android.os.SystemClock.elapsedRealtime()
         var lastNativeLoggedProgress = -1
         var lastNativeLogMs = startedMs
         val result = NativeUsbfsBackend.transferBulkOutUrb(
@@ -1597,13 +1520,13 @@ class FastbootProtocol(
                     totalBytes = snapshot.totalBytes.takeIf { it > 0L } ?: totalBytes,
                     elapsedMs = snapshot.elapsedMs
                 )
-                onProgress(metrics.percent, NativeTransferProgress.formatDetail(metrics, profileLabel))
-                val now = System.currentTimeMillis()
+                onProgress(metrics)
+                val now = android.os.SystemClock.elapsedRealtime()
                 val shouldLog = metrics.percent == 100 ||
                     metrics.percent >= lastNativeLoggedProgress + DiagnosticLogPolicy.progressLogStepPercent(debugLogging) ||
                     now - lastNativeLogMs >= DiagnosticLogPolicy.progressLogIntervalMs(debugLogging)
                 if (shouldLog) {
-                    onLog(
+                    onLogVerbose(
                         "Native USBFS: ${metrics.percent}% " +
                             "(${formatBytes(metrics.confirmedBytes)}/${formatBytes(metrics.totalBytes)}), " +
                             "avg=${formatBytesPerSecond(metrics.averageBytesPerSecond)}, " +
@@ -1616,7 +1539,7 @@ class FastbootProtocol(
                 }
             }
         )
-        val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
+        val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedMs).coerceAtLeast(1L)
         val speed = if (elapsedMs > 0) (result.bytesTransferred * 1000.0) / elapsedMs.toDouble() else 0.0
         onLogVerbose(
             "[fastboot-data-native-result] success=${result.success} " +
@@ -1641,27 +1564,30 @@ class FastbootProtocol(
             } else {
                 "avg=${formatBytesPerSecond(speed)}"
             }
-            onProgress(
-                failureMetrics.percent,
-                NativeTransferProgress.formatDetail(failureMetrics, profileLabel) +
-                    "  ·  stage=${NativeUsbfsBackend.stageLabel(result.stage)}"
-            )
+            onProgress(failureMetrics)
             val message = result.message + ", $speedLabel, profile=${profileLabel}. Retry/transport switch in this DATA session is forbidden; enter Fastboot again."
-            markSessionBroken(message)
+            // OPEN covers both the local image and descriptor duplication. On
+            // OPEN/READ we have no proof of a transport fault: keep the original
+            // result rather than hiding a local error behind a reconnect notice.
+            val noWireEvidence = result.stage == NativeUsbfsBackend.STAGE_READ ||
+                result.stage == NativeUsbfsBackend.STAGE_OPEN
+            val aborted = result.stage == NativeUsbfsBackend.STAGE_CANCELLED
+            markSessionBroken(message, if (aborted) BrokenReasonCode.USER_CANCELLED_DURING_DATA
+                else BrokenReasonCode.NATIVE_USBFS_FAILURE, reportTransportIncident = !noWireEvidence)
             attemptEndpointResetRecovery("Native USBFS wedge (${NativeUsbfsBackend.stageLabel(result.stage)})")
-            return TransferResult(false, message = message, bytesTransferred = result.bytesTransferred)
+            return TransferResult(false, cancelled = aborted, message = message, bytesTransferred = result.bytesTransferred)
         }
         if (result.bytesTransferred != totalBytes) {
             val message = "Native USBFS transferred an unexpected size: ${formatBytes(result.bytesTransferred)}/${formatBytes(totalBytes)}"
             markSessionBroken(message)
             return TransferResult(false, message = message, bytesTransferred = result.bytesTransferred)
         }
-        onLog(
+        onLogVerbose(
             "✅ Native USBFS Pipeline DATA payload sent: ${formatBytes(result.bytesTransferred)}, " +
                 "avg=${formatBytesPerSecond(speed)}, elapsed=${formatDuration(elapsedMs)}"
         )
         val finalMetrics = NativeTransferProgress.calculate(result.bytesTransferred, totalBytes, elapsedMs)
-        onProgress(100, NativeTransferProgress.formatDetail(finalMetrics, profileLabel))
+        onProgress(finalMetrics)
         return TransferResult(true, bytesTransferred = totalBytes)
     }
 
@@ -1670,7 +1596,7 @@ class FastbootProtocol(
      * UsbRequest уже был признан несовместимым в предыдущей Fastboot-сессии.
      * Режим выбирается ДО начала DATA payload и никогда не включается inline.
      */
-    private fun transferDownloadPayloadSync(file: File, label: String, totalBytes: Long): TransferResult {
+    private fun transferDownloadPayloadSync(file: File?, label: String, totalBytes: Long, prepared: PreparedFlashSource?): TransferResult {
         val conn = connection
         val out = endpointOut
         if (conn == null || out == null) {
@@ -1683,11 +1609,11 @@ class FastbootProtocol(
         var totalSent = 0L
         var lastLoggedProgress = -1
         var lastUiProgress = -1
-        val startedMs = System.currentTimeMillis()
+        val startedMs = android.os.SystemClock.elapsedRealtime()
         var lastRateLogMs = startedMs
         var lastUiUpdateMs = startedMs
 
-        onLog(
+        onLogVerbose(
             "Transfer $label (sync): ${formatBytes(totalBytes)}. " +
                 "transport=bulkTransfer, block=16 KB. Do not background the app or disconnect OTG/cable."
         )
@@ -1697,21 +1623,30 @@ class FastbootProtocol(
         )
 
         try {
-            file.inputStream().use { input ->
+            withPayloadChannel(file, prepared) { input ->
+                val buffer = ByteBuffer.wrap(chunk)
                 while (true) {
                     if (cancelled) {
                         val message = "Operation cancelled during sync DATA phase at ${formatBytes(totalSent)}/${formatBytes(totalBytes)}"
                         markSessionBroken(message)
                         return TransferResult(false, cancelled = true, message = message, bytesTransferred = totalSent)
                     }
-                    val read = input.read(chunk)
+                    buffer.clear()
+                    val read = input.read(buffer, totalSent)
                     if (read <= 0) break
 
                     var offset = 0
                     while (offset < read) {
                         val requested = read - offset
                         val callStartedNs = System.nanoTime()
-                        val sent = conn.bulkTransfer(out, chunk, offset, requested, SYNC_BULK_TIMEOUT_MS)
+                        val sent = try {
+                            conn.bulkTransfer(out, chunk, offset, requested, SYNC_BULK_TIMEOUT_MS)
+                        } catch (error: RuntimeException) {
+                            onLogVerbose("Fastboot USB DATA OUT at ${totalSent + offset}: ${error.stackTraceToString()}")
+                            val message = "Fastboot USB DATA OUT failed at ${totalSent + offset}/$totalBytes bytes"
+                            markSessionBroken(message, BrokenReasonCode.USB_IO_ERROR, cause = error)
+                            return TransferResult(false, message = message, bytesTransferred = totalSent + offset)
+                        }
                         val elapsedUs = (System.nanoTime() - callStartedNs) / 1_000L
                         onLogVerbose(
                             "[fastboot-data-diag] mode=bulkTransfer offset=${totalSent + offset} " +
@@ -1740,7 +1675,7 @@ class FastbootProtocol(
                     }
                     totalSent += read
 
-                    val now = System.currentTimeMillis()
+                    val now = android.os.SystemClock.elapsedRealtime()
                     val progress = dataProgressPercent(totalSent, totalBytes)
                     val elapsedMs = (now - startedMs).coerceAtLeast(1L)
                     val avgBytesPerSec = (totalSent * 1000.0) / elapsedMs.toDouble()
@@ -1751,11 +1686,7 @@ class FastbootProtocol(
                         progress >= lastUiProgress + DiagnosticLogPolicy.uiProgressStepPercent() ||
                         now - lastUiUpdateMs >= DiagnosticLogPolicy.uiProgressIntervalMs()
                     if (shouldUpdateUi) {
-                        onProgress(
-                            progress,
-                            "${formatBytes(totalSent)} / ${formatBytes(totalBytes)}  ·  " +
-                                "avg ${formatBytesPerSecond(avgBytesPerSec)}  ·  ETA ${formatDuration(etaMs)}"
-                        )
+                        onProgress(NativeTransferProgress.calculate(totalSent, totalBytes, elapsedMs))
                         lastUiProgress = progress
                         lastUiUpdateMs = now
                     }
@@ -1774,14 +1705,15 @@ class FastbootProtocol(
                 }
             }
         } catch (e: Exception) {
-            val message = "Sync file-transfer error: ${e.message ?: e.javaClass.simpleName}"
-            markSessionBroken(message)
+            val message = "Fastboot sync DATA transfer failed: ${e.message ?: e.javaClass.simpleName}"
+            onLogVerbose(e.stackTraceToString())
+            markSessionBroken(message, reportTransportIncident = false)
             return TransferResult(false, message = message, bytesTransferred = totalSent)
         }
 
         if (totalSent != totalBytes) {
             val message = "Sync transfer ended before the end of the file (${formatBytes(totalSent)}/${formatBytes(totalBytes)})"
-            markSessionBroken(message)
+            markSessionBroken(message, reportTransportIncident = false)
             return TransferResult(false, message = message, bytesTransferred = totalSent)
         }
         onLog("✅ Sync-transfer completed: ${formatBytes(totalSent)}")
@@ -1803,7 +1735,9 @@ class FastbootProtocol(
         val queued = try {
             request.queue(buffer)
         } catch (e: Exception) {
+            onLogVerbose("UsbRequest.queue: ${e.stackTraceToString()}")
             return DataOutResult(
+                cancelled = cancelled,
                 message = "UsbRequest.queue exception: ${throwableSummary(e)}, offset=$absoluteOffset, " +
                     "requested=$requested, $endpointInfo"
             )
@@ -1817,9 +1751,11 @@ class FastbootProtocol(
         val completed = try {
             conn.requestWait(DATA_REQUEST_WATCHDOG_MS)
         } catch (e: Exception) {
+            onLogVerbose("UsbRequest.requestWait: ${e.stackTraceToString()}")
             request.cancel()
             val elapsedUs = (System.nanoTime() - queuedAt) / 1_000L
             return DataOutResult(
+                cancelled = cancelled,
                 message = "UsbRequest.requestWait exception: ${throwableSummary(e)}, offset=$absoluteOffset, " +
                     "requested=$requested, elapsed=${formatMicros(elapsedUs)}, watchdog=${DATA_REQUEST_WATCHDOG_MS}ms, $endpointInfo"
             )
@@ -1916,7 +1852,7 @@ class FastbootProtocol(
     }
 
     private fun formatBytes(bytes: Long): String {
-        val units = arrayOf("B", "KB", "MB", "GB")
+        val units = arrayOf("B", "KiB", "MiB", "GiB")
         var value = bytes.toDouble()
         var unit = 0
         while (value >= 1024.0 && unit < units.lastIndex) {
@@ -1943,7 +1879,7 @@ class FastbootProtocol(
         runCatching { activeDataRequest?.cancel() }
         val nativeCancelRequested = NativeUsbfsBackend.cancelActiveTransfer()
         if (!wasCancelled && nativeCancelRequested) {
-            onLog("⏳ Native USBFS cancellation requested. Finishing pending URB through DISCARDURB → REAP; USB session remains active until cleanup actually completes.")
+            reportSessionDetail("⏳ Native USBFS cancellation requested. Finishing pending URB through DISCARDURB → REAP; USB session remains active until cleanup actually completes.")
         }
     }
 
@@ -1953,15 +1889,33 @@ class FastbootProtocol(
      * deliberately deferred; the owner must await native idle and call again.
      */
     fun disconnect(): Boolean {
+        rebootDetach.retire()
         cancel()
-        if (!closeUsbTransport()) {
-            if (sessionState != SessionState.CLOSED) sessionState = SessionState.BROKEN
-            cachedDiagnostics = null
+        // Read-only UI preview/getvar work is not a service operation. It too may still
+        // own a blocking Java bulkTransfer, even with no native URBs and no service job.
+        // Called on the transport worker; the broadcast/UI thread never waits for this lock.
+        val drained = try {
+            transactionLock.tryLock(10, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (!drained) {
+            onLogVerbose("USB close deferred: outstanding Fastboot transaction did not return")
             return false
         }
-        sessionState = SessionState.CLOSED
-        cachedDiagnostics = null
-        return true
+        try {
+            if (!closeUsbTransport()) {
+                if (sessionState != SessionState.CLOSED) sessionState = SessionState.BROKEN
+                cachedDiagnostics = null
+                return false
+            }
+            sessionState = SessionState.CLOSED
+            cachedDiagnostics = null
+            return true
+        } finally {
+            transactionLock.unlock()
+        }
     }
 
     private fun closeUsbTransport(): Boolean {
@@ -1971,7 +1925,7 @@ class FastbootProtocol(
                 nativeTransferActive = nativeState.nativeTransferActive
             )
         ) {
-            onLog(
+            reportSessionDetail(
                 "⏳ UsbDeviceConnection close deferred: Native USBFS is still running " +
                     "DISCARDURB → REAP. Interface and file descriptor remain open until drain is confirmed."
             )
@@ -1990,7 +1944,7 @@ class FastbootProtocol(
 
     private fun ensureSessionReady(operation: String): Boolean {
         if (sessionState == SessionState.BROKEN || sessionState == SessionState.CLOSED) {
-            onLog("⛔ Command blocked: Fastboot session $sessionState. Device must re-enter Fastboot.")
+            reportSessionDetail("⛔ Command blocked: Fastboot session $sessionState. Device must re-enter Fastboot.")
             return false
         }
         if (!isConnected) {
@@ -2002,26 +1956,43 @@ class FastbootProtocol(
             return false
         }
         if (cancelled) {
-            onLog("⚠️ Operation cancelled before sending the command: $operation")
+            reportSessionDetail("⚠️ Operation cancelled before sending the command: $operation")
             return false
         }
         return true
     }
 
-    private fun markSessionBroken(reason: String) {
+    private fun reportSessionDetail(message: String) {
+        if (onSessionFailure == null) onLog(message) else onLogVerbose(message)
+    }
+
+    private fun markSessionBroken(
+        reason: String,
+        code: BrokenReasonCode = classifyBrokenReason(reason),
+        commandMayHaveRun: Boolean = sessionState == SessionState.COMMAND_SENT ||
+            sessionState == SessionState.AWAITING_COMMAND_FINAL,
+        reportTransportIncident: Boolean = true,
+        cause: Throwable? = null
+    ) {
         if (sessionState == SessionState.CLOSED) return
         if (sessionState != SessionState.BROKEN) {
-            lastBrokenReasonCode = classifyBrokenReason(reason)
+            lastBrokenReasonCode = code
+            // Publish before finishing the operation so a concurrent owner can
+            // correlate the failure even if its completion races the callback.
+            val incident = if (!reportTransportIncident || code == BrokenReasonCode.USER_CANCELLED_DURING_DATA) null
+                else SessionFailure(code, commandMayHaveRun, cause)
+            sessionFailure = incident
             lastBrokenReason = reason.take(700)
             sessionState = SessionState.BROKEN
             cachedDiagnostics = null
-            onLog("⛔ FASTBOOT SESSION BROKEN [${lastBrokenReasonCode.name}]: $reason")
+            reportSessionDetail("⛔ FASTBOOT SESSION BROKEN [${lastBrokenReasonCode.name}]: $reason")
             val closed = closeUsbTransport()
             if (closed) {
-                onLog("⛔ USB connection is closed. New commands are blocked until the target device fully re-enters Fastboot.")
+                reportSessionDetail("⛔ USB connection is closed. New commands are blocked until the target device fully re-enters Fastboot.")
             } else {
-                onLog("⛔ New commands are blocked. Physical USB close will be performed only after confirmed Native USBFS drain.")
+                reportSessionDetail("⛔ New commands are blocked. Physical USB close will be performed only after confirmed Native USBFS drain.")
             }
+            if (incident != null) onSessionFailure?.invoke(incident)
         }
     }
 
@@ -2030,17 +2001,17 @@ class FastbootProtocol(
         val lower = reason.lowercase(Locale.US)
         return when {
             "initial" in lower && ("handshake" in lower || "getvar:product" in lower) -> BrokenReasonCode.FIRST_RESPONSE_TIMEOUT
-            "cancel" in lower || "cancel" in lower -> BrokenReasonCode.USER_CANCELLED_DURING_DATA
+            "cancel" in lower -> BrokenReasonCode.USER_CANCELLED_DURING_DATA
             "native usbfs" in lower || "urb" in lower -> BrokenReasonCode.NATIVE_USBFS_FAILURE
             "short write" in lower || "ambiguous" in lower || ("sent" in lower && "/" in lower) -> BrokenReasonCode.SHORT_WRITE
             "short read" in lower -> BrokenReasonCode.SHORT_READ
             FastbootTerminalWaitPolicy.isUnansweredTerminalCommand(reason) ||
                 "read failed" in lower || "response timeout" in lower || "wait" in lower -> BrokenReasonCode.USB_IN_TIMEOUT
             "write" in lower || "out" in lower -> BrokenReasonCode.USB_OUT_TIMEOUT
-            "disconnect" in lower || "disconnect" in lower || "left the bus" in lower -> BrokenReasonCode.DEVICE_DISCONNECTED
-            "interface" in lower || "interface" in lower -> BrokenReasonCode.INTERFACE_LOST
+            "disconnect" in lower || "left the bus" in lower -> BrokenReasonCode.DEVICE_DISCONNECTED
+            "interface" in lower -> BrokenReasonCode.INTERFACE_LOST
             "unknown response" in lower || "unexpected" in lower -> BrokenReasonCode.UNEXPECTED_RESPONSE
-            "state" in lower || "state" in lower || "unfinished" in lower -> BrokenReasonCode.INVALID_STATE
+            "state" in lower || "unfinished" in lower -> BrokenReasonCode.INVALID_STATE
             "protocol" in lower || "sync" in lower -> BrokenReasonCode.PROTOCOL_DESYNC
             else -> BrokenReasonCode.UNKNOWN
         }
@@ -2059,6 +2030,8 @@ class FastbootProtocol(
             return false
         }
 
+        // Fail closed after a detach, including the small window before the teardown job runs.
+        if (!rebootDetach.start()) return false
         val sequence = lastCommandSequence + 1L
         val callStartedNs = System.nanoTime()
         lastResponseCompletedNs?.let { previousResponseNs ->
@@ -2068,7 +2041,14 @@ class FastbootProtocol(
             )
         }
 
-        val sent = bulkWrite(cmdBytes, 0, cmdBytes.size, timeout)
+        val sent = try {
+            bulkWrite(cmdBytes, 0, cmdBytes.size, timeout)
+        } catch (error: RuntimeException) {
+            onLogVerbose("Fastboot USB command OUT: ${error.stackTraceToString()}")
+            markSessionBroken("Fastboot USB command OUT failed", BrokenReasonCode.USB_IO_ERROR,
+                commandMayHaveRun = true, cause = error)
+            return false
+        }
         val completedNs = System.nanoTime()
         val elapsedUs = (completedNs - callStartedNs).coerceAtLeast(0L) / 1_000L
         onLogVerbose(
@@ -2077,8 +2057,8 @@ class FastbootProtocol(
         )
         if (sent != cmdBytes.size) {
             val message = "Command send was ambiguous: $sent/${cmdBytes.size} bytes, elapsed=${formatMicros(elapsedUs)}"
-            onLog("ERROR: $message")
-            markSessionBroken(message)
+            reportSessionDetail("ERROR: $message")
+            markSessionBroken(message, BrokenReasonCode.SHORT_WRITE, commandMayHaveRun = true)
             return false
         }
 
@@ -2105,7 +2085,13 @@ class FastbootProtocol(
         // FIX: буфер 1024 байт — покрывает USB HS/SS пакеты и длинные INFO-строки
         val buffer = ByteArray(1024)
         val startedNs = System.nanoTime()
-        val bytesRead = conn.bulkTransfer(input, buffer, buffer.size, timeoutMs)
+        val bytesRead = try {
+            conn.bulkTransfer(input, buffer, buffer.size, timeoutMs)
+        } catch (error: RuntimeException) {
+            onLogVerbose("Fastboot USB response IN: ${error.stackTraceToString()}")
+            markSessionBroken("Fastboot USB response IN failed", BrokenReasonCode.USB_IO_ERROR, cause = error)
+            throw error
+        }
         val completedNs = System.nanoTime()
         val elapsedUs = (completedNs - startedNs).coerceAtLeast(0L) / 1_000L
         val command = lastCommandName ?: "none"
@@ -2122,11 +2108,16 @@ class FastbootProtocol(
             return null
         }
 
-        val raw = String(buffer, 0, bytesRead, Charsets.US_ASCII).replace("\u0000", "").trim()
-        val packet = if (raw.length < 4) {
-            FastbootPacket("UNKNOWN", raw, raw)
-        } else {
-            FastbootPacket(raw.take(4), raw.drop(4).trim(), raw)
+        // A terminal status is the first four wire bytes, not a string produced by
+        // stripping whitespace or NULs from an arbitrary vendor response. Only clean
+        // padding in the payload. This still supports peers that pad their data to a USB packet.
+        val wire = String(buffer, 0, bytesRead, Charsets.US_ASCII)
+        val raw = wire.replace("\u0000", "").trim()
+        val packet = if (bytesRead < 4) FastbootPacket("UNKNOWN", raw, raw)
+            else FastbootPacket(wire.take(4), wire.drop(4).replace("\u0000", "").trim(), raw)
+        if (packet.type == "OKAY" && sessionState == SessionState.AWAITING_COMMAND_FINAL) {
+            // Publish at wire decode, before logging/callbacks can yield to the detach receiver.
+            rebootDetach.accepted(command)
         }
         val roundTripUs = lastCommandSentNs?.let { ((completedNs - it).coerceAtLeast(0L)) / 1_000L } ?: -1L
         onLogVerbose(
@@ -2152,7 +2143,7 @@ class FastbootProtocol(
                 else           -> onLog("⚠️ Unknown Fastboot response: ${packet.raw}")
             }
         }
-        onLog("⚠️ Operation cancelled by user")
+        reportSessionDetail("⚠️ Operation cancelled by user")
         return null
     }
 
@@ -2175,7 +2166,7 @@ class FastbootProtocol(
             val elapsed = System.currentTimeMillis() - startTime
             if (elapsed >= maxTotalTimeMs) {
                 val message = "Wait limit exceeded (${maxTotalTimeMs / 1000} sec) in state $sessionState"
-                onLog("❌ $message")
+                reportSessionDetail("❌ $message")
                 markSessionBroken(message)
                 return null
             }
@@ -2197,7 +2188,7 @@ class FastbootProtocol(
                 else           -> onLog("⚠️ Unknown response: ${packet.raw}")
             }
         }
-        onLog("⚠️ Operation cancelled by user")
+        reportSessionDetail("⚠️ Operation cancelled by user")
         return null
     }
 
@@ -2211,7 +2202,7 @@ class FastbootProtocol(
                 else                   -> onLog("⚠️ Unknown Fastboot response: ${packet.raw}")
             }
         }
-        onLog("⚠️ Operation cancelled by user")
+        reportSessionDetail("⚠️ Operation cancelled by user")
         return null
     }
 
@@ -2409,9 +2400,11 @@ class FastbootProtocol(
         for (variant in variants) {
             val prefix = "$variant:"
             if (cleaned.startsWith(prefix, ignoreCase = true)) {
-                return cleaned.substringAfter(':').trim().ifBlank { null }
+                return cleaned.substring(prefix.length).trim().ifBlank { null }
             }
         }
+        // A label for another partition is not size evidence for this one.
+        if (name.startsWith("partition-size:")) return cleaned.ifBlank { null }
         return cleaned.substringAfter(':', cleaned).trim().ifBlank { null }
     }
 
@@ -2424,17 +2417,9 @@ class FastbootProtocol(
         return normalized
     }
 
-    private fun isLogicalPartitionManagementCommand(command: String): Boolean {
-        val clean = command.trim().lowercase()
-        return clean.startsWith("create-logical-partition:") ||
-            clean.startsWith("delete-logical-partition:") ||
-            clean.startsWith("resize-logical-partition:") ||
-            clean.startsWith("update-super:")
-    }
-
     private fun fetchChunk(command: String, out: java.io.OutputStream, alreadyFetched: Long, totalSize: Long, expectedChunkBytes: Long?): Long? {
         if (!writeCommand(command, 5000)) {
-            onLog("ERROR: Failed to send command $command")
+            if (sessionFailure != null) reportSessionDetail("ERROR: Failed to send command $command") else onLog("ERROR: Failed to send command $command")
             return null
         }
         val dataPacket = readUntilDataOrFinal(10000) ?: return null
@@ -2469,9 +2454,17 @@ class FastbootProtocol(
             // консервативный 16 KiB compatibility-read. Это не связано с
             // асинхронным UsbRequest DATA OUT transport прошивки.
             val toRead = minOf(buffer.size.toLong(), expectedBytes - received, 16384L).toInt()
-            val bytesRead = conn.bulkTransfer(input, buffer, toRead, 10000)
+            val bytesRead = try {
+                conn.bulkTransfer(input, buffer, toRead, 10000)
+            } catch (error: RuntimeException) {
+                onLogVerbose("Fastboot USB fetch IN at $received: ${error.stackTraceToString()}")
+                markSessionBroken("Fastboot fetch IN failed ($received/$expectedBytes bytes)",
+                    BrokenReasonCode.USB_IO_ERROR, commandMayHaveRun = false, cause = error)
+                return false
+            }
             if (bytesRead <= 0) {
-                onLog("❌ ERROR fetch: raw data read timeout/failure ($received/$expectedBytes bytes)")
+                markSessionBroken("Fastboot fetch IN failed ($received/$expectedBytes bytes)",
+                    BrokenReasonCode.SHORT_READ, commandMayHaveRun = false)
                 return false
             }
             out.write(buffer, 0, bytesRead)
@@ -2488,7 +2481,7 @@ class FastbootProtocol(
             }
         }
         if (cancelled) {
-            onLog("⚠️ Fetch cancelled by user")
+            reportSessionDetail("⚠️ Fetch cancelled by user")
             return false
         }
         return true

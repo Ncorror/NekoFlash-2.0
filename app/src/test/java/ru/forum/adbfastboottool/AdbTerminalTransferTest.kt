@@ -79,6 +79,23 @@ class AdbTerminalTransferTest {
         assertEquals(File(workspace, "local file.txt"), field(explicitAction, "localFile"))
     }
 
+    @Test fun shellUnwrapsOneScriptArgumentOnlyAfterSelectingTheRedirectionSide() {
+        val script = "for i in 1 2; do echo \"\$i\"; done"
+        val wrapped = "'$script'"
+        assertEquals(script, field(parse("shell $wrapped"), "command"))
+        assertEquals(script, field(parse("shell $script"), "command"))
+        val device = parse("shell 'echo data > /sdcard/device.txt'")
+        assertEquals("echo data > /sdcard/device.txt", field(device, "command"))
+        assertEquals(null, field(device, "redirect"))
+        val local = parse("shell $wrapped > 'local output.txt'")
+        assertEquals(script, field(local, "command"))
+        assertEquals(File(workspace, "local output.txt"), (field(local, "redirect") as AdbProtocol.ShellRedirect).target)
+        val mixed = "printf '%s' \"two words\""
+        assertEquals(mixed, field(parse("shell $mixed"), "command"))
+        assertEquals("", field(parse("shell"), "command"))
+        assertEquals(":", field(parse("shell \"\""), "command"))
+    }
+
     private fun parse(command: String): Any = requireNotNull(
         MainActivity::class.java.getDeclaredMethod("parseAdbCommand", String::class.java)
             .apply { isAccessible = true }.invoke(activity, command)

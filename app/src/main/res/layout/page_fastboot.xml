@@ -1,44 +1,61 @@
 <?xml version='1.0' encoding='utf-8'?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/containerFastboot" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone" android:paddingStart="10dp" android:paddingEnd="10dp">
-  <LinearLayout android:id="@+id/flashWorkflowSectionButtons" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="@dimen/flash_section_margin_top" android:layout_marginBottom="@dimen/flash_section_margin_bottom">
+  <LinearLayout android:id="@+id/flashWorkflowSectionButtons" android:baselineAligned="false" android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="@dimen/flash_section_margin_top" android:layout_marginBottom="@dimen/flash_section_margin_bottom">
     <com.google.android.material.button.MaterialButton android:id="@+id/btnFastbootSectionQuick" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:text="@string/flash_rev7_quick" android:textSize="14sp" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" android:minHeight="48dp" android:minWidth="0dp" android:paddingLeft="4dp" android:paddingRight="4dp" android:fontFamily="sans-serif-condensed" android:letterSpacing="0" android:insetLeft="0dp" android:insetRight="0dp" android:paddingStart="2dp" android:paddingEnd="2dp" android:stateListAnimator="@null" android:elevation="0dp" app:cornerRadius="12dp" android:insetTop="0dp" android:insetBottom="0dp" android:textStyle="bold" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnFastbootSectionMass" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="0dp" android:text="@string/flash_rev7_mass" android:textSize="14sp" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" android:minHeight="48dp" android:minWidth="0dp" android:paddingLeft="4dp" android:paddingRight="4dp" android:fontFamily="sans-serif-condensed" android:letterSpacing="0" android:insetLeft="0dp" android:insetRight="0dp" android:paddingStart="2dp" android:paddingEnd="2dp" android:stateListAnimator="@null" android:elevation="0dp" app:cornerRadius="12dp" android:insetTop="0dp" android:insetBottom="0dp" android:textStyle="bold" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnFastbootSectionTools" android:visibility="gone" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="3dp" android:text="@string/flash_rev7_tools" android:textSize="12sp" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" android:minHeight="48dp" android:minWidth="0dp" android:paddingLeft="4dp" android:paddingRight="4dp" android:fontFamily="sans-serif-condensed" android:letterSpacing="0" android:insetLeft="0dp" android:insetRight="0dp" android:paddingStart="2dp" android:paddingEnd="2dp" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnFastbootSectionMass" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.1" android:layout_marginEnd="6dp" android:text="@string/flash_rev7_mass" android:textSize="14sp" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" android:minHeight="48dp" android:minWidth="0dp" android:paddingLeft="4dp" android:paddingRight="4dp" android:fontFamily="sans-serif-condensed" android:letterSpacing="0" android:insetLeft="0dp" android:insetRight="0dp" android:paddingStart="2dp" android:paddingEnd="2dp" android:stateListAnimator="@null" android:elevation="0dp" app:cornerRadius="12dp" android:insetTop="0dp" android:insetBottom="0dp" android:textStyle="bold" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnFastbootSectionTools" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.5" android:layout_marginEnd="0dp" android:text="@string/flash_rev7_tools" android:textSize="14sp" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" android:minHeight="48dp" android:minWidth="0dp" android:paddingLeft="4dp" android:paddingRight="4dp" android:fontFamily="sans-serif-condensed" android:letterSpacing="0" android:insetLeft="0dp" android:insetRight="0dp" android:paddingStart="2dp" android:paddingEnd="2dp" android:stateListAnimator="@null" android:elevation="0dp" app:cornerRadius="12dp" android:insetTop="0dp" android:insetBottom="0dp" android:textStyle="bold" />
   </LinearLayout>
   <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
     <ScrollView android:id="@+id/fastbootQuickSection" android:layout_width="match_parent" android:layout_height="match_parent" android:overScrollMode="ifContentScrolls" android:fillViewport="true" android:visibility="visible">
       <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
-          android:background="@drawable/bg_connection_dialog" android:padding="12dp">
-        <TextView android:id="@+id/tvQuickHeading" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_quick_header" android:textColor="@color/text_secondary" android:textSize="12sp" android:padding="4dp" />
-        <TextView android:id="@+id/tvQuickPartitionLabel" android:labelFor="@id/spinQuickPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_partition_label" android:textColor="@color/text_primary" android:textSize="14sp" android:padding="4dp" android:textStyle="bold" />
-        <Spinner android:id="@+id/spinQuickPartition" android:spinnerMode="dropdown" android:popupBackground="@drawable/bg_connection_dialog" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:minHeight="48dp" />
-        <EditText android:id="@+id/edQuickManualPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_manual_hint" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="text" android:singleLine="true" android:padding="10dp" android:visibility="gone" android:minHeight="48dp" android:importantForAutofill="no" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:padding="4dp" android:text="@string/panel_flash_image"
-            android:textSize="14sp" android:textColor="@color/text_primary" android:textStyle="bold" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnQuickSelectImage" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/flash_rev7_choose_image" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:strokeWidth="1dp" app:strokeColor="@color/stroke" app:iconTint="@color/accent" android:minHeight="48dp" android:insetTop="0dp" android:insetBottom="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" app:icon="@drawable/ic_device_folder" />
-        <TextView android:id="@+id/tvQuickSelectedImage" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_no_image" android:textColor="@color/text_secondary" android:textSize="13sp" android:padding="4dp" android:textIsSelectable="true" android:layout_marginTop="2dp" />
-        <TextView android:id="@+id/tvQuickSlotLabel" android:labelFor="@id/spinQuickSlot" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_slot_label" android:textColor="@color/text_primary" android:textSize="14sp" android:padding="4dp" android:textStyle="bold" android:layout_marginTop="6dp" />
-        <Spinner android:id="@+id/spinQuickSlot" android:spinnerMode="dropdown" android:popupBackground="@drawable/bg_connection_dialog" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:minHeight="48dp" />
-        <TextView android:id="@+id/tvQuickTarget" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_target_unselected" android:textColor="@color/text_secondary" android:textSize="13sp" android:padding="10dp" android:textIsSelectable="true" android:background="@drawable/bg_panel_inset" android:layout_marginTop="8dp" />
+          android:padding="12dp">
+        <TextView android:id="@+id/tvQuickHeading" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="20sp" android:textStyle="bold" android:layout_marginBottom="6dp" android:text="@string/flash_rev7_quick_header" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnQuickSlot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:minHeight="52dp"
+            android:text="@string/flash_rev7_slot_label"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/bg_card"
+            app:cornerRadius="12dp"
+            app:strokeColor="@color/accent"
+            app:strokeWidth="1dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" app:icon="@drawable/ic_panel_layers" app:iconTint="@color/accent" />
+        <TextView android:id="@+id/tvQuickPartitionLabel" android:labelFor="@id/spinQuickPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_partition_label" android:textSize="14sp" android:textColor="@color/text_secondary" android:layout_marginTop="6dp" />
+        <Spinner android:id="@+id/spinQuickPartition" android:spinnerMode="dropdown" android:popupBackground="@drawable/bg_connection_dialog" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:layout_marginTop="6dp" android:background="@drawable/bg_flash_choice" />
+        <EditText android:id="@+id/edQuickManualPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_manual_hint" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="textNoSuggestions" android:imeOptions="actionDone|flagNoExtractUi" android:singleLine="true" android:padding="10dp" android:visibility="gone" android:minHeight="48dp" android:importantForAutofill="no" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="12dp">
+          <com.google.android.material.button.MaterialButton android:id="@+id/btnQuickSelectImage" android:ellipsize="middle" android:singleLine="true" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/flash_rev7_choose_image" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:strokeWidth="1dp" app:strokeColor="@color/stroke" app:iconTint="@color/accent" android:minHeight="48dp" android:insetTop="0dp" android:insetBottom="0dp" app:iconSize="20dp" app:iconPadding="8dp" app:icon="@drawable/ic_device_folder" android:gravity="start|center_vertical" app:iconGravity="end" android:paddingStart="12dp" android:paddingEnd="12dp" android:textStyle="bold" />
+          <ImageButton android:id="@+id/btnQuickClearImage" style="@style/NekoFileClearButton"
+              android:contentDescription="@string/file_clear_selection" android:visibility="gone" />
+        </LinearLayout>
+        <TextView android:id="@+id/tvQuickSelectedImage" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_no_image" android:textColor="@color/text_secondary" android:textSize="13sp" android:padding="4dp" android:textIsSelectable="true" android:layout_marginTop="2dp" android:visibility="gone" />
+        <TextView android:id="@+id/tvQuickTarget" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_target_unselected" android:textColor="@color/text_secondary" android:textSize="13sp" android:padding="10dp" android:textIsSelectable="true" android:background="@drawable/bg_panel_inset" android:layout_marginTop="8dp" android:visibility="gone" />
         <com.google.android.material.button.MaterialButton android:id="@+id/btnQuickExecute" android:enabled="false" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_flash" android:textAllCaps="false" android:textColor="@color/nf_primary_action_text" app:backgroundTint="@color/nf_primary_action_background" app:cornerRadius="12dp" android:minHeight="52dp" android:textSize="15sp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" android:insetTop="0dp" android:insetBottom="0dp" app:icon="@drawable/ic_nav_flash" app:iconTint="@color/nf_primary_action_text" android:textStyle="bold" />
         <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/stroke" android:layout_marginVertical="8dp" />
-        <TextView android:id="@+id/tvQuickDeviceTools" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_device_control" android:textColor="@color/text_primary" android:textSize="14sp" android:padding="4dp" android:textStyle="bold" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnQuickReboot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/flash_rev7_reboot" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:strokeWidth="1dp" app:strokeColor="@color/stroke" app:iconTint="@color/accent" android:minHeight="48dp" android:insetTop="0dp" android:insetBottom="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" app:icon="@drawable/ic_panel_reboot" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnQuickReboot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/flash_rev7_reboot" android:textAllCaps="false" android:textColor="@color/text_primary" app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:strokeColor="@color/stroke" app:iconTint="@color/accent" android:minHeight="48dp" android:insetTop="0dp" android:insetBottom="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" app:icon="@drawable/ic_panel_reboot" app:backgroundTint="@android:color/transparent" app:strokeWidth="0dp" />
       </LinearLayout>
     </ScrollView>
     <ScrollView android:id="@+id/fastbootToolsSection" android:layout_width="match_parent" android:layout_height="match_parent" android:overScrollMode="ifContentScrolls" android:fillViewport="true" android:visibility="gone">
       <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
+        <include layout="@layout/panel_sparse" />
+        <!-- Legacy Fastboot commands remain unavailable, as before the converter. -->
+        <LinearLayout android:id="@+id/legacyFastbootTools" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
         <TextView android:id="@+id/tvFastbootToolsHeading" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_tools_header" android:textColor="@color/text_secondary" android:textSize="12sp" android:padding="8dp" />
         <com.google.android.material.button.MaterialButton android:id="@+id/btnShowInfo" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_info" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
         <LinearLayout android:id="@+id/toolBlockInfo" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="visible" android:padding="12dp">
-          <EditText android:id="@+id/edGetvarKey" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_getvar_key" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="text" android:singleLine="true" android:padding="10dp" android:visibility="visible" android:importantForAutofill="no" />
+          <EditText android:id="@+id/edGetvarKey" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_getvar_key" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="textNoSuggestions" android:imeOptions="actionDone|flagNoExtractUi" android:singleLine="true" android:padding="10dp" android:visibility="visible" android:importantForAutofill="no" />
           <com.google.android.material.button.MaterialButton android:id="@+id/btnToolGetvar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_getvar" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
           <com.google.android.material.button.MaterialButton android:id="@+id/btnToolInventory" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_inventory" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
         </LinearLayout>
         <com.google.android.material.button.MaterialButton android:id="@+id/btnShowPartitions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_parts" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
         <LinearLayout android:id="@+id/toolBlockPartitions" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" android:padding="12dp">
-          <EditText android:id="@+id/edToolPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_manual_hint" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="text" android:singleLine="true" android:padding="10dp" android:visibility="visible" android:importantForAutofill="no" />
+          <EditText android:id="@+id/edToolPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_manual_hint" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="textNoSuggestions" android:imeOptions="actionDone|flagNoExtractUi" android:singleLine="true" android:padding="10dp" android:visibility="visible" android:importantForAutofill="no" />
           <com.google.android.material.button.MaterialButton android:id="@+id/btnToolErase" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_erase" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
           <com.google.android.material.button.MaterialButton android:id="@+id/btnToolBoot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_boot" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
           <com.google.android.material.button.MaterialButton android:id="@+id/btnToolFormat" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/rev21_format" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
@@ -50,33 +67,43 @@
         </LinearLayout>
         <com.google.android.material.button.MaterialButton android:id="@+id/btnShowDynamic" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_dynamic" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
         <LinearLayout android:id="@+id/toolBlockDynamic" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" android:padding="12dp">
-          <EditText android:id="@+id/edToolLogicalPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_manual_hint" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="text" android:singleLine="true" android:padding="10dp" android:visibility="visible" android:importantForAutofill="no" />
+          <EditText android:id="@+id/edToolLogicalPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_manual_hint" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="textNoSuggestions" android:imeOptions="actionDone|flagNoExtractUi" android:singleLine="true" android:padding="10dp" android:visibility="visible" android:importantForAutofill="no" />
           <com.google.android.material.button.MaterialButton android:id="@+id/btnToolInspectLogical" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/flash_rev7_inspect_logical" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_elevated" app:cornerRadius="12dp" />
           <TextView android:id="@+id/tvToolDynamicNotice" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_dynamic_notice" android:textColor="@color/text_secondary" android:textSize="12sp" android:padding="8dp" />
         </LinearLayout>
+        </LinearLayout>
       </LinearLayout>
     </ScrollView>
-    <LinearLayout android:id="@+id/fastbootMassSection" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone" android:paddingStart="6dp" android:paddingEnd="6dp">
+    <LinearLayout android:id="@+id/fastbootMassSection" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone" android:paddingStart="12dp" android:paddingEnd="12dp">
+      <LinearLayout android:id="@+id/massQueueTitleBar"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:baselineAligned="false"
+          android:gravity="center_vertical"
+          android:orientation="horizontal">
+        <TextView android:id="@+id/tvMassHeading" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/flash_rev7_mass_header" android:textColor="@color/text_primary" android:textStyle="bold" android:textSize="20sp" android:padding="4dp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMassPreview"
+            style="@style/Widget.NekoFlash.SecondaryAction"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/mass_flash_preview_button"
+            android:visibility="gone" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnMassClearQueue"
+            style="@style/Widget.NekoFlash.QueueArrow" android:layout_width="48dp" android:layout_height="48dp"
+            android:layout_marginStart="6dp" android:contentDescription="@string/stage5_mass_clear"
+            android:tooltipText="@string/stage5_mass_clear" app:icon="@drawable/ic_panel_trash"
+            android:visibility="gone" />
+      </LinearLayout>
       <!-- Keep the flashing slot visible even when the image queue scrolls. -->
       <LinearLayout
           android:id="@+id/massFlashSlotSelection"
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
           android:orientation="vertical"
-          android:paddingTop="6dp"
-          android:paddingBottom="8dp">
-        <TextView
-            android:id="@+id/tvMassSlotLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="4dp"
-            android:text="@string/mass_flash_slot_title"
-            android:textColor="@color/accent"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            android:labelFor="@id/btnMassSlot" />
+          android:paddingTop="2dp"
+          android:paddingBottom="6dp">
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnMassSlot"
             android:layout_width="match_parent"
@@ -117,6 +144,9 @@
             android:textSize="15sp"
             app:backgroundTint="@color/nf_primary_action_background"
             app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" android:insetTop="0dp" android:insetBottom="0dp" app:icon="@drawable/ic_nav_flash" app:iconTint="@color/nf_primary_action_text" android:textStyle="bold" />
+        <View android:id="@+id/massRebootDivider" android:layout_width="match_parent"
+            android:layout_height="1dp" android:background="@color/stroke" android:layout_marginTop="8dp" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnMassReboot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/flash_rev7_reboot" android:textAllCaps="false" android:textColor="@color/text_primary" app:cornerRadius="12dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:strokeColor="@color/stroke" app:iconTint="@color/accent" android:minHeight="48dp" android:insetTop="0dp" android:insetBottom="0dp" app:iconSize="20dp" app:iconGravity="textStart" app:iconPadding="8dp" app:icon="@drawable/ic_panel_reboot" app:backgroundTint="@android:color/transparent" app:strokeWidth="0dp" />
       </LinearLayout>
     </LinearLayout>
   </FrameLayout>

@@ -11,6 +11,16 @@ import java.io.File
  * reports its actual length/encoding constraints to the importing operation.
  */
 internal object WorkspaceImportNaming {
+    /** A provider's label is not an output path. Preserve real names and ordinary
+     * spaces for source review, but neutralize separators and control/bidi characters. */
+    fun sourceDisplayName(name: String, fallback: String = "image"): String {
+        val safe = name.map { c ->
+            if (c == '/' || c == '\\' || Character.isISOControl(c) ||
+                Character.getType(c) == Character.FORMAT.toInt()) '_' else c
+        }.joinToString("").trim()
+        return safe.takeUnless { it.isBlank() || it == "." || it == ".." } ?: fallback
+    }
+
     fun sanitizeImportedFileName(name: String): String {
         val safe = name.trim()
             .replace(Regex("[\\\\/:*?\"<>|\\r\\n]+"), "_")

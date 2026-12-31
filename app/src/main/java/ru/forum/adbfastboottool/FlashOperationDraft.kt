@@ -68,6 +68,22 @@ object FlashOperationDraftPolicy {
         return draft.copy(items = list.toList(), revision = draft.revision + 1L)
     }
 
+    /** Change only the target of this exact row; the original source, size and order stay bound. */
+    internal fun retarget(draft: FlashOperationDraft, expected: FlashQueueDraftItem, target: String,
+                          allowReplace: Boolean): FlashOperationDraft {
+        val destination = normalizePartition(target) ?: return draft
+        if (expected !in draft.items || destination == expected.partition) return draft
+        if (!allowReplace && draft.items.any { it.partition == destination }) return draft
+        val next = draft.items.mapNotNull {
+            when {
+                it == expected -> it.copy(partition = destination)
+                it.partition == destination -> null
+                else -> it
+            }
+        }
+        return draft.copy(items = next, revision = draft.revision + 1)
+    }
+
     fun remove(draft: FlashOperationDraft, partition: String): FlashOperationDraft {
         if (draft.items.none { it.partition == partition }) return draft
         return draft.copy(items = draft.items.filterNot { it.partition == partition }, revision = draft.revision + 1L)

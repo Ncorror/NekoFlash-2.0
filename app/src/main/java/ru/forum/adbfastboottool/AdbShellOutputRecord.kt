@@ -22,6 +22,8 @@ internal class AdbShellOutputRecord(
     private val directory: File,
     mode: String,
     command: String,
+    private val sync: (FileOutputStream) -> Unit = { it.fd.sync() },
+    private val open: (File) -> FileOutputStream = { FileOutputStream(it, true) },
 ) : Closeable {
     private val token = UUID.randomUUID().toString()
     val stdoutFile: File = File(directory, "trace-adb-shell-$token-stdout.bin")
@@ -53,8 +55,11 @@ internal class AdbShellOutputRecord(
                 "status=IN_PROGRESS\n",
             Charsets.UTF_8
         )
-        stdout = FileOutputStream(stdoutFile, true)
-        stderr = FileOutputStream(stderrFile, true)
+        stdout = open(stdoutFile)
+        stderr = try { open(stderrFile) } catch (error: Throwable) {
+            try { stdout.close() } catch (closeError: Throwable) { error.addSuppressed(closeError) }
+            throw error
+        }
     }
 
     fun writeStdout(data: ByteArray) {
@@ -75,22 +80,36 @@ internal class AdbShellOutputRecord(
      */
     fun finish(exitCode: Int?, success: Boolean, captureText: Boolean): Pair<String, String> {
         if (!finished) {
-            stdout.fd.sync()
-            stderr.fd.sync()
-            stdout.close()
-            stderr.close()
+            // A failed sync/close must not leak the other descriptor. Record
+            // the first failure and attach any later errors without replacing it.
             finished = true
-            FileOutputStream(metadataFile, true).use { meta ->
-                meta.write(
-                    ("ended_at_ms=${System.currentTimeMillis()}\n" +
-                        "stdout_bytes=$stdoutBytes\n" +
-                        "stderr_bytes=$stderrBytes\n" +
-                        "exit_code=${exitCode?.toString() ?: "unknown"}\n" +
-                        "status=${if (success) "SUCCESS" else "FAILED_OR_INTERRUPTED"}\n"
-                    ).toByteArray(Charsets.UTF_8)
-                )
-                meta.fd.sync()
+            var failure: Throwable? = null
+            fun attempt(step: () -> Unit) {
+                try { step() } catch (error: Throwable) {
+                    val first = failure
+                    if (first == null) failure = error
+                    else if (first !== error) first.addSuppressed(error)
+                }
             }
+            attempt { sync(stdout) }
+            attempt { sync(stderr) }
+            attempt { stdout.close() }
+            attempt { stderr.close() }
+            val complete = success && failure == null
+            attempt {
+                FileOutputStream(metadataFile, true).use { meta ->
+                    meta.write(
+                        ("ended_at_ms=${System.currentTimeMillis()}\n" +
+                            "stdout_bytes=$stdoutBytes\n" +
+                            "stderr_bytes=$stderrBytes\n" +
+                            "exit_code=${exitCode?.toString() ?: "unknown"}\n" +
+                            "status=${if (complete) "SUCCESS" else "FAILED_OR_INTERRUPTED"}\n"
+                        ).toByteArray(Charsets.UTF_8)
+                    )
+                    meta.fd.sync()
+                }
+            }
+            failure?.let { throw it }
         }
         return if (captureText) {
             stdoutFile.readText(Charsets.UTF_8) to stderrFile.readText(Charsets.UTF_8)

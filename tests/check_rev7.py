@@ -23,6 +23,12 @@ def git_blob_sha(data):
 # extension is accepted below only with explicit admission, cancellation,
 # workspace isolation, and confirmation invariants asserted.
 vm_blob = git_blob_sha(raw_vm)
+# Only the optional conversion options and their forwarding change in this VM.
+if vm_blob == '92249045e4cc99073c3f44ab4df93d04db82ed91':
+    baseline = raw_vm.replace(b'workspace: File, sparse: Boolean = false, outputName: String? = null, image: ImageTask? = null)', b'workspace: File)', 1)
+    baseline = baseline.replace(b'workspaceImport.start(uri, workspace, sparse, outputName, image)', b'workspaceImport.start(uri, workspace)', 1)
+    vm_blob = git_blob_sha(baseline)
+    assert vm_blob == 'af70049f464786e62709e8ad5ff318be6f2443bf'
 
 
 # REV31 allows ONE exact raw-shell evidence directory argument in the ADB
@@ -73,7 +79,15 @@ reviewed_kotlin_warning_cleanup_vm_blob = '928a7fc2118ac8962fbd7d8700cc56d61c4b4
 reviewed_script_stabilization_vm_blob = '3292fcf7217904e8cab7250b29edda389451486f'
 native_device_shell_vm_blob = '3365c6ef56bcc35e2e3b67c300f7376757904856'
 # Includes the wireless result callback and session-bound browser navigation.
-terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
+# Beta1 P1: reviewed queue preflight, exact source pinning, service lifetime and transfer commit.
+p1_stabilized_vm_blob = 'ecf32138f5222abd01e0cb14a677bda73ecb4da4'
+# Stage 3: precise transport-operation receipts and localized failure routing; old guards still apply.
+stage3_vm_blob = '4c9763ee60c249b51afd16167cde7ac6f8be8826'
+# Stage 4: exact reviewed snapshot retains receipt, source, queue, and lifecycle guards.
+stage4_vm_blob = '766c497d5b1ccbcc5df966990e28ddc4f5bfef1e'
+# Stage 5: exact reviewed snapshot; all Stage 4 safety assertions remain active.
+stage5_vm_blob = '4ad5eb5233b91d55cc6aad4c04d389c39eac3d36'
+terminal_shell_local_workspace_vm_blobs = (p1_stabilized_vm_blob, stage3_vm_blob, stage4_vm_blob, stage5_vm_blob, 'c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
     # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
     '28fdb36c55273d63bd1426e663e9d4f60dcd7098',
     # App-localized terminal clear notice on Android 8–12. Verify the one-line delta too.
@@ -91,7 +105,14 @@ terminal_shell_local_workspace_vm_blobs = ('c0a2aae38657346749fd303f4652e8c98095
     # One-shot restart notice, shared serial selection and localized diagnostics.
     '8fbfd7a68a9a682d388d6dd30f737493d16b37d8',
     # Copy the startup journal once and deliver UI snapshots outside the writer lock.
-    '13491e14c06eb24a1c753e43b97bc904b9e78d93')
+    '13491e14c06eb24a1c753e43b97bc904b9e78d93',
+    # Track one-shot route/time and bind interrupts to the running owner.
+    '32720660c7df2395f020f456457a1d3cbee95e81',
+    # Local PTY prompt formatting and explicit missing-Bash result only.
+    'd7d61710e07fee3ce87484621d14b3eab4b6b87d',
+    # Wi-Fi reader EOF releases the current session. Preserve operation admission and USB errors.
+    'd709847e114fdd33fb94528c0c1766194b451ac2',
+    'af70049f464786e62709e8ad5ff318be6f2443bf')
 if vm_blob in ('763ba93f4c06a4dc9a1b9270e9c3dda980ab103d', '5ba21289cfd81415ef3a6e83231e37dc169913f5'):
     before = raw_vm.replace(b'        truncationNotice = { TerminalWelcomeMessage.truncated(application) },\n',
                             b'', 1)
@@ -128,8 +149,13 @@ terminal_shell_v2_vm_blobs = (
     *terminal_shell_local_workspace_vm_blobs,
 )
 if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_transport_vm_blob, rev55_recovery_transition_vm_blob, rev56_android_release_vm_blob, rev57_sideload_verdict_vm_blob, mi_unlock_diagnostics_vm_blob, mi_unlock_terminal_vm_blob, *shell_redirect_vm_blobs, *terminal_shell_v2_vm_blobs):
-    journal_body = vm.split('private fun logInternal(')[1].split('fun clearLog()')[0]
-    assert 'appendCompactMessageLocked(message, declaredLevel)' in journal_body
+    journal_body = vm.split('private fun logInternal(')[1].split('fun logFileOnly(')[0]
+    if vm_blob in (stage4_vm_blob, stage5_vm_blob):
+        assert 'appendCompactMessageLocked(message, declaredLevel, alreadyInResult)' in journal_body
+        assert 'operationPanelAlerts.record(activeServiceOperation?.id, message, classification.level, alreadyInResult)' in vm
+        assert 'appendRawToLogFile(formatLogLine(message))' in vm
+    else:
+        assert 'appendCompactMessageLocked(message, declaredLevel)' in journal_body
     assert 'if (duplicate)' not in journal_body
     assert 'recordDuplicateSuppressed()' not in journal_body
     if vm_blob in (rev52_admission_vm_blob, rev52_explicit_transport_vm_blob, rev55_recovery_transition_vm_blob, rev56_android_release_vm_blob, rev57_sideload_verdict_vm_blob, mi_unlock_diagnostics_vm_blob, mi_unlock_terminal_vm_blob, *shell_redirect_vm_blobs, *terminal_shell_v2_vm_blobs):
@@ -194,10 +220,10 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
             assert 'TerminalWelcomeMessage.build(application)' in vm
             assert 'internal fun logLocalTerminal(message: String) = log("> $message")' in vm
         elif vm_blob in terminal_shell_local_workspace_vm_blobs:
-            assert 'private val transcript = TerminalTranscript().apply {' in vm
+            assert 'val transcript = TerminalTranscript().apply {' in vm
             assert 'initialLines = emptyList<String>()' in vm
             assert 'line = if (explicitLocal) "local $command" else command' in vm
-            assert 'onShellOutput = { line -> logLocalTerminal("[Local] $line") }' in vm
+            assert 'onShellOutput = { line ->' in vm and 'logLocalTerminal("[Local] $line")' in vm
             assert 'output.lines.forEach { logLocalTerminal("[Local] $it") }' in vm
             assert 'TerminalWelcomeMessage.build(application)' in vm
             assert 'internal fun logLocalTerminal(message: String) = log("> $message")' in vm
@@ -210,7 +236,12 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         assert 'internal fun submitLocalTerminalScriptCommand(' in vm
         assert 'prepareFastbootSession = false' in vm
         assert 'requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT' in vm
-        assert 'localScriptExecutionActive' in vm and 'cancelActiveOperation()' in vm
+        if vm_blob in (p1_stabilized_vm_blob, stage3_vm_blob, stage4_vm_blob, stage5_vm_blob):
+            assert 'callbackLifetime: Job' in vm and 'lifetime.ensureActive()' in vm
+            assert 'cancelUiOwnedTerminalJobs()' in vm and 'cancelActiveOperation()' in vm
+            assert 'localScriptExecutionActive' not in vm
+        else:
+            assert 'localScriptExecutionActive' in vm and 'cancelActiveOperation()' in vm
         assert 'private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)' in vm
         assert 'confirmDelete = ::requestLocalDelete' in vm
         assert 'FastbootVbmeta.createPatchedCopy(' in vm
@@ -254,7 +285,7 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         assert 'private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)' in vm
         assert 'internal fun submitLocalTerminalCommand(raw: String, command: String, workspace: File?)' in vm
         assert 'line = if (explicitLocal) \"local $command\" else command' in vm
-        assert 'onShellOutput = { line -> logLocalTerminal(\"[Local] $line\") }' in vm
+        assert 'onShellOutput = { line ->' in vm and 'logLocalTerminal(\"[Local] $line\")' in vm
         assert 'output.lines.forEach { logLocalTerminal(\"[Local] $it\") }' in vm
         assert 'confirmDelete = ::requestLocalDelete' in vm
     if vm_blob in (reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, *terminal_shell_local_workspace_vm_blobs):
@@ -301,10 +332,17 @@ elif vm_blob != expected_blob:
     assert git_blob_sha(protected_vm) == expected_blob, (
         'DeviceViewModel changed outside the reviewed REV31 evidence path'
     )
-assert 'queue.sortedBy' not in vm and 'ordered.forEachIndexed' in vm
+assert 'queue.sortedBy' not in vm
+if vm_blob in (p1_stabilized_vm_blob, stage3_vm_blob, stage4_vm_blob, stage5_vm_blob):
+    batch = (root/'app/src/main/java/ru/forum/adbfastboottool/PreparedFlashBatch.kt').read_text()
+    assert batch.index('sources.getOrPut(key(step)) { prepare(index, step) }') < batch.index('preflight(i, step, sources.getValue(key(step)))') < batch.index('write(i, step, sources.getValue(key(step)))')
+    assert 'batch.execute(resolved' in vm and 'prepared.sizeBytes != item.source.expectedSizeBytes' in vm
+    assert 'val nativeFormatter by lazy {' in vm and 'nativeFormatter.generate(spec, destination, cancel)' in vm
+else:
+    assert 'ordered.forEachIndexed' in vm
 if vm_blob in workflow_followups_vm_blobs or vm_blob in terminal_shell_local_workspace_vm_blobs:
     assert 'val ordered = draft.items' in vm and 'MassFlashPlan.resolve(draft)' in vm
-    assert 'resolved.forEachIndexed' in vm and 'publishQueueSteps(resolved)' in vm
+    assert ('batch.execute(resolved' in vm if vm_blob in (p1_stabilized_vm_blob, stage3_vm_blob, stage4_vm_blob, stage5_vm_blob) else 'resolved.forEachIndexed' in vm) and 'publishQueueSteps(resolved)' in vm
     assert 'proto.resolveSlotPartitionTargets(partition, slot)' in vm
 elif vm_blob in mass_flash_slots_vm_blobs:
     assert 'val ordered = items.filter' in vm and 'ordered.flatMapIndexed' in vm
@@ -350,25 +388,51 @@ for field in reviewed_fields:
     attr = b' android:importantForAutofill="no"'
     assert normalized_lines[index].count(attr) == 1, 'Unexpected REV45 Autofill configuration'
     normalized_lines[index] = normalized_lines[index].replace(attr, b'', 1)
-# REV48 hides only the Tools tab; all existing controls/handlers stay intact.
-for i, line in enumerate(normalized_lines):
-    if b'android:id="@+id/btnFastbootSectionTools"' in line:
-        assert line.count(b' android:visibility="gone"') == 1
-        normalized_lines[i] = line.replace(b' android:visibility="gone"', b'', 1)
+# Local tools are visible. The previously hidden device commands stay hidden.
+assert b'<include layout="@layout/panel_sparse" />' in raw_flash
 original_flash = b''.join(normalized_lines)
 # The approved Mass Flash selector now stays above the scrolling queue.
 # Keep the full new file pinned while retaining normalized older snapshots.
 approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
 # PR 123 restyles the workflow controls without changing their IDs, initial states or order.
+converter_flash_blob = '0112a948ccba29655f907072a52385fba9dfa5f5'
 workflow_panel_flash_blob = '0b415720f6dd63304b6a736c7a39c61c75d2f9fd'
+stage5_flash_layout_blob = '69e7503771512c030d5d812fdf3e143f106a5a7d'
 assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
-    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob)
+    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob, converter_flash_blob, stage5_flash_layout_blob, '802a673409066d2143c5b3c511a51258a000f059', '790d769e5bd32bfdbae5958a368991d560ca61a3')
 ), 'Unexpected Fastboot layout change'
 flash = ET.parse(flash_path).getroot()
 flash_ids = [node.attrib.get(a+'id','') for node in flash.iter()]
 for key in ['fastbootQuickSection','fastbootMassSection','fastbootToolsSection','btnQuickExecute','btnMassExecute','toolBlockInfo','toolBlockPartitions','toolBlockSlots','toolBlockDynamic']:
     assert flash_ids.count('@+id/'+key) == 1, key
-assert 'setupFastbootWorkflowUi()' in activity and 'viewModel.executeFlashQueueDraft()' in activity
+assert 'setupFastbootWorkflowUi()' in activity
+if vm_blob in (stage4_vm_blob, stage5_vm_blob):
+    assert 'viewModel.executeReviewedFlashQueue(original, effective, receipt)' in activity
+    assert 'reviewed.transport !== proto' in vm
+    assert '!reviewed.matches(proto, resolved.map { it.target })' in vm
+else:
+    assert 'viewModel.executeFlashQueueDraft()' in activity
 assert 'viewModel.setActiveSlotAndVerify("a")' in activity
 assert 'fun setActiveSlotAndVerify(slot: String)' in vm and 'getVar("current-slot")' in vm
 print('PASS REV7: queue order, duplicate replacement, no silent 32-item truncation, moving, removal')
+
+if vm_blob in (stage3_vm_blob, stage4_vm_blob, stage5_vm_blob):
+    assert 'proto.onDiagnostic = ::logFileOnly' in vm
+    assert 'proto.observeOperation {' in vm
+    assert 'transportNotices.start(connectionGeneration.get(), id, failureAction)' in vm
+    assert 'transportNotices.finish(task.id,' in vm
+    assert 'proto.sessionFailureFor(error)' in vm
+    assert 'adbProtocol?.cancelForTransportShutdown()' in vm
+    assert (root/'app/src/test/java/ru/forum/adbfastboottool/Stage3QaTerminalLossTest.kt').is_file()
+
+if vm_blob in (stage4_vm_blob, stage5_vm_blob):
+    assert 'expectedProtocol = reviewed?.transport' in vm
+    assert 'expectedAdbProtocol = expectedProtocol' in vm
+    assert 'expectedAdbProtocol !== adbProtocol' in vm
+    assert 'draftWrite = checkpointWriter.submit {' in vm
+    assert 'durableSnapshot?.get()' in vm
+    assert 'private val checkpointWriter = DeviceSessionStore.checkpointWriter' in vm
+    assert 'inheritPendingFormSelections(previous: DeviceViewModel)' in vm
+    assert 'documentLoads.snapshotPending()' in activity
+    assert 'restorePendingFirmwareMetadata(savedInstanceState?.getBundle("flash_picker_metadata"))' in activity
+    assert (root/'app/src/test/java/ru/forum/adbfastboottool/Stage4QaInteractionTest.kt').is_file()

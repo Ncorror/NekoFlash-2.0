@@ -21,7 +21,15 @@ object DiagnosticCrashMarker {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching { writeCrashMarker(directory, buildId, thread.name, throwable) }
-            if (previous != null) previous.uncaughtException(thread, throwable) else System.exit(10)
+            if (previous != null) {
+                previous.uncaughtException(thread, throwable)
+            } else {
+                // A missing platform handler must not turn a fatal exception into
+                // a silent process exit (e.g. host tests or unusual runtimes).
+                throwable.printStackTrace(System.err)
+                System.err.flush()
+                System.exit(10)
+            }
         }
     }
 

@@ -1,0 +1,5 @@
+<resources>
+    <string name="sparse_type" translatable="false">Android Sparse</string>
+    <string name="sparse_tool" translatable="false">simg2img</string>
+    <string name="sparse_direction" translatable="false">Sparse → RAW</string>
+</resources>

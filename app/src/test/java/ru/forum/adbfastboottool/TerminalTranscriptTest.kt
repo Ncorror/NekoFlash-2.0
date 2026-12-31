@@ -4,6 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalTranscriptTest {
+    @Test fun liveCursorIsCapturedWithTheCorrespondingSnapshot() {
+        val transcript = TerminalTranscript()
+        transcript.preview = "abc🌙"
+        transcript.cursorTail = 2
+        val frame = transcript.snapshot() as TerminalTranscript.WithPreview
+        transcript.clear()
+        assertEquals(2, frame.cursorTail)
+        assertEquals(0, transcript.cursorTail)
+        assertEquals("abc🌙", TerminalTranscript.plainText(frame))
+    }
+
+    @Test fun liveTailHasOneOwnerAndTheExportRetainsItsOriginalText() {
+        val history = TerminalTranscript()
+        history.append("sh")
+        history.preview = "shell $ echo один"
+        val first = history.snapshot() as TerminalTranscript.WithPreview
+        history.preview = ""
+        history.append("shell $ echo один")
+        assertEquals(listOf("sh"), first.completed)
+        assertEquals("shell $ echo один", first.echo)
+        assertEquals("sh\nshell $ echo один", TerminalTranscript.plainText(first))
+        assertEquals(history.snapshot(), first)
+        assertFalse(history.snapshot() is TerminalTranscript.WithPreview)
+    }
+
     private fun selected(s: String, terminal: Boolean = false, protocol: Boolean = false, input: Boolean = false) =
         TerminalTranscript.select(s, null, input, protocol, terminal)
     @Test fun routineDiagnosticsStayOutOfTheTerminal() {

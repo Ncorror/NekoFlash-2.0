@@ -27,8 +27,8 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         scenario.onActivity { assertTrue(it.findViewById<View>(id).performClick()) }
     }
 
-    private fun waitForUi(description: String, condition: (MainActivity) -> Boolean) {
-        val end = SystemClock.uptimeMillis() + 10_000
+    private fun waitForUi(description: String, timeoutMs: Long = 10_000L, condition: (MainActivity) -> Boolean) {
+        val end = SystemClock.uptimeMillis() + timeoutMs
         do {
             var ready = false
             scenario.onActivity { ready = condition(it) }
@@ -49,8 +49,52 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         waitForUi("closing $name") { it.hasWindowFocus() }
     }
 
+    /** SAF owns the top window. A stopped activity cannot post screenshot frames. */
+    private fun systemPicker(name: String, button: Int, afterClick: (MainActivity) -> Unit = {}) {
+        waitForUi("focus before $name") { it.hasWindowFocus() }
+        scenario.onActivity { activity ->
+            assertTrue(activity.findViewById<View>(button).performClick())
+            // Check immediately, in the same main-thread event, before DocumentsUI takes focus.
+            afterClick(activity)
+        }
+        // These are the platform DocumentsUI packages on the API 26/34 Google APIs AVDs.
+        // Do not count the app's former chooser, launcher or System UI as a successful pick.
+        val documents = setOf("com.android.documentsui", "com.google.android.documentsui")
+        val end = SystemClock.uptimeMillis() + 15_000
+        while (automation.rootInActiveWindow?.packageName?.toString() !in documents) {
+            check(SystemClock.uptimeMillis() < end) { "System document picker did not open for $name" }
+            SystemClock.sleep(40)
+        }
+        try {
+            AndroidUiCapture.saveDisplay("$name.png")
+        } finally {
+            assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        }
+        val returned = SystemClock.uptimeMillis() + 15_000
+        while (automation.rootInActiveWindow?.packageName?.toString() != instrumentation.targetContext.packageName) {
+            check(SystemClock.uptimeMillis() < returned) { "SAF cancellation did not return to NekoFlash" }
+            SystemClock.sleep(40)
+        }
+        waitForUi("return from $name") { it.hasWindowFocus() }
+    }
+
+    fun cancelReadyConverterReplacement(file: String) {
+        waitForUi("ready converter fixture") {
+            it.findViewById<TextView>(R.id.sparseSource).text.toString() == file &&
+                it.findViewById<View>(R.id.sparseConvert).isEnabled
+        }
+        systemPicker("tools-replace-source", R.id.sparseSource) { a ->
+            assertTrue("pending replacement must suspend conversion", !a.findViewById<View>(R.id.sparseConvert).isEnabled)
+            assertEquals(file, a.findViewById<TextView>(R.id.sparseSource).text.toString())
+        }
+        waitForUi("ready previous converter choice after cancelling DocumentsUI") {
+            it.findViewById<TextView>(R.id.sparseSource).text.toString() == file &&
+                it.findViewById<View>(R.id.sparseConvert).isEnabled
+        }
+    }
+
     fun navigation() {
-        panel("mass-source") { click(R.id.btnMassSelectImage) }
+        systemPicker("mass-source", R.id.btnMassSelectImage)
         panel("mass-slot") { click(R.id.btnMassSlot) }
         lateinit var mapping: MassFlashImageMappingDialog
         scenario.onActivity { activity ->
@@ -67,11 +111,10 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         capture("mass-mapping")
         scenario.onActivity { mapping.dismissNow() }
         click(R.id.btnFastbootSectionQuick)
-        panel("quick-source") { click(R.id.btnQuickSelectImage) }
-        scenario.onActivity { it.findViewById<android.widget.Spinner>(R.id.spinQuickSlot).performClick() }
-        capture("quick-slots")
-        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        instrumentation.waitForIdleSync()
+        systemPicker("quick-source", R.id.btnQuickSelectImage)
+        panel("quick-slots") { click(R.id.btnQuickSlot) }
+        click(R.id.tabAdb)
+        systemPicker("sideload-source", R.id.btnAdbSideload)
         click(R.id.tabHome)
         click(R.id.cardHomeDeviceInfo)
         capture("home-expanded")
@@ -110,9 +153,10 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         capture("settings-links")
         panel("about") { setting(R.string.settings_about) }
         panel("reports") { setting(R.string.layout_reports_menu) }
-        panel("logs") { click(R.id.btnConsoleLogs) }
-        panel("terminal-reference") { click(R.id.btnTerminalInfo) }
-        panel("transcript") { scenario.onActivity { it.findViewById<View>(R.id.btnTerminalCopy).performLongClick() } }
+        panel("logs") { scenario.onActivity { it.showLogsMenu() } }
+        panel("terminal-settings") { scenario.onActivity { it.showTerminalSettings() } }
+        panel("terminal-reference") { scenario.onActivity { TerminalWelcomeMessage.showReference(it) } }
+        panel("transcript") { scenario.onActivity { it.showSelectableTerminalTranscript() } }
         panel("log-summary") { scenario.onActivity { it.showCurrentSessionSummaryDialog() } }
         panel("export-warning") { scenario.onActivity { it.requestDiagnosticArchive() } }
         scenario.onActivity { it.findViewById<ScrollView>(R.id.pageSettings).scrollTo(0, 0) }
@@ -143,7 +187,14 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
             SystemClock.sleep(1200)
             AndroidUiCapture.saveDisplay("system-recents.png")
         } finally {
-            task.moveToFront()
+            // On Oreo moving the task can leave it paused behind System UI.
+            // Dismiss Recents via Back and still require the same resumed task below.
+            if (android.os.Build.VERSION.SDK_INT == 26 &&
+                automation.rootInActiveWindow?.packageName?.toString() == "com.android.systemui") {
+                assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            } else {
+                task.moveToFront()
+            }
         }
         // On API 26 focus may return in STARTED while System UI still draws Recents.
         // Closing ActivityScenario there also leaves a restart racing the next test.
@@ -153,7 +204,10 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
             check(SystemClock.uptimeMillis() < deadline) { "Recents did not return to $expectedPackage" }
             SystemClock.sleep(40)
         }
-        waitForUi("resumed task after Recents") {
+        // API 26 can spend the full 10s launch timeout pausing System UI. Give
+        // the same task a chance to resume before ActivityScenario closes it.
+        val resumeTimeout = if (android.os.Build.VERSION.SDK_INT == 26) 20_000L else 10_000L
+        waitForUi("resumed task after Recents", resumeTimeout) {
             it.lifecycle.currentState == Lifecycle.State.RESUMED && it.hasWindowFocus() &&
                 it.taskId == taskId && it.findViewById<View>(R.id.pageHome).isShown
         }

@@ -49,4 +49,10 @@ class WorkspaceImportNamingTest {
     fun directPathTraversalRejected() {
         WorkspaceImportNaming.uniqueTargetFile(Files.createTempDirectory("test-names").toFile(), "../escape")
     }
+    @Test fun sourceLabelKeepsSpacesAndCannotInjectPathOrDiagnosticControlCharacters() {
+        assertEquals("Образ recovery test.img", WorkspaceImportNaming.sourceDisplayName("Образ recovery test.img"))
+        assertEquals("foo_bar_baz.zip", WorkspaceImportNaming.sourceDisplayName("foo/bar\nbaz.zip"))
+        assertEquals("fallback.img", WorkspaceImportNaming.sourceDisplayName("..", "fallback.img"))
+    }
+
 }

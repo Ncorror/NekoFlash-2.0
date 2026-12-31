@@ -24,13 +24,23 @@ if (devNumber && (!(devNumber ==~ /[1-9][0-9]*/) || !(devAttempt ==~ /[1-9][0-9]
     throw new GradleException('Invalid DEV build number or attempt')
 }
 
+// Only debug builds of the inline-terminal experiment get the isolated identity.
+def enginePreview = System.getenv('NEKOFLASH_ENGINE_PREVIEW') == 'true' ||
+        providers.gradleProperty('enginePreview').orNull == 'true'
+def terminalPreview = System.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' ||
+        providers.gradleProperty('terminalPreview').orNull == 'true'
+
 android {
     namespace = 'ru.forum.adbfastboottool'
     compileSdk = 36
     ndkVersion = '27.2.12479018'
 
+    if (enginePreview) sourceSets.debug.res.srcDir('src/enginePreview/res')
+    else if (terminalPreview) sourceSets.debug.res.srcDir('src/terminalPreview/res')
     sourceSets.main.jniLibs.srcDir(rootProject.file('build/filesystem-tools/jniLibs'))
     sourceSets.main.assets.srcDir(rootProject.file('build/filesystem-tools/assets'))
+    sourceSets.main.jniLibs.srcDir(rootProject.file('build/terminal-tools/jniLibs'))
+    sourceSets.main.assets.srcDir(rootProject.file('build/terminal-tools/assets'))
     packaging {
         resources {
             // Bouncy Castle modules include byte-identical copies of this license.
@@ -47,6 +57,13 @@ android {
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {
+            // Record the executing test before a fatal background-worker exit.
+            // This changes reporting only; all test tasks remain mandatory.
+            testLogging {
+                events 'started', 'failed', 'skipped'
+                exceptionFormat 'full'
+                showStandardStreams = true
+            }
             // Robolectric downloads instrumented Android SDK jars at test runtime.
             // Use Google's Maven Central mirror to avoid HTTP 429 responses from
             // repo.maven.apache.org on shared CI runners.
@@ -115,7 +132,7 @@ android {
         debug {
             // DEV builds coexist with the original signed NekoFlash package.
             // Never require uninstalling the user's proven release version for UI smoke tests.
-            applicationIdSuffix = ".dev"
+            applicationIdSuffix = ".dev" + (enginePreview ? ".engine" : terminalPreview ? ".terminal" : "")
             if (devNumber) {
                 def retry = devAttempt == '1' ? '' : "-r${devAttempt}"
                 versionNameSuffix = ".${devNumber}${retry}-dev"
@@ -202,7 +219,12 @@ def buildFilesystemTools = tasks.register('buildFilesystemTools', Exec) {
     commandLine('python3', rootProject.file('scripts/build_filesystem_tools.py'),
         '--ndk', new File(android.sdkDirectory, "ndk/${android.ndkVersion}"))
 }
+def buildTerminalTools = tasks.register('buildTerminalTools', Exec) {
+    workingDir(rootProject.projectDir)
+    commandLine('python3', rootProject.file('scripts/build_terminal_tools.py'))
+}
 tasks.named('preBuild').configure { dependsOn(buildFilesystemTools) }
+tasks.named('preBuild').configure { dependsOn(buildTerminalTools) }
 
 
 // Production invariant: a release package must never be emitted unsigned.

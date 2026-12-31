@@ -33,7 +33,7 @@ class MassFlashQueueUiTest {
                 activity, { _, _ -> fail("Unexpected move") }, { fail("Unexpected remove") },
                 { fail("Unexpected slot change") }
             )
-            ui.render(FlashOperationDraft(), QueueSourceState())
+            ui.render(FlashOperationDraft(), QueueSourceState(), showSlot = true, canExecute = true)
             assertTrue(ui.header.layoutParams is RecyclerView.LayoutParams)
             assertEquals(1, activity.findViewById<RecyclerView>(R.id.rvMassQueue).adapter!!.itemCount)
             assertFalse(ui.execute.isEnabled)
@@ -47,7 +47,7 @@ class MassFlashQueueUiTest {
             activity.findViewById<View>(R.id.fastbootMassSection).visibility = View.VISIBLE
             val selections = mutableListOf<String?>()
             val ui = MassFlashQueueUi(activity, { _, _ -> }, { }, { selections.add(it) })
-            ui.render(FlashOperationDraft(slot = "b"), QueueSourceState())
+            ui.render(FlashOperationDraft(slot = "b"), QueueSourceState(), showSlot = true, canExecute = true)
             val slotButton = activity.findViewById<MaterialButton>(R.id.btnMassSlot)
             assertEquals(activity.getString(R.string.mass_flash_slot_value, "B"), slotButton.text.toString())
 
@@ -60,7 +60,7 @@ class MassFlashQueueUiTest {
             assertEquals(listOf("all"), selections)
             assertFalse(dialog.isShowing)
 
-            ui.render(FlashOperationDraft(slot = "all"), QueueSourceState())
+            ui.render(FlashOperationDraft(slot = "all"), QueueSourceState(), showSlot = true, canExecute = true)
             val allLabel = activity.getString(R.string.flash_rev7_slot_all)
             assertEquals(activity.getString(R.string.mass_flash_slot_value, allLabel), slotButton.text.toString())
         } finally { controller.pause().stop().destroy() }
@@ -78,11 +78,11 @@ class MassFlashQueueUiTest {
             val slot = activity.findViewById<MaterialButton>(R.id.btnMassSlot)
             assertSame(activity.findViewById<View>(R.id.massFlashFooter), slot.parent)
             assertEquals(View.GONE, activity.findViewById<View>(R.id.massFlashSlotSelection).visibility)
-            ui.render(FlashOperationDraft(), QueueSourceState())
+            ui.render(FlashOperationDraft(), QueueSourceState(), showSlot = true, canExecute = true)
             assertEquals(View.GONE, ui.preview.visibility)
 
             val image = FlashQueueDraftItem("recovery", "file:///tmp/recovery.img", "recovery.img", 1L, 1L)
-            ui.render(FlashOperationDraft(listOf(image)), QueueSourceState())
+            ui.render(FlashOperationDraft(listOf(image)), QueueSourceState(), showSlot = true, canExecute = true)
             assertEquals(View.VISIBLE, ui.preview.visibility)
         } finally { controller.pause().stop().destroy() }
     }

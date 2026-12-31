@@ -4,13 +4,13 @@ This document describes the current NekoFlash source tree. It is not a substitut
 
 ## Local operations
 
-ADB, Fastboot, USB discovery, file transfer, flashing, Sideload, diagnostics and command execution can operate between the Android host running NekoFlash and the USB-connected target. The development source also supports ADB over Android 11+ Wireless debugging. It connects directly to the target address and port entered by the operator.
+ADB, Fastboot, USB discovery, file transfer, flashing, Sideload, diagnostics and command execution can operate between the Android host running NekoFlash and the USB-connected target. The development source also supports ADB over Android 11+ Wireless debugging. It connects directly to the selected target using local network discovery or an address and port entered by the operator.
 
 The current source tree contains no analytics, advertising or third-party crash-reporting SDK.
 
 ## Wireless debugging
 
-NekoFlash uses the pairing code as the shared secret in Android's authenticated pairing exchange. The saved dialog draft contains the address and ports. The paired host identity persists in the app-private directory so that the target can authorize later connections.
+NekoFlash uses the pairing code as the shared secret in Android's authenticated pairing exchange. The dialog draft can contain an address, ports and service name. It excludes the six-digit code. App-private preferences remember the most recent paired or connected service name, which can include a device serial number. Reconnection uses a current discovery result and requires a tap. The paired host identity persists in the app-private directory so that the target can authorize later connections.
 
 ## Xiaomi / Mi Unlock
 

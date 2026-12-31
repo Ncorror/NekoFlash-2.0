@@ -1,7 +1,9 @@
 package ru.forum.adbfastboottool
 
 import android.graphics.Typeface
-import android.os.Bundle
+import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
+import androidx.recyclerview.widget.RecyclerView
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -11,13 +13,12 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.BaseAdapter
 import android.widget.EditText
-import android.widget.HorizontalScrollView
+import android.widget.Toast
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -33,115 +34,235 @@ internal class TerminalControls(
     private val vm: DeviceViewModel,
     private val editor: PtyInputEditText,
     private val history: List<String>,
+    private val navigate: (Int) -> Unit,
+    private val connection: () -> Unit,
 ) {
     private val ui = ConnectionUi(screen)
     private val target = screen.findViewById<TextView>(R.id.terminalTarget)
     private val palette = screen.findViewById<View>(R.id.btnTerminalPalette)
-    private val tools = screen.findViewById<HorizontalScrollView>(R.id.terminalTools)
-    private val toggle = screen.findViewById<View>(R.id.btnTerminalTools)
-    private val stop = screen.findViewById<TextView>(R.id.btnTerminalStop)
-    private val keys = screen.findViewById<LinearLayout>(R.id.terminalKeys)
-    private var lastSession: String? = null
+    private val activityLine = screen.findViewById<TextView>(R.id.terminalActivityLine)
+    private val prompt = screen.findViewById<TextView>(R.id.terminalPrompt)
+    private val keypad: TerminalKeypad
+    private val output = screen.findViewById<RecyclerView>(R.id.rvConsoleOutput)
+    private var lastSession: Any? = null
+    private var ticking: DeviceViewModel.TerminalRun? = null
+    private var timer: Job? = null
+    private var busyNotice: Toast? = null
 
     init {
-        toggle.setOnClickListener { expand(!tools.isVisible) }
+        editor.pasteCountChanged = { count ->
+            if (count > 0) {
+                activityLine.text = screen.getString(R.string.terminal_paste_next, count)
+                activityLine.minimumHeight = ui.dp(40)
+                activityLine.setOnClickListener { editor.pasteNext() }
+                activityLine.setOnLongClickListener { editor.discardPaste(); true }
+                activityLine.isVisible = true
+            } else {
+                activityLine.setOnClickListener(null)
+                activityLine.setOnLongClickListener(null)
+                activityLine.isClickable = false
+                activityLine.isLongClickable = false
+                activityLine.minimumHeight = 0
+                activityLine.isVisible = false
+            }
+        }
+        target.setOnClickListener {
+            val session = vm.interactiveIdentity()
+            if (session == null && vm.terminalRun == null) {
+                connection()
+                return@setOnClickListener
+            }
+            AppPanel(screen, R.string.terminal_mode, R.drawable.ic_panel_terminal).apply {
+                info(target.text, vm.connectionInfo.value ?: vm.connectionState.value.toString())
+                row(screen.getString(R.string.shell_usb_details_title), R.drawable.ic_connection_usb) { connection() }
+                if (session == null) info(screen.getText(R.string.terminal_local_path), vm.localShell.prompt())
+                if (session == null) vm.terminalRun?.let { owner ->
+                    row("Ctrl+C", R.drawable.ic_terminal_keys) { vm.interruptTerminal(owner) }
+                }
+                if (session != null) {
+                    row("Ctrl+C", R.drawable.ic_terminal_keys) { sendControl(session, 3) }
+                    row("Ctrl+D", R.drawable.ic_terminal_keys) { sendControl(session, 4) }
+                }
+            }.show()
+        }
         palette.setOnClickListener { if (vm.interactiveTarget() == null) search() }
         editor.doAfterTextChanged { render() }
-        editor.reviewPaste = { review(it) }
-        for ((key, byte) in listOf("Ctrl+C" to 3, "Ctrl+D" to 4, "Tab" to 9, "Esc" to 27)) {
-            keys.addView(TextView(screen).apply {
-                text = key
-                gravity = Gravity.CENTER
-                setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-                textSize = 13f
-                setTextColor(screen.getColor(R.color.accent))
-                setPaddingRelative(ui.dp(10), 0, ui.dp(10), 0)
-                minimumWidth = ui.dp(48)
-                setBackgroundResource(R.drawable.bg_connection_icon)
-                isFocusable = true
-                setOnClickListener {
-                    if (vm.interactiveTarget() != null) vm.sendTerminalKeys(byteArrayOf(byte.toByte()))
-                }
-                minimumHeight = ui.dp(48)
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = ui.dp(4) })
+        editor.shortcut = shortcutHandler@ { code ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> navigate(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> navigate(1)
+                KeyEvent.KEYCODE_TAB -> complete()
+                else -> return@shortcutHandler false
+            }
+            true
         }
-        expand(false)
+        keypad = TerminalKeypad(screen, editor,
+            current = { lastSession === vm.interactiveIdentity() && editor.displayedSession === lastSession },
+            interrupt = {
+                val owner = vm.terminalRun
+                if (owner != null) vm.interruptTerminal(owner)
+                owner != null
+            },
+            keyPress = ::keyPress
+        )
         render()
     }
 
-    fun saveTools(state: Bundle) {
-        state.putBoolean("terminal_tools_open", tools.isVisible)
-        state.putString("terminal_tools_target", vm.interactiveTarget())
+    fun switching() {
+        completionJob?.cancel()
+        busyNotice?.cancel()
+        keypad.reset()
     }
 
-    fun restoreTools(state: Bundle?) {
-        if (state?.getBoolean("terminal_tools_open") == true &&
-            state.getString("terminal_tools_target") == vm.interactiveTarget()
-        ) expand(true)
+    private fun sendControl(owner: Any?, code: Int) {
+        if (owner != null && owner === vm.interactiveIdentity()) {
+            editor.sendControl(code)
+        }
     }
 
-    private fun expand(open: Boolean) {
-        tools.isVisible = open
-        toggle.alpha = if (open) 1f else 0.8f
-        ViewCompat.setStateDescription(toggle, screen.getText(
-            if (open) R.string.panel_expanded else R.string.panel_collapsed
-        ))
-        if (open) tools.scrollTo(0, 0)
+    private fun keyPress(code: Int) {
+        editor.requestFocus()
+        if (lastSession != null) {
+            editor.onKeyDown(code, KeyEvent(KeyEvent.ACTION_DOWN, code))
+            return
+        }
+        val text = editor.text ?: return
+        val cursor = editor.selectionEnd.coerceIn(0, text.length)
+        when (code) {
+            KeyEvent.KEYCODE_ESCAPE -> screen.getSystemService(InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(editor.windowToken, 0)
+            KeyEvent.KEYCODE_MOVE_HOME -> editor.setSelection(text.lastIndexOf('\n', cursor - 1) + 1)
+            KeyEvent.KEYCODE_MOVE_END -> editor.setSelection(text.indexOf('\n', cursor).let { if (it < 0) text.length else it })
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val left = code == KeyEvent.KEYCODE_DPAD_LEFT
+                val other = editor.selectionStart.coerceIn(0, text.length)
+                when {
+                    other != cursor -> editor.setSelection(if (left) minOf(cursor, other) else maxOf(cursor, other))
+                    left && cursor > 0 -> editor.setSelection(Character.offsetByCodePoints(text, cursor, -1))
+                    !left && cursor < text.length -> editor.setSelection(Character.offsetByCodePoints(text, cursor, 1))
+                }
+            }
+            KeyEvent.KEYCODE_PAGE_UP -> output.scrollBy(0, -output.height)
+            KeyEvent.KEYCODE_PAGE_DOWN -> output.scrollBy(0, output.height)
+            else -> editor.shortcut?.invoke(code)
+        }
+    }
+
+    private var completionJob: Job? = null
+    private fun draft() = TerminalInput.Edit(editor.text.toString(), editor.selectionStart, editor.selectionEnd)
+
+    private fun complete() {
+        completionJob?.cancel()
+        val tab = vm.terminalId
+        val edit = draft()
+        val prefix = edit.prefix
+        val cwd = vm.localShell.workingDirectory
+        val candidate = TerminalInput.completion(prefix, history)
+        if (cwd == null || ' ' !in prefix || prefix.startsWith("adb ") && !prefix.startsWith("adb push ") ||
+            prefix.startsWith("fastboot ") && !prefix.startsWith("fastboot flash ")) {
+            if (candidate == null) search(edit, true) else insert(edit, candidate, true)
+            return
+        }
+        completionJob = screen.lifecycleScope.launch {
+            val paths = withContext(Dispatchers.IO) {
+                runCatching { TerminalInput.paths(prefix, cwd, vm.localTerminalHome) }.getOrDefault(emptyList())
+            }
+            if (vm.terminalId != tab || draft() != edit || vm.interactiveIdentity() != null || !editor.isShown ||
+                vm.localShell.workingDirectory != cwd || !screen.hasWindowFocus()) return@launch
+            val value = if (paths.isEmpty()) candidate else if (paths.size == 1) paths.single()
+                else if (paths.size >= 20) null
+                else TerminalInput.expand(prefix, paths)
+            if (value == null || value == prefix) search(edit, true) else insert(edit, value, true)
+        }
+    }
+
+    fun busy() {
+        busyNotice?.cancel()
+        busyNotice = Toast.makeText(screen, R.string.terminal_busy_draft, Toast.LENGTH_SHORT)
+        busyNotice?.show()
+    }
+
+    // One ephemeral line per command, independent of the transcript and copy buffer.
+    private fun track(owner: DeviceViewModel.TerminalRun?) {
+        if (owner === ticking) return
+        busyNotice?.cancel()
+        busyNotice = null
+        ticking = owner
+        timer?.cancel()
+        activityLine.isVisible = false
+        if (owner == null) return
+        timer = screen.lifecycleScope.launch {
+            delay((400L - owner.elapsedMs()).coerceAtLeast(0L))
+            val frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+            while (vm.terminalRun === owner && vm.interactiveIdentity() == null) {
+                val ms = owner.elapsedMs()
+                val copy = vm.localTerminalCopyProgress.value.takeIf { owner.local }
+                val transfer = owner.transfer.sample(ms)
+                // Narrow phones may wrap the single live status. No transcript or copy-buffer rows.
+                val max = if (transfer == null) 1 else 2
+                if (activityLine.maxLines != max) activityLine.maxLines = max
+                val state = when {
+                    owner.stopping -> screen.getString(R.string.terminal_stopping)
+                    transfer != null -> transferStatus(transfer)
+                    copy != null -> screen.getString(R.string.local_terminal_copy_progress,
+                        HumanReadable.bytes(copy.copiedBytes), HumanReadable.bytes(copy.totalBytes))
+                    else -> screen.getString(R.string.terminal_running)
+                }
+                activityLine.text = screen.getString(R.string.terminal_running_inline,
+                    frames[(ms / 200 % frames.length).toInt()].toString(), state, TerminalInput.clock(ms))
+                activityLine.isVisible = true
+                delay(200L)
+            }
+            if (ticking === owner) render()
+        }
+    }
+
+    private fun transferStatus(s: TerminalTransferMeter.Sample): String = buildString {
+        append(if (s.operation == "push") "Push" else "Pull")
+        val phase = when (s.phase) {
+            "preflight" -> R.string.terminal_transfer_prepare
+            "remote_sha256" -> R.string.terminal_transfer_remote_hash
+            "local_sha256" -> R.string.terminal_transfer_local_hash
+            "publish" -> R.string.terminal_transfer_publish
+            else -> R.string.terminal_transfer_data
+        }
+        append(" · ").append(screen.getString(phase))
+        if (s.phase == "transfer") {
+            s.percent?.let { append(" ").append(it).append('%') }
+            append(" · ").append(TerminalTransferMeter.size(s.bytes))
+            s.total?.let { append('/').append(TerminalTransferMeter.size(it)) }
+            s.rate?.let { append(" · ").append(screen.getString(R.string.terminal_transfer_rate, TerminalTransferMeter.size(it.toLong()))) }
+            s.etaMs?.let { append(" · ").append(screen.getString(R.string.terminal_transfer_eta, TerminalInput.clock(it))) }
+        }
     }
 
     fun render() {
-        val session = vm.interactiveTarget()
-        val label = session ?: TerminalInput.target(editor.text.toString())
-        if (target.text.toString() != label) {
-            target.text = label
-            target.setTextColor(screen.getColor(if (label.contains("SU?")) R.color.log_warning else R.color.accent))
-        }
-        palette.isVisible = session == null
-        keys.isVisible = session != null
-        if (session != lastSession) {
-            lastSession = session
-            // Reuse Stop. Never type "exit" into an unfinished command or a running program.
-            stop.setText(if (session == null) R.string.terminal_stop_button else R.string.terminal_keys_exit)
-            stop.contentDescription = screen.getText(
-                if (session == null) R.string.layout_operation_cancel else R.string.terminal_keys_exit
-            )
-            tools.scrollTo(0, 0)
-            if (session == null) expand(false)
-        }
-    }
-
-    private fun insert(line: String) {
-        if (vm.interactiveTarget() != null) return
-        editor.setText(line)
-        editor.setSelection(line.length)
-        editor.requestFocus()
-    }
-
-    fun review(input: String): AlertDialog? {
-        val lines = TerminalInput.lines(input)
-        if (lines.isEmpty()) return null
-        // Bind a deferred paste to the exact session that received it.
         val session = vm.interactiveIdentity()
-        val label = vm.interactiveTarget()
-        val title = if (label == null) screen.getString(R.string.terminal_insert)
-            else screen.getString(R.string.terminal_paste_raw, label)
-        val choices = CommandRows(screen)
-        choices.replace(lines.map { line -> (label ?: TerminalInput.target(line)) + "  ·  " + line })
-        val list = ListView(screen).apply { adapter = choices }
-        val content = column()
-        content.addView(ui.label(R.string.terminal_insert).apply { text = title })
-        content.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
-        val dialog = ui.dialog().setView(content)
-            .showPanel(screen.getText(R.string.terminal_paste), R.drawable.ic_panel_list)
-        list.setOnItemClickListener { _, _, index, _ ->
-            dialog.dismiss()
-            val line = lines[index]
-            if (session !== vm.interactiveIdentity()) return@setOnItemClickListener
-            if (session == null) insert(line)
-            else if (line.none { it.isISOControl() }) vm.sendTerminalKeys(line.toByteArray())
-            else vm.appendLocalTerminalOutput(screen.getString(R.string.terminal_input_rejected))
+        val run = vm.terminalRun.takeIf { session == null }
+        track(run)
+        val label = TerminalInput.displayTarget(vm.interactiveTarget(), run?.target, editor.text.toString())
+        palette.isVisible = session == null
+        editor.waiting = run != null
+        prompt.isVisible = session == null && (run == null || !editor.text.isNullOrEmpty())
+        if (session == null) {
+            val value = if (run == null) TerminalInput.prompt(label, vm.localShell.prompt())
+                else screen.getString(R.string.terminal_draft)
+            if (prompt.text.toString() != value) prompt.text = value
         }
-        return dialog
+        if (session !== lastSession) {
+            lastSession = session
+            keypad.reset()
+        }
+    }
+
+    private fun insert(edit: TerminalInput.Edit, line: String, completing: Boolean) {
+        if (vm.interactiveIdentity() != null || editor.text.toString() != edit.draft) return
+        val end = if (completing) edit.endFor(line) else edit.lineEnd
+        val buffer = editor.text ?: return
+        android.view.inputmethod.BaseInputConnection.removeComposingSpans(buffer)
+        buffer.replace(edit.start, end, line)
+        editor.setSelection((edit.start + line.length).coerceAtMost(buffer.length))
+        editor.requestFocus()
     }
 
     private fun column() = LinearLayout(screen).apply {
@@ -150,13 +271,19 @@ internal class TerminalControls(
     }
 
     internal fun search(): AlertDialog {
+        completionJob?.cancel()
+        return search(draft(), false)
+    }
+
+    private fun search(edit: TerminalInput.Edit, completing: Boolean): AlertDialog {
+        val tab = vm.terminalId
         val field = EditText(screen).apply {
             hint = screen.getText(R.string.terminal_search_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_DONE
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             setSingleLine()
-            setText(editor.text?.toString())
+            setText(if (completing) edit.prefix else edit.line)
             setSelection(length())
             setTextColor(screen.getColor(R.color.text_primary))
             setHintTextColor(screen.getColor(R.color.text_muted))
@@ -193,12 +320,13 @@ internal class TerminalControls(
         list.setOnItemClickListener { _, _, index, _ ->
             val selected = results.getItem(index)
             dialog.dismiss()
-            insert(selected)
+            if (vm.terminalId == tab) insert(edit, selected, completing)
         }
         field.doAfterTextChanged { update() }
         dialog.setOnDismissListener { lookup?.cancel() }
         update()
         dialog.show()
+        dialog.enableEditorIme()
         return dialog
     }
 

@@ -8,9 +8,7 @@
     <string name="pro_review_flash">прошивка чувствительного раздела</string>
     <string name="pro_review_queue">очередь прошивки</string>
     <string name="pro_review_execute">ВЫПОЛНИТЬ</string>
-    <string name="pro_review_slot_default">по умолчанию / активный</string>
     <plurals name="pro_review_queue_count"><item quantity="one">В очереди: %1$d раздел</item><item quantity="few">В очереди: %1$d раздела</item><item quantity="many">В очереди: %1$d разделов</item><item quantity="other">В очереди: %1$d разделов</item></plurals>
-    <plurals name="pro_review_additional_targets"><item quantity="one">…и ещё %1$d раздел (полный список в очереди)</item><item quantity="few">…и ещё %1$d раздела (полный список в очереди)</item><item quantity="many">…и ещё %1$d разделов (полный список в очереди)</item><item quantity="other">…и ещё %1$d разделов (полный список в очереди)</item></plurals>
     <string name="pro_review_source_changed">Источник или очередь изменились. Проверь параметры ещё раз.</string>
     <string name="app_name">NekoFlash</string>
     <string name="app_name_neko">Neko</string>
@@ -44,11 +42,17 @@
     <string name="adb_device_files_no_entries">Нет файлов и папок для отображения.</string>
     <string name="adb_device_files_connection_changed">Подключение ADB изменилось. Откройте файлы устройства заново.</string>
     <string name="adb_wifi_title">ADB по Wi-Fi</string>
-    <string name="adb_wifi_discovery_guide">На втором телефоне открой «Беспроводная отладка». В первый раз выбери «Сопряжение с помощью кода».</string>
-    <string name="adb_wifi_discovery_searching">Ищу устройства…</string>
-    <string name="adb_wifi_discovery_found">Устройство найдено</string>
-    <string name="adb_wifi_discovery_unavailable">Автопоиск недоступен. Проверь Wi-Fi/VPN или введи адрес вручную.</string>
-    <string name="adb_wifi_discovery_wait_connect">Сопряжение завершено. Ожидаю порт подключения…</string>
+    <string name="adb_wifi_discovery_guide">Оба телефона должны быть в одной сети Wi-Fi. На втором открой «Беспроводная отладка» → «Сопряжение по коду» и оставь код на экране.</string>
+    <string name="adb_wifi_discovery_searching">Ищу телефон с открытым кодом…</string>
+    <string name="adb_wifi_new_code">Не удалось выполнить сопряжение. Открой окно на втором телефоне заново и введи новый код.</string>
+    <string name="adb_wifi_manual_paired">Код принят. Введи порт подключения с главного экрана беспроводной отладки.</string>
+    <string name="adb_wifi_retry_search">Повторить поиск</string>
+    <string name="adb_wifi_paired_offline">Код принят. Проверь беспроводную отладку на втором телефоне и нажми «Подключиться снова».</string>
+    <string name="adb_wifi_paired_timeout">Код принят. Оставь беспроводную отладку включённой и повтори поиск. Новый код не нужен.</string>
+    <string name="adb_wifi_not_found">Окно с кодом не найдено</string>
+    <string name="adb_wifi_reconnect">Подключиться снова</string>
+    <string name="adb_wifi_discovery_unavailable">Сбой поиска. Проверь Wi-Fi и повтори поиск.</string>
+    <string name="adb_wifi_discovery_wait_connect">Сопряжено. Ищу порт подключения…</string>
     <string name="adb_wifi_manual_expand">Ввести адрес вручную</string>
     <string name="adb_wifi_host">IP-адрес или хост</string>
     <string name="adb_wifi_connection_port">Порт подключения</string>
@@ -62,11 +66,15 @@
     <string name="adb_wifi_disconnect">Отключить ADB по Wi-Fi</string>
     <string name="adb_wifi_pairing">Сопряжение…</string>
     <string name="adb_wifi_paired">Сопряжение завершено. Ищу порт подключения этого устройства…</string>
+    <string name="adb_wifi_local_key_error">Не удалось подготовить локальный ключ ADB. Проверь место в хранилище и диагностику.</string>
+    <string name="adb_wifi_pair_tls_error">Ошибка TLS при сопряжении. Убедись, что указан порт сопряжения, а не подключения.</string>
+    <string name="adb_wifi_pair_dial_error">Адрес сопряжения недоступен. Проверь адрес и окно с кодом, затем повтори попытку.</string>
+    <string name="adb_wifi_pair_interrupted">Связь прервалась до подтверждения сопряжения. Проверь сеть и окно с кодом.</string>
     <string name="adb_wifi_pair_failed">Сопряжение не удалось. Проверьте адрес, порт сопряжения и действующий код, затем попробуйте ещё раз.</string>
     <string name="adb_wifi_restart_transport">Перезапустите NekoFlash, чтобы завершить закрытие предыдущего сеанса перед подключением.</string>
     <string name="adb_wifi_endpoint">ADB по Wi-Fi · %1$s</string>
     <string name="dialog_usb_choose_title">Выберите USB-устройство</string>
-    <string name="dialog_file_choose_title">Выберите файл</string>
+
     <string name="dialog_battery_title">Оптимизация батареи</string>
     <string name="share_file_chooser">Отправить файл</string>
     <string name="share_file_text">Файл: %1$s</string>
@@ -89,7 +97,7 @@
     <string name="terminal_welcome_host_route">Обычный ввод идёт на этот телефон. В интерактивном adb shell он идёт на подключённое устройство.</string>
     <string name="terminal_welcome_adb_route">adb shell &lt;команда&gt; → устройство</string>
     <string name="terminal_welcome_fastboot_route">fastboot &lt;команда&gt; → USB</string>
-    <string name="terminal_welcome_local_alias">local &lt;команда&gt; → этот телефон</string>
+    <string name="terminal_welcome_local_alias">Для обычных команд вроде ls и id префикс local необязателен.</string>
     <string name="terminal_welcome_mixed_fastboot">Скрипты Fastboot работают через защищённый USB-мост.</string>
     <string name="terminal_welcome_system_shell">Локальные команды выполняются с UID приложения NekoFlash</string>
     <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
@@ -98,10 +106,9 @@
     <string name="terminal_welcome_access_value">UID приложения · без root</string>
     <string name="terminal_welcome_help">Другие команды</string>
     <string name="terminal_welcome_help_hint">Примеры команд</string>
-    <string name="terminal_welcome_transport">local → телефон · adb shell → устройство</string>
+    <string name="terminal_welcome_transport">ls → этот телефон · adb shell → устройство</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
-    <string name="terminal_text_size_value">%1$dsp</string>
     <string name="terminal_zoom_in">Увеличить размер текста терминала</string>
     <string name="terminal_zoom_out">Уменьшить размер текста терминала</string>
     <string name="terminal_copy_short">Копировать всё</string>
@@ -116,20 +123,47 @@
     <string name="device_not_connected">Устройство: не подключено</string>
     <string name="log_auto_saved">Лог сохраняется автоматически: %1$s</string>
     <string name="log_folder_not_ready">папка логов ещё не создана</string>
-    <string name="debug_enabled">Подробный лог включён</string>
-    <string name="debug_disabled">Подробный лог выключен</string>
     <string name="notif_fastboot_diagnostics">Диагностика Fastboot</string>
     <string name="notif_updating_device">Обновление данных устройства</string>
     <string name="error_no_fastboot">ОШИБКА: Нет Fastboot-соединения</string>
+    <string name="op_image">Образ: %1$s</string>
+    <string name="op_image_size">Размер образа: %1$s</string>
+    <string name="op_wire_total">Всего передано: %1$s</string>
+    <string name="op_transferred">Передано %1$s из %2$s</string>
+    <string name="op_rate_remaining">%1$s · осталось примерно %2$s</string>
+    <string name="op_average_rate">Средняя скорость передачи: %1$s</string>
+    <string name="op_transfer_time">Время передачи: %1$s с</string>
+    <string name="op_transfer_subsecond">Время передачи: менее 0,1 с</string>
+    <string name="op_flash_target">Прошивка %1$s</string>
+    <string name="op_flash_done">Раздел %1$s успешно прошит</string>
+    <string name="op_flash_targets_done">Разделы успешно прошиты: %1$s</string>
+    <string name="op_writing">Идёт запись раздела. Ожидаем ответ загрузчика.</string>
+    <string name="op_preparing_image">Подготовка к прошивке %1$s</string>
+    <string name="op_flash_queue">Прошивка разделов · образов: %1$d</string>
+    <string name="op_preparing_queue">Подготовка и проверка очереди прошивки</string>
+    <string name="op_image_transfer">Передача образа</string>
+    <string name="op_download_receipt">Образ передан: %1$s. Загрузчик принял команду: %2$s.</string>
+    <string name="op_fastboot_named">Fastboot: %1$s</string>
+    <string name="op_reboot_system">Перезагрузка в систему</string>
+    <string name="op_reboot_bootloader">Перезагрузка в загрузчик</string>
+    <string name="op_reboot_recovery">Перезагрузка в Recovery</string>
+    <string name="op_reboot_fastbootd">Перезагрузка в Fastbootd</string>
+    <string name="op_reboot_edl">Перезагрузка в EDL</string>
+    <string name="op_sending_reboot">Отправка команды перезагрузки</string>
+    <string name="op_reboot_accepted">Загрузчик принял команду перезагрузки. Загрузка не проверена.</string>
+    <string name="op_adb_reboot_named">Перезагрузка в %1$s</string>
+    <string name="op_adb_reboot_sent">Команда перезагрузки отправлена. Загрузка не проверена.</string>
+    <string name="op_flash_error">Не удалось прошить %1$s: %2$s</string>
+    <string name="op_flash_transfer_error">Передача образа не завершена. Подробности в диагностике.</string>
+    <string name="op_flash_no_receipt">Загрузчик не подтвердил запись. Перед повтором проверь состояние устройства.</string>
+    <string name="op_flash_unready">Сеанс Fastboot недоступен. Подключи устройство повторно.</string>
+    <string name="op_flash_prepare_error">Не удалось подготовить образ к передаче. Проверь файл и свободное место.</string>
     <string name="notif_fastboot_command">Команда Fastboot</string>
     <string name="notif_adb_command">ADB-команда</string>
     <string name="notif_executing">Выполняется: %1$s</string>
-    <string name="notif_flash_img">Прошивка .IMG</string>
-    <string name="notif_flashing_partition">Идет прошивка %1$s в раздел %2$s. Не отключайте кабель.</string>
     <string name="notif_adb_sideload">ADB Sideload</string>
     <string name="notif_sideload_sending">Идет отправка %1$s. Не отключайте кабель.</string>
     <string name="error_no_adb">ОШИБКА: Нет ADB-соединения</string>
-    <string name="operation_error">ОШИБКА операции: %1$s</string>
     <string name="operation_cancelled">⚠️ Операция отменена</string>
     <string name="service_default_text">Идет операция. Не отключайте кабель.</string>
     <string name="service_channel_name">Операции ADB/Fastboot</string>
@@ -194,10 +228,6 @@
     <string name="layout_sideload_recovery_hint">Recovery → Apply update → Apply from ADB</string>
     <string name="layout_choose_zip_sideload">Выбрать файл для Sideload</string>
     <string name="layout_console_title">ТЕРМИНАЛ</string>
-    <string name="console_logs_button">Логи</string>
-    <string name="layout_icon_up">▲</string>
-    <string name="layout_icon_down">▼</string>
-    <string name="layout_command_hint">Команда или help</string>
     <string name="continue_upper">Продолжить</string>
 
     <!-- 2.5.1 Classic Recovery UI -->
@@ -216,29 +246,133 @@
     <string name="layout_operation_center_last_event">Последняя запись журнала: %1$s</string>
     <string name="layout_operation_console">Открыть консоль</string>
     <string name="terminal_stop_button">Отмена</string>
-    <string name="local_terminal_running">Выполняется локальная команда…</string>
-    <string name="local_terminal_interactive_adb_hint">ADB Shell · ввод отправляется на подключённое устройство</string>
     <string name="local_terminal_copy_progress">Скопировано %1$s из %2$s</string>
     <string name="terminal_palette">Команды и история</string>
-    <string name="terminal_tools">История, шрифт и клавиши сессии</string>
     <string name="terminal_search_hint">Команда или локальный путь</string>
-    <string name="terminal_insert">Выбери строку для редактирования перед отправкой.</string>
-    <string name="terminal_paste">Проверка вставки</string>
-    <string name="terminal_paste_raw">Ввод сразу попадёт в %1$s. Выбери одну строку. Enter не отправляется.</string>
+    <string name="terminal_sessions">Сессии терминала</string>
+    <string name="terminal_session_number">Сессия %1$d</string>
+    <string name="terminal_new_session">Новая сессия</string>
+    <string name="terminal_close_session">Закрыть сессию %1$d</string>
+    <string name="terminal_paste_single">Управляющие символы при вставке не передаются.</string>
+    <string name="terminal_paste_next">Вставить строку (%1$d) · удержи для сброса</string>
     <string name="terminal_input_rejected">Ввод не отправлен. Проверь сессию и длину текста.</string>
-    <string name="terminal_local_live">Оболочка этого телефона</string>
     <string name="terminal_no_command">Совпадений нет</string>
-    <string name="terminal_pty_guide">sh открывает сессию на этом телефоне и сохраняет переменные до выхода. adb shell открывает сессию на втором телефоне. Ввод и клавиши идут прямо в сессию. Для смены телефона введи exit.</string>
-    <string name="terminal_su_guide">su запрашивает root на этом телефоне. В обычной строке проверь local su -c id или adb shell su -c id. SU? означает запрос. Только uid=0 подтверждает root.</string>
-    <string name="terminal_tools_guide">Лупа вставляет команду из истории, пример или локальный путь. Кнопка клавиатуры открывает стрелки, размер текста и клавиши сессии. Системная оболочка — sh. Для синтаксиса Bash нужен установленный Bash.</string>
-    <string name="terminal_keys_exit">Выйти</string>
+    <string name="terminal_pty_guide">sh открывает местную оболочку. bash запускает встроенный GNU Bash. busybox показывает доступные утилиты. adb shell открывает оболочку второго телефона. Для выхода введи exit или нажми Ctrl+D на пустой строке. Ctrl+C прерывает команду.</string>
+    <string name="terminal_su_guide">su запрашивает root на этом телефоне. Проверь права командой id в оболочке. Только uid=0 подтверждает root. Для разовой проверки введи su -c id или adb shell su -c id.</string>
+    <string name="terminal_tools_guide">Нажми на статус подключения для управления USB и Wi-Fi. Поиск подставляет команду или путь. Удерживай текст и тяни маркеры для выделения нескольких строк. Размер текста и дополнительные клавиши доступны в настройках.</string>
+    <string name="terminal_bash_missing">Bash недоступен. Для системной оболочки введи sh.</string>
+    <string name="terminal_usb_lost">USB отключён</string>
     <string name="terminal_session_title">Интерактивный режим</string>
     <string name="terminal_bare">После %1$s нужна команда. Нажми лупу, чтобы выбрать пример.</string>
+    <string name="image_encode">RAW → Sparse</string>
+    <string name="image_super">Извлечь из super.img</string>
+    <string name="image_payload">Извлечь из payload.bin</string>
+    <string name="image_started">%1$s · %2$s</string>
+    <string name="image_saved">Сохранено в %1$s (%2$s)</string>
+    <string name="image_extract">Извлечь</string>
+    <string name="image_parts">Разделы · %1$d из %2$d</string>
+    <string name="image_pick">Выбрать разделы</string>
+    <string name="image_clear">Снять все</string>
+    <string name="image_open_folder">Открыть папку</string>
+    <string name="image_folder_copy">Не удалось открыть папку. Путь скопирован.</string>
+    <string name="image_all">Выбрать все</string>
+    <string name="image_done">Применить</string>
+    <string name="image_size">Размер результата</string>
+    <string name="image_source_size">Исходный RAW-образ</string>
+    <string name="image_directory">Имя новой папки</string>
+    <string name="image_bad_folder">Введи допустимое имя папки</string>
+    <string name="image_raw">RAW · %1$s</string>
+    <string name="image_space">Недостаточно свободного места</string>
+    <string name="image_input">Исходный файл</string>
+    <string name="image_unknown">Неизвестно</string>
+    <string name="image_select">Выбрать файл</string>
+    <string name="image_mode">Инструменты для образов</string>
+    <string name="image_bad_meta">Повреждены метаданные разделов или формат не поддерживается.</string>
+    <string name="image_truncated">Исходный файл обрывается до конца данных.</string>
+    <string name="image_checksum">Не совпала контрольная сумма. Проверь исходный файл.</string>
+    <string name="image_raw_block">Нужен непустой RAW-образ с размером, кратным 4096 байтам.</string>
+    <string name="image_sparse_input">Этот образ уже в формате Sparse.</string>
+    <string name="image_super_bad">Выбери полный super.img в формате RAW или Sparse.</string>
+
+    <string name="super_local_tree">Выбери папку с частями super.img во внутренней общей памяти.</string>
+    <string name="super_choose_dir">Выбрать папку с частями</string>
+    <string name="super_no_access">Нет доступа к соседним частям. Укажи папку, где лежат все файлы super.img.</string>
+    <string name="super_set">super.img · частей — %1$d</string>
+    <string name="super_set_bad">Части повреждены, несовместимы или имеют неподдерживаемый формат. Проверь архив прошивки.</string>
+    <string name="image_super_part">Не найден полный набор частей. Проверь нумерацию и выбери файл с номером 0.</string>
+    <string name="image_split">Этот super.img содержит данные нескольких физических устройств.</string>
+    <string name="image_bad_payload">Выбери payload.bin из полного OTA-обновления (CrAU v2).</string>
+    <string name="image_delta">Для инкрементального OTA нужны исходные разделы. Выбери полное обновление.</string>
+    <string name="image_missing">Подходящие разделы не найдены.</string>
+    <string name="image_filter">Не удалось распаковать данные. Проверь исходный файл.</string>
+    <string name="image_output_error">Не удалось записать результат. Проверь доступ к папке и свободное место.</string>
+    <string name="image_cancelled">Извлечение отменено</string>
+    <string name="image_extract_title">Извлечение разделов</string>
+    <string name="image_encoder_info">Размер RAW должен быть кратен 4096 байтам.</string>
+    <string name="image_payload_info">Выбери payload.bin из полного OTA.</string>
+    <string name="image_super_info">Выбери super.img или первую часть super.img.0.</string>
+    <string name="sparse_reading">Чтение заголовка…</string>
+    <string name="sparse_progress">Записано %1$s из %2$s</string>
+    <string name="image_processed">Обработано %1$s из %2$s</string>
+    <string name="image_processed_unknown">Обработано %1$s</string>
+    <string name="sparse_saved">RAW сохранён в %1$s (%2$s)</string>
+    <string name="sparse_cancelled">Конвертация отменена</string>
+    <string name="sparse_failed">Не удалось создать RAW. %1$s</string>
+    <string name="sparse_space">Недостаточно места для полного RAW</string>
+    <string name="sparse_invalid">Выбери образ Android Sparse</string>
+    <string name="sparse_title">Конвертер образов</string>
+    <string name="sparse_source">Исходный образ</string>
+    <string name="sparse_save_as">Сохранить как</string>
+    <string name="sparse_folder">Папка сохранения</string>
+    <string name="sparse_choose">Выбрать эту папку</string>
+    <string name="sparse_up">На уровень выше</string>
+    <string name="sparse_format">Android Sparse · %1$s</string>
+    <string name="sparse_size">Размер RAW</string>
+    <string name="sparse_free">Свободно</string>
+    <string name="sparse_run">Конвертировать</string>
+    <string name="sparse_local">Работает без подключения второго устройства</string>
+    <string name="sparse_started">Конвертация образа · %1$s → RAW</string>
+    <string name="sparse_logged">Конвертация образа · %1$s</string>
+    <string name="sparse_busy">Дождись завершения текущей операции</string>
+    <string name="sparse_bad_name">Введи допустимое имя файла с расширением .img</string>
+    <string name="sparse_read_error">Не удалось прочитать образ. Проверь доступ к файлу и выбери его снова.</string>
+    <string name="sparse_truncated">Файл Sparse обрывается до конца образа.</string>
+    <string name="sparse_header">Некорректный заголовок Sparse или размер блока.</string>
+    <string name="sparse_length">Размер образа не совпадает с указанным в заголовке.</string>
+    <string name="sparse_chunk">Неверный размер фрагмента %1$s.</string>
+    <string name="sparse_unknown_chunk">Неизвестный тип фрагмента Sparse.</string>
+    <string name="sparse_crc_chunk">Ошибка проверки CRC32 во фрагменте Sparse.</string>
+    <string name="sparse_crc_header">Контрольная сумма CRC32 образа не совпадает с заголовком.</string>
+    <string name="sparse_write_error">Не удалось записать RAW полностью. Проверь доступ к папке и свободное место.</string>
+    <string name="sparse_folder_error">Запись в эту папку недоступна. Выбери другую папку.</string>
+    <string name="sparse_exists">Файл с таким именем уже существует.</string>
+    <string name="sparse_long_path">Слишком длинный путь к выходному файлу.</string>
+    <string name="sparse_unexpected">Проверь исходный образ и папку сохранения.</string>
+    <string name="sparse_rate">%1$d%% · %2$s/с · осталось примерно %3$s</string>
+    <string-array name="sparse_units">
+        <item>Б</item>
+        <item>КиБ</item>
+        <item>МиБ</item>
+        <item>ГиБ</item>
+        <item>ТиБ</item>
+        <item>ПиБ</item>
+        <item>ЭиБ</item>
+    </string-array>
     <string-array name="local_terminal_help">
+        <item>simg2img input.img output.img</item>
+        <item>img2simg raw.img sparse.img</item>
+        <item>lpunpack -l super.img</item>
+        <item>lpunpack -p system_a super.img super_out</item>
+        <item>payload-dumper -l payload.bin</item>
+        <item>payload-dumper -p boot payload.bin ota_out</item>
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>
         <item>@string/terminal_tools_guide</item>
-        <item>Команды выполняются на Android-хосте через /system/bin/sh и системный PATH устройства.</item>
+        <item>Локальный Bash: for i in {1..3}; do echo $i; done</item>
+        <item>Удалённый sh: adb shell for i in 1 2 3; do echo $i; done</item>
+        <item>Всю удалённую команду можно заключить в кавычки: adb shell \"for i in 1 2 3; do echo $i; done\"</item>
+        <item>Знак > внутри внешних кавычек записывает на устройстве, снаружи сохраняет вывод на этом телефоне.</item>
+        <item>Локальные команды выполняет встроенный Bash с системным PATH Android. Для системной оболочки введи sh.</item>
         <item>Используются системные бинарные файлы Android, доступные приложению; начальная папка — рабочая папка NekoFlash.</item>
         <item>Примеры: pwd, ls, cd, getprop, id, uname, df, ps, toybox.</item>
         <item>Используйте adb shell &lt;команда&gt; для выполнения на подключённом Android-устройстве.</item>
@@ -274,7 +408,6 @@
     <string name="layout_reports_menu">Отчёты</string>
     <string name="reports_sheet_title">Отчёты и логи</string>
     <string name="reports_open_folder">Открыть папку отчётов</string>
-    <string name="reports_log_actions">Логи и сессии</string>
     <string name="settings_open_language">Язык</string>
     <string name="settings_open_permissions">Разрешения</string>
     <string name="settings_open_battery">Оптимизация батареи</string>
@@ -288,15 +421,12 @@
     <string name="settings_section_system">Система</string>
     <string name="settings_section_service">Сервис</string>
     <string name="settings_section_links">Ссылки</string>
-    <string name="settings_github">GitHub</string>
-    <string name="settings_github_sub">Исходный код, релизы и задачи проекта</string>
-    <string name="settings_telegram">Telegram</string>
-    <string name="settings_telegram_sub">Группа тестировщиков NekoFlash</string>
+    <string name="settings_github">GitHub · Проект</string>
+    <string name="settings_telegram">Telegram · Тестирование</string>
     <string name="settings_link_open_error">Не удалось открыть ссылку: %1$s</string>
     <string name="settings_import_workspace">Импорт в рабочую папку</string>
-    <string name="settings_import_workspace_sub">Скопировать файл в Download/NekoFlash</string>
+    <string name="settings_import_workspace_sub">Download/NekoFlash</string>
     <string name="settings_clear_workspace">Очистить рабочую папку</string>
-    <string name="settings_clear_workspace_sub">Удалить импортированные файлы из рабочей папки</string>
     <string name="settings_clear_workspace_confirm">Удалить все файлы в:
 %1$s
 
@@ -322,11 +452,13 @@
     <string name="mi_login_logout">Выйти</string>
     <string name="mi_login_already">Уже выполнен вход, ID: %1$s</string>
     <string name="mi_login_success">Вход выполнен, ID: %1$s</string>
+    <string name="usb_session_changed">Подключённое устройство изменилось. Открой меню и выбери действие ещё раз.</string>
+    <string name="usb_manual_probe_hint">USB-интерфейс не распознан. Если на устройстве открыт Fastboot, выбери его вручную через поиск.</string>
+    <string name="usb_generic_probe_started">Проверяем, отвечает ли выбранный USB-интерфейс по протоколу Fastboot…</string>
     <string name="usb_generic_fastboot_title">Неподтверждённый USB-интерфейс</string>
     <string name="usb_generic_fastboot_message">У интерфейса есть vendor-specific bulk IN/OUT, но его дескрипторы не подтверждают Android Fastboot. Продолжайте только если на целевом устройстве явно открыт режим Fastboot.
 
 %s</string>
-    <string name="terminal_send">Отправить команду</string>
     <string name="mi_login_blocked_host">Вход остановлен: переход на недоверенный адрес (%1$s) заблокирован.</string>
     <string name="mi_login_network_error">Не удалось загрузить страницу Mi Аккаунта.</string>
     <string name="mi_login_ssl_error">Вход остановлен: не удалось проверить TLS-сертификат Mi Аккаунта.</string>
@@ -334,26 +466,25 @@
     <string name="mi_login_retry">Повторить вход</string>
     <string name="mi_login_missing_cookies">Xiaomi завершила вход, но не вернула обязательные cookies сессии unlockApi. Повторите вход или сначала выйдите из Mi Аккаунта в браузере.</string>
     <string name="mi_login_cancelled_by_user">Вход отменён пользователем.</string>
-    <string name="logs_export_zip">Экспорт всех логов в ZIP</string>
+    <string name="logs_export_zip">Экспортировать ZIP</string>
     <string name="logs_export_raw_warning">В ZIP попадут журналы без очистки. В них могут быть идентификаторы устройств и вывод команд. Передавай архив только проверенным тестировщикам.</string>
     <string name="logs_export_continue">Выбрать место для ZIP</string>
     <string name="logs_export_done">ZIP журналов сохранён. Файлов в архиве: %1$d. Приложи его к отчёту тестирования.</string>
     <string name="logs_export_failed">Не удалось экспортировать журналы: %1$s</string>
     <string name="logs_export_incomplete">ZIP создан, но история диагностики неполная или менялась при экспорте. Файлов: %1$d. Предупреждений: %2$d. Проверь EXPORT-MANIFEST.txt; не считай архив полным отчётом.</string>
-    <string name="logs_sheet_title">Логи и сессии</string>
-    <string name="logs_current_summary">Текущая сессия</string>
-    <string name="logs_current_compact">Компактный лог</string>
+    <string name="logs_more">Дополнительно</string>
+    <string name="logs_sheet_title">Логи и диагностика</string>
+    <string name="logs_current_summary">Сводка сессии</string>
+    <string name="logs_current_compact">Текущий журнал</string>
     <string name="logs_current_trace">Трассировка протокола</string>
     <string name="logs_current_json">Сводка сессии (JSON)</string>
-    <string name="logs_history">Все файлы журналов</string>
+    <string name="logs_history">Все журналы</string>
     <string name="logs_open_folder">Открыть папку журналов</string>
     <string name="logs_zip_preview">Что попадёт в ZIP</string>
     <string name="logs_preview_loading">Проверяю список файлов…</string>
     <string name="logs_preview_summary">Файлов сейчас • %1$d · %2$s. Состав может измениться до сохранения.</string>
     <string name="logs_preview_more">Ещё файлов • %1$d</string>
     <string name="logs_preview_incomplete">Не удалось проверить весь список.</string>
-    <string name="logs_clear_console_detail">История команд и файлы журналов сохранятся.</string>
-    <string name="logs_clear_console">Очистить экран</string>
     <string name="logs_delete_old">Удалить старые журналы</string>
     <string name="logs_no_files">Файлы журналов ещё не созданы.</string>
     <string name="logs_preview">Просмотр</string>
@@ -445,8 +576,7 @@
     <string name="reports_copy_short_summary">Копировать краткую сводку</string>
     <string name="reports_short_summary_copied">Краткая сводка скопирована</string>
     <string name="logs_overview_build">Сборка: %1$s</string>
-    <string name="logs_overview_operations">Операции: %1$d/%2$d  •  ⚠ %3$d  •  ✕ %4$d</string>
-    <string name="logs_overview_files">Файлы: %1$d  •  старых: %2$d</string>
+    <string name="logs_overview_files">Файлов: %1$d  •  Ошибок: %2$d</string>
     <string name="logs_summary_build">Сборка: %1$s</string>
     <string name="logs_summary_session">Сессия: %1$s</string>
     <string name="logs_summary_transport_session">Транспортная сессия: %1$s</string>
@@ -491,13 +621,17 @@
     <string name="layout_sideload_no_file">ZIP-файл не выбран</string>
     <string name="layout_sideload_clear_selection">Снять выбор ZIP</string>
     <string name="layout_sideload_selection_cleared">Выбор ZIP для Sideload очищен. Исходный файл не изменён.</string>
-    <string name="layout_sideload_selected_file">Файл: %1$s</string>
-    <string name="layout_sideload_selected_details">Выбран ZIP: %1$s\nРазмер: %2$s</string>
+    <string name="layout_sideload_selected_file">Выбран файл: %1$s. Выбрать другой файл</string>
+    <string name="layout_sideload_selected_details">%1$s · %2$s</string>
     <string name="layout_sideload_size_unknown">размер неизвестен</string>
     <string name="layout_sideload_start">Начать Sideload</string>
     <string name="layout_sideload_confirm_title">Отправить ZIP в Recovery?</string>
-    <string name="layout_sideload_confirm_message">Файл: %1$s\nРазмер: %2$s\n\nRecovery обработает этот ZIP. Он может перезаписать разделы или удалить данные. Запускай только на подготовленном устройстве.</string>
-    <string name="layout_sideload_zip_required">Внимание: у файла нет расширения .zip. Допустимость пакета проверит Recovery.</string>
+    <string name="layout_sideload_confirm_message">Файл: %1$s\nРазмер: %2$s\n\nСтруктура ZIP проверена. Совместимость и подпись проверит Recovery. Он может перезаписать разделы или удалить данные. Запускай только на подготовленном устройстве.</string>
+    <string name="sideload_zip_not_update">В ZIP нет установщика Recovery или A/B-обновления. Выберите пакет обновления Recovery.</string>
+    <string name="sideload_zip_invalid">Структура ZIP повреждена или архив неполный. Передача не началась.</string>
+    <string name="sideload_zip_is_apk">APK — это приложение Android, а не пакет Recovery. Выберите ZIP обновления.</string>
+    <string name="sideload_zip_changed">Пакет изменился. Выберите ZIP заново.</string>
+    <string name="layout_sideload_zip_required">Выберите пакет обновления Recovery с расширением .zip. Передача не началась.</string>
     <string name="layout_sideload_empty_zip">ZIP пустой. Передача не запускалась.</string>
     <string name="shell_usb_panel_desc">Открыть подключение и инструменты устройства</string>
     <string name="shell_terminal_open_desc">Открыть терминал</string>
@@ -512,7 +646,7 @@
     <string name="shell_usb_yes">разрешён</string>
     <string name="shell_usb_no">не разрешён</string>
     <string name="shell_usb_refresh">Найти USB-устройства</string>
-    <string name="shell_usb_diagnostics">Журналы и диагностика</string>
+    <string name="shell_usb_diagnostics">@string/logs_sheet_title</string>
     <string name="home_actual_device_facts">Сведения об устройстве</string>
     <string name="home_connect_hint">Подключи второй телефон по USB или Wi-Fi.</string>
     <string name="home_codename_unknown">Кодовое имя: —</string>
@@ -524,8 +658,8 @@
     <string name="flash_rev7_quick">Быстрая</string>
     <string name="flash_rev7_mass">Массовая</string>
     <string name="flash_rev7_tools">Инструменты</string>
-    <string name="flash_rev7_quick_header">Быстрая прошивка</string>
-    <string name="flash_rev7_mass_header">Очередь «раздел → образ» в порядке выполнения</string>
+    <string name="flash_rev7_quick_header">Прошивка образа</string>
+    <string name="flash_rev7_mass_header">Очередь прошивки</string>
     <string name="flash_rev7_tools_header">Инструменты Fastboot</string>
     <string name="flash_rev7_partition_label">Раздел</string>
     <string name="flash_rev7_manual_hint">Точное имя раздела</string>
@@ -534,9 +668,16 @@
     <string name="flash_rev7_slot_label">Слот</string>
     <string name="flash_rev7_target_unselected">Цель записи: выбери раздел и образ</string>
     <string name="flash_rev7_flash">Прошить</string>
-    <string name="flash_rev7_device_control">Управление устройством</string>
-    <string name="flash_rev7_reboot">Перезагрузка (вручную)</string>
-    <string name="flash_rev7_add_image">Добавить / заменить образ</string>
+    <string name="flash_rev7_reboot">Перезагрузить устройство</string>
+    <string name="flash_rev7_add_image">Один образ</string>
+    <string name="stage5_mass_read_error">Не удалось прочитать выбранные файлы. Нажми «Отмена» и выбери их заново.</string>
+    <string name="stage5_mass_edit">Изменить раздел</string>
+    <string name="stage5_mass_targets">Выбрать раздел</string>
+    <string name="stage5_mass_duplicate">У двух образов один раздел. Выбери другой раздел.</string>
+    <string name="stage5_mass_clear">Очистить всё</string>
+    <string name="stage5_mass_clear_message">Убрать все образы из очереди? Исходные файлы не будут удалены.</string>
+    <string name="stage5_mass_replace_title">Заменить образы в очереди?</string>
+    <string name="stage5_mass_replace_row">%1$s: %2$s → %3$s</string>
     <string name="mass_flash_pick_multiple">Несколько образов</string>
     <string name="mass_flash_assign_partitions">Разделы для выбранных образов</string>
     <string name="mass_flash_loading_images">Загрузка имён файлов…</string>
@@ -553,8 +694,11 @@
     <string name="mass_flash_repeated_targets">Повторяющиеся цели в очереди · %1$s</string>
     <string name="mass_flash_step_not_run">Шаг пропущен</string>
     <string name="mass_flash_step_error">Ошибка прошивки %1$s. %2$s</string>
-    <string name="mass_flash_result">Очередь прошивки · записано %1$d · ошибок %2$d · пропущено %3$d</string>
-    <string name="flash_rev7_queue_empty">Список пуст</string>
+    <string name="mass_flash_size_changed">Размер образа изменился: %1$s</string>
+    <string name="mass_flash_space_required">Недостаточно временного места. Требуемый объём для sparse-пакета (байт): %1$d</string>
+    <string name="mass_flash_parts_confirmed">Подтверждено пакетов: %1$d/%2$d</string>
+    <string name="mass_flash_interrupted">Прервано, запись не подтверждена. Подтверждено пакетов: %1$d/%2$d</string>
+    <string name="mass_flash_result">Очередь прошивки · записано %1$d · ошибок %2$d · пропущено %3$d · не подтверждено %4$d</string>
     <string name="flash_rev7_flash_queue">Прошить очередь</string>
     <string name="flash_rev7_info">Сведения / getvar</string>
     <string name="flash_rev7_parts">Разделы и образы</string>
@@ -570,13 +714,12 @@
     <string name="flash_rev7_inspect_logical">Сведения о логическом разделе</string>
     <string name="flash_rev7_dynamic_notice">Изменения логических разделов и update-super остаются в существующем host CLI до аппаратной проверки GUI-обработчиков.</string>
     <string name="flash_rev7_partition_manual">Указать вручную…</string>
-    <string name="flash_rev7_slot_current">Текущий / точный</string>
+    <string name="flash_rev7_slot_current">Текущий</string>
     <string name="flash_rev7_slot_a">A</string>
     <string name="flash_rev7_slot_b">B</string>
     <string name="flash_rev7_slot_all">Все слоты</string>
     <string name="flash_rev7_file_chosen">Образ: %1$s</string>
-    <string name="flash_rev7_target_display">Цель записи: %1$s · %2$s</string>
-    <string name="flash_rev7_queue_count">Операций: %1$d</string>
+    <string name="flash_rev7_queue_count">Очередь прошивки · %1$d</string>
     <string name="flash_rev7_row_up">Вверх</string>
     <string name="flash_rev7_row_down">Вниз</string>
     <string name="flash_rev7_row_remove">Удалить</string>
@@ -601,8 +744,7 @@
     <string name="rev11_workspace_permission_needed">Для импорта в рабочую папку нужен доступ к файлам. Выдай его в разделе разрешений.</string>
     <string name="rev11_workspace_create_failed">Не удалось создать рабочую папку: %1$s.</string>
     <string name="rev11_workspace_location">Рабочая папка: %1$s.</string>
-    <string name="rev11_workspace_select_unavailable">Рабочая папка недоступна для выбора файлов. Проверь доступ к памяти.</string>
-    <string name="rev11_workspace_no_files">В папке %1$s нет доступных файлов. Нажми «Импорт», чтобы выбрать файл.</string>
+
     <string name="rev11_usb_missing_from_system">Android не передал сведения об USB-устройстве.</string>
     <string name="rev11_usb_access_granted">Доступ к USB разрешён. Проверка интерфейсов…</string>
     <string name="rev11_usb_disconnected_unknown">Неизвестное USB-устройство отключено.</string>
@@ -615,25 +757,22 @@
     <string name="rev11_log_trace_location_info">Подробные трассы USB/Fastboot хранятся отдельно в сохраняемых сегментах журнала.</string>
     <string name="rev11_fastboot_command_failed">Ошибка команды Fastboot: %1$s.</string>
     <string name="rev11_fastboot_download_failed">Ошибка загрузки и выполнения Fastboot: %1$s.</string>
-    <string name="rev11_fastboot_logical_failed">Ошибка команды Fastboot для логического раздела: %1$s.</string>
     <string name="rev11_fastboot_logical_info_failed">Не удалось получить сведения о логическом разделе: %1$s.</string>
     <string name="rev12_sideload_no_uri">Android не передал выбранный ZIP-документ.</string>
-    <string name="rev12_sideload_unnamed">selected-package.zip</string>
+    <string name="rev12_sideload_unnamed">Документ без имени</string>
     <string name="rev12_sideload_source_selected">Выбран документ: %1$s. Прямое чтение без копирования в рабочую папку.</string>
     <string name="rev12_sideload_verify_pending">Передача ZIP завершена. Recovery должен подтвердить установку; окончание передачи не означает успех установки.</string>
     <string name="rev12_sideload_disconnect_pending">Recovery отключился примерно после %1$d%% передачи. Результат установки не подтверждён; проверь журналы Recovery.</string>
     <string name="rev12_sideload_cancelled">ADB Sideload отменён.</string>
     <string name="rev12_sideload_mode_inactive">ADB Sideload не активен. Режим устройства: %1$s.</string>
     <string name="rev12_sideload_failed">Ошибка ADB Sideload (%1$s): %2$s.</string>
-    <string name="rev12_sideload_saf_unsupported">Документ нельзя прочитать напрямую. Откройте Настройки → Импорт в рабочую папку, затем выберите скопированный ZIP для Sideload.</string>
+    <string name="rev12_sideload_saf_unsupported">Не удалось прочитать пакет. Выберите доступный ZIP с произвольным доступом через системный проводник.</string>
     <string name="rev13_fastboot_slot_error">Не удалось определить слот Fastboot для раздела %1$s.</string>
-    <string name="rev13_direct_saf_failed">Нельзя прошить выбранный документ напрямую. Провайдер может не поддерживать произвольное чтение или недоступен Native USBFS. Выбери образ из рабочей папки NekoFlash.</string>
+    <string name="rev13_direct_saf_failed">Не удалось подготовить выбранный документ к прошивке: %1$s. Проверь доступ к документу и свободное место во внутреннем хранилище или выбери другой образ.</string>
     <string name="rev13_picker_no_document">Android не вернул выбранный образ.</string>
     <string name="rev13_unnamed_image">selected-image.img</string>
     <string name="rev13_image_selected">Выбран образ Fastboot: %1$s (напрямую из документов Android).</string>
-    <string name="rev13_image_source_title">Источник образа</string>
-    <string name="rev13_image_source_android">Файлы Android</string>
-    <string name="rev13_image_source_workspace">Рабочая папка NekoFlash</string>
+
     <string name="rev15_shell_not_open">Интерактивный ADB shell не открыт.</string>
     <string name="rev15_shell_already_closed">Интерактивный ADB shell уже закрыт.</string>
 
@@ -657,16 +796,15 @@
     <string name="rev20_cancelling_cleanup">Отмена запрошена. Ожидаем завершения USB-запросов и освобождения ресурсов.</string>
     <string name="rev21_format">Форматировать файловую систему</string>
     <string name="rev21_preparing_plan">Подготовка плана Fastboot</string>
-    <string name="rev23_preparing_image">Подготовка образа: %1$s</string>
+    <string name="rev23_preparing_image">Создаём и проверяем временную копию образа: %1$s</string>
     <string name="rev23_image_part">Часть %1$d/%2$d</string>
-    <string name="rev24_source_checking">Проверка образа: %1$s</string>
+    <string name="rev24_source_checking">Проверка образа…</string>
     <string name="rev24_source_unavailable">Образ недоступен: %1$s. %2$s. Выбери его заново или импортируй в рабочую папку.</string>
     <string name="rev24_source_transient">Провайдер файла не сохранил доступ после перезапуска. Если доступ пропадёт, выбери файл заново.</string>
     <string name="rev24_source_save_failed">Не удалось сохранить или восстановить выбранный образ: %1$s</string>
     <string name="rev24_queue_checking">Проверка файлов очереди: %1$s</string>
     <string name="rev24_queue_add_failed">Не удалось добавить %1$s в очередь: %2$s. Выбери доступный образ или импортируй его в рабочую папку.</string>
-    <string name="rev24_picker_target_missing">Раздел для этого выбора не сохранился. Выбери раздел и образ заново.</string>
-    <string name="rev25_queue_empty_hint">Выбери раздел и добавь образ. Очередь выполняется сверху вниз; порядок можно изменить стрелками.</string>
+    <string name="rev25_queue_empty_hint">Добавь первый образ в очередь.</string>
     <string name="rev25_queue_target">%1$d · %2$s</string>
     <plurals name="rev25_flash_queue">
         <item quantity="one">Прошить %1$d раздел</item>
@@ -676,8 +814,7 @@
     </plurals>
     <string name="rev26_terminal_close">Закрыть терминал</string>
     <string name="rev26_terminal_completed">Выполнено.</string>
-    <string name="rev26_terminal_copy">Копировать вывод терминала</string>
-    <string name="terminal_copy_description">Копировать вывод терминала. Удерживай кнопку, чтобы выделить часть текста.</string>
+    <string name="terminal_copy_description">Удерживай текст в терминале для выделения строк. Долгое нажатие на «Копировать всё» открывает весь вывод.</string>
     <string name="terminal_transcript_title">Вывод терминала</string>
     <string name="terminal_transcript_select_hint">Удерживай текст, чтобы выделить фрагмент.</string>
     <string name="rev26_terminal_copied">Вывод терминала скопирован</string>
@@ -714,7 +851,6 @@
     <string name="adb_wifi_choose_device">Выбери устройство</string>
     <string name="adb_wifi_endpoint_gone">Телефон пропал из списка. Проверь беспроводную отладку на нём.</string>
     <string name="adb_device_files_pull_file">Скачать на этот телефон</string>
-    <string name="adb_device_files_download_destination">Чтобы скачать файл на этот телефон, выбери его в списке.</string>
     <string name="adb_device_files_selected">Сохранить в Download/NekoFlash/\n%1$s</string>
     <string name="adb_device_files_send_title">Отправка на устройство</string>
     <string name="adb_device_files_download_title">Скачивание на этот телефон</string>
@@ -725,6 +861,24 @@
     <string name="adb_wifi_use_discovery">К поиску устройств</string>
     <string name="adb_wifi_certificate">Телефон отклонил ключ. Открой на нём сопряжение по коду и введи новый код.</string>
     <string name="adb_wifi_lost">Связь по Wi-Fi прервалась. Для подключения нажми значок Wi-Fi.</string>
+    <string name="link_wifi_adb_stopped">Беспроводной сеанс ADB прерван. Для подключения нажми значок Wi-Fi.</string>
+    <string name="link_usb_adb_stopped">Сеанс ADB по USB прерван. Проверь кабель и подключись снова.</string>
+    <string name="link_usb_write_unconfirmed">Запись по USB не подтверждена. Проверь подключение и состояние устройства перед повтором.</string>
+    <string name="link_script_exit">Код завершения скрипта: %1$d.</string>
+    <string name="link_usb_detached">Устройство USB отключено. Проверь кабель и подключись снова.</string>
+    <string name="link_fastboot_stopped">Сеанс Fastboot прерван. Подключи устройство в режиме Fastboot заново.</string>
+    <string name="link_outcome_unknown">%1$s Команда могла дойти до устройства. Проверь его состояние, прежде чем повторять команду.</string>
+    <string name="link_transfer_interrupted">Передача прервана. %1$s</string>
+    <string name="link_shell_interrupted">Сеанс оболочки ADB прерван, результат команды не подтверждён. %1$s</string>
+    <string name="link_operation_interrupted">Операция прервана. %1$s</string>
+    <string name="link_publish_unconfirmed">%1$s Запись конечного файла не подтверждена. Проверь его перед повтором.</string>
+    <string name="link_detail">%1$s %2$s</string>
+    <string name="link_no_steps">нет</string>
+    <string name="link_plan_receipt">Выполнено: %1$s. Не подтверждено: %2$s. Не запускалось: %3$s.</string>
+    <string name="link_peer_no_ack">Устройство не подтвердило запрос. Проверь устройство перед повтором.</string>
+    <string name="link_peer_closed">Устройство закрыло канал ADB. Проверь устройство перед повтором.</string>
+    <string name="link_read_timeout">Устройство не ответило вовремя. Проверь устройство перед повтором.</string>
+    <string name="link_completed_sources">%1$s Передано объектов: %2$d/%3$d.</string>
     <string name="adb_wifi_lost_short">Связь по Wi-Fi прервалась</string>
     <string name="adb_device_files_clear">Снять выделение</string>
     <string name="adb_device_files_confirm">Скачать всё из %1$s в Download/NekoFlash на этом телефоне?</string>
@@ -750,26 +904,22 @@
     <string name="panel_warning">Последнее предупреждение</string>
     <string name="panel_error">Последняя ошибка</string>
     <string name="panel_export_warning">Личные данные</string>
-    <string name="panel_source_one">Выбери один образ без импорта</string>
-    <string name="panel_source_workspace">Из папки Download/NekoFlash</string>
-    <string name="panel_source_many">Назначь раздел для каждого файла</string>
-    <string name="panel_log_list">Файлы журналов</string>
+
     <string name="panel_log_tools">Действия</string>
     <string name="panel_transfer">Выбери, куда сохранить архив журналов. Исходные файлы останутся на этом телефоне.</string>
     <string name="panel_battery_button">Настройки батареи</string>
     <string name="panel_storage_settings">Настроить доступ к файлам</string>
-    <string name="panel_flash_image">Файл образа</string>
     <string name="panel_session_stats">Успешно %1$d из %2$d · Ошибок %3$d\nОтменено %4$d · Ждут проверки %5$d</string>
     <string name="panel_message_stats">Информация %1$d · Успех %2$d\nПредупреждения %3$d · Ошибки %4$d</string>
     <string name="terminal_wrap">Переносить строки</string>
-    <string name="terminal_clipboard_error">Не удалось скопировать вывод. Удерживай кнопку копирования и выдели фрагмент покороче.</string>
+    <string name="terminal_clipboard_error">Не удалось скопировать вывод. В настройках терминала выбери фрагмент поменьше.</string>
     <string name="adb_device_files_retry">Повторить</string>
     <string name="notice_usb_access_denied">Ошибка: доступ к USB отклонён.</string>
     <string name="notice_usb_unrecognized">Ошибка: устройство не распознано в режиме ADB или Fastboot.</string>
     <string name="notice_usb_wait_permission">Ошибка: за 30 секунд Android не ответил на запрос доступа к USB. Переподключи кабель OTG и повтори поиск.</string>
     <string name="notice_usb_scan_denied">Ошибка: Android не дал прочитать список USB-устройств. %1$s</string>
     <string name="notice_usb_no_compatible">Ошибка: не найдено USB-устройств с ADB или Fastboot.</string>
-    <string name="notice_usb_generic_fastboot">⚠️ Устройство Fastboot выбрано вручную. Проверь модель перед прошивкой.</string>
+    <string name="notice_usb_generic_fastboot">USB-интерфейс выбран вручную для проверки Fastboot без записи.</string>
     <string name="notice_usb_none_visible">Android не видит USB-устройства. Проверь OTG и кабель передачи данных.</string>
     <string name="notice_shell_already_open">ℹ️ Оболочка ADB уже открыта. Введи команду или adb shell-stop для выхода.</string>
     <string name="notice_adb_offline">Ошибка: нет подключения по ADB. Команда не отправлена.</string>
@@ -813,6 +963,7 @@
     <string name="notice_mi_zone">Сервер Xiaomi выбран вручную: %1$s</string>
     <string name="notice_no_storage">Ошибка: нет доступа к чтению файлов.</string>
     <string name="notice_notifications_off">⚠️ Уведомления отключены. Фоновая служба запустится, но Android может скрыть уведомление.</string>
+    <string name="fastboot_reboot_target_changed">Устройство Fastboot сменилось. Открой меню перезагрузки ещё раз.</string>
     <string name="notice_no_reboot">Ошибка: для перезагрузки подключи устройство в режиме Fastboot.</string>
     <string name="notice_zip_warn">⚠️ Часть данных в ZIP не проверена. %1$s</string>
     <string name="notice_zip_failed">Ошибка: не удалось экспортировать ZIP с диагностикой. %1$s</string>
@@ -829,7 +980,6 @@
     <string name="notice_usb_locked">⛔ Не удалось подтвердить остановку USB. Полностью перезапусти NekoFlash перед новым подключением.</string>
     <string name="notice_fastboot_handshake">Ошибка: Fastboot не ответил на запрос подключения. Можно подключиться повторно.</string>
     <string name="notice_fastboot_unconfirmed">Ошибка: доступ к USB получен, но устройство не подтвердило связь по Fastboot.</string>
-    <string name="notice_adb_stopped">⛔ Соединение ADB прервано [%1$s]. %2$s. Подключись вручную.</string>
     <string name="notice_usb_shutdown">⛔ За %1$s мс не удалось подтвердить остановку USB. Соединение осталось открытым. Полностью перезапусти NekoFlash.</string>
     <string name="notice_usb_active">⛔ Передача по USB ещё активна. Закрытие USB заблокировано до перезапуска приложения.</string>
     <string name="notice_fastboot_shutdown">⛔ Fastboot не подтвердил завершение обмена. Новые подключения заблокированы до перезапуска приложения.</string>
@@ -843,8 +993,6 @@
     <string name="notice_mi_detail">💡 Причина указана выше. Проверь статус устройства в Mi Unlock.</string>
     <string name="notice_mi_unspecified">💡 Сервер не указал причину. Проверь сеть, VPN и частный DNS.</string>
     <string name="notice_apply_slot">Не удалось выбрать слот Fastboot для %1$s.</string>
-    <string name="notice_fetch_separate">Для каждого слота fastboot fetch нужен отдельный файл.</string>
-    <string name="notice_fetch_partition">Fastboot fetch не нашёл подходящий раздел для %1$s.</string>
     <string name="notice_fetch_failed">Не удалось прочитать раздел %1$s через fastboot fetch.</string>
     <string name="notice_fastboot_command">Ошибка Fastboot при выполнении %1$s для %2$s.</string>
     <string name="notice_adb_service">Ошибка службы ADB: %1$s</string>
@@ -871,14 +1019,13 @@
     <string name="notice_desktop_action">⚠️ fastboot %1$s выполняется на ПК. Здесь доступны flash, boot и fetch. Режим raw предназначен только для команд протокола.</string>
     <string name="notice_command_rejected">%1$s. Команда не отправлена.</string>
     <string name="mi_unlock_hide_options">Скрыть параметры</string>
-    <string name="quick_exact_target">Цель записи · %1$s\nИмя раздела задано точно. Выбор слота не требуется.</string>
+    <string name="quick_exact_target">Суффикс уже задан в имени раздела. Дополнительный слот не применяется.</string>
     <string name="sideload_ready">Recovery готов принять ZIP.</string>
     <string name="sideload_waiting_for_recovery">Ожидаю подключения второго телефона в режиме ADB Sideload.</string>
     <string name="rom_script_title">Локальный скрипт прошивки</string>
     <string name="rom_script_running">Выполняю %1$s через Fastboot в NekoFlash</string>
     <string name="rom_script_wipe">Скрипт запросил -w. Устройство вернётся к заводским настройкам. Все пользовательские данные будут удалены.</string>
     <string name="rom_script_erase">Скрипт запросил erase %1$s. Содержимое раздела будет удалено.</string>
-    <string name="rom_script_no_partition">&lt;раздел не указан&gt;</string>
     <string name="rom_script_bootloader">Скрипт запросил %1$s. Команда может изменить состояние блокировки загрузчика. После этого устройство с неподписанной или сторонней прошивкой может перестать загружаться.</string>
     <string name="rom_script_disconnected">Соединение Fastboot прервано</string>
     <string name="rom_script_session_changed">Во время выполнения скрипта изменилась сессия Fastboot.</string>
@@ -920,4 +1067,47 @@
     <string name="rom_script_target_unresolved">❌ Не удалось определить целевые разделы Fastboot для %1$s</string>
     <string name="notice_clipboard_failed">Не удалось скопировать текст. Проверь доступ к буферу обмена.</string>
     <string name="notice_storage_write_failed">❌ Не удалось записать диагностику (%1$s). Проверь свободное место. Журналы могут быть неполными.</string>
+    <string name="terminal_settings">Настройки терминала</string>
+    <string name="terminal_mode">Текущая сессия</string>
+    <string name="terminal_local_path">Рабочая папка телефона</string>
+    <string name="terminal_size_preview">~ $ Аа · %1$d sp</string>
+    <string name="terminal_font">Размер текста</string>
+    <string name="terminal_running">Выполняется</string>
+    <string name="terminal_stopping">Останавливаю…</string>
+    <string name="terminal_draft">Черновик</string>
+    <string name="terminal_busy_draft">Команда ещё выполняется. Черновик сохранён, повтори ввод после завершения.</string>
+    <string name="terminal_elapsed_done">✓ Завершено за %1$s</string>
+    <string name="terminal_usb_authorize">Подтверди отладку по USB на устройстве</string>
+    <string name="terminal_locked">Загрузчик заблокирован. Часть команд может быть отклонена.</string>
+    <string name="terminal_reboot">Перезагрузка принята. Жду устройство…</string>
+    <string name="terminal_connected">Подключено · %1$s</string>
+    <string name="terminal_fastboot_ok">✓ Команда Fastboot принята</string>
+    <string name="terminal_extras">Дополнительные клавиши · 2 ряда</string>
+    <string name="terminal_transfer_prepare">Подготовка</string>
+    <string name="terminal_transfer_remote_hash">SHA-256 устройства</string>
+    <string name="terminal_transfer_local_hash">Локальный SHA-256</string>
+    <string name="terminal_transfer_publish">Сохранение</string>
+    <string name="terminal_transfer_data">Передача</string>
+    <string name="terminal_transfer_rate">%1$s/с</string>
+    <string name="terminal_transfer_eta">Осталось %1$s</string>
+    <string name="terminal_running_inline">%1$s %2$s · %3$s · Ctrl+C</string>
+    <string name="terminal_startup">Приветствие при запуске</string>
+    <string name="terminal_reset">Сбросить настройки</string>
+    <string name="terminal_select">Выделить текст</string>
+    <string name="terminal_logs">@string/logs_sheet_title</string>
+    <string name="terminal_clear">Очистить экран</string>
+    <string name="document_reading_metadata">Чтение сведений о файле…</string>
+    <string name="flash_picker_replace">%1$s. Выбрать другой файл</string>
+    <string name="flash_format_android_boot">Загрузочный образ Android</string>
+    <string name="flash_format_vendor_boot">Образ Android Vendor Boot</string>
+    <string name="flash_format_sparse">Android Sparse</string>
+    <string name="flash_format_raw">Образ RAW</string>
+    <string name="flash_review_changed">Устройство, образ или цель изменились либо не подтверждены. Запись не начата. Проверь выбор.</string>
+    <string name="flash_target_unconfirmed">Не удалось подтвердить слот. Укажи точный раздел, например boot_a, или обнови сведения об устройстве. Запись не начата.</string>
+    <string name="flash_as_listed_scope">Имена передаются как в списке. Имя без суффикса не задаёт конкретный слот.</string>
+    <string name="flash_saving_queue">Сохранение очереди…</string>
+    <string name="file_clear_selection">Очистить выбор файла</string>
+    <string name="saf_boot_review">Временно загрузить этот образ?\n%1$s</string>
+    <string name="saf_boot_title">Временная загрузка</string>
+    <string name="saf_image_read_failed">Не удалось прочитать выбранный образ. Выбери файл заново.</string>
 </resources>

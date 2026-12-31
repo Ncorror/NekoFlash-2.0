@@ -35,11 +35,7 @@ object CompactLogRenderPolicy {
 
     data class State(
         val renderedLines: List<String> = emptyList(),
-    ) {
-        val renderedCount: Int get() = renderedLines.size
-        val renderedFirstLine: String? get() = renderedLines.firstOrNull()
-        val renderedLastLine: String? get() = renderedLines.lastOrNull()
-    }
+    )
 
     data class Decision(
         val reset: Boolean,

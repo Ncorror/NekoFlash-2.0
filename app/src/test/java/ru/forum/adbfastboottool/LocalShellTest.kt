@@ -70,23 +70,31 @@ class LocalShellTest {
             val stream = mutableListOf<String>()
             val result = home.runCommand(shell, line, stream)
             assertEquals(exit, result.exitCode)
-            assertEquals(stream, result.lines)
+            assertEquals(stream.takeLast(CompactLogRenderPolicy.MAX_VISIBLE_LINES), result.lines)
             assertEquals(expectedRows + expectedWarnings, stream.size)
             assertEquals(expectedWarnings, stream.count { it == marker })
             return stream
         }
         fun numbers(n: Int) = "i=0; while [ \"\$i\" -lt $n ]; do i=\$((i+1)); echo \"\$i\"; done"
-        val full = run(numbers(200), 200, 0)
-        val trimmed = run(numbers(205) + "; exit 7", 200, 1, 7)
-        assertEquals(full, trimmed.take(200))
-        assertEquals(marker, trimmed.last())
+        for (n in listOf(200, 201, 407, CompactLogRenderPolicy.MAX_VISIBLE_LINES + 5)) {
+            val rows = run(numbers(n) + "; exit 7", n, 0, 7)
+            assertEquals((1..n).map { it.toString() }, rows)
+        }
         run("printf '%08192d\\n' 0", 1, 0)
         val wide = run("printf '%08191d🚀\\n%s\\n' 0 done", 2, 1)
         assertEquals(8191, wide.first().length)
         assertEquals("done", wide.last())
         val block = "printf '%08192d\\n' 0 0 0 0 0 0 0 0"
         run(block, 8, 0)
-        run("$block; echo extra; echo another", 8, 1)
+        assertEquals("another", run("$block; echo extra; echo another", 10, 0).last())
+    }
+
+    @Test fun hostProgressUpdatesOneLineWithoutLosingBlankLinesOrStatus() = withWorkspace { home ->
+        val output = mutableListOf<String>()
+        val status = home.runCommand(newShell(home),
+            "printf 'ready\\n\\nloading 1%%\\rloading 50%%\\r\\033[2KOK\\r\\n'; false", output)
+        assertEquals(listOf("ready", "", "OK"), output)
+        assertEquals(1, status.exitCode)
     }
 
     @Test fun workingDirectoryPersistsBetweenCommands() = withWorkspace { home ->
@@ -129,14 +137,26 @@ class LocalShellTest {
         assertEquals(listOf("ready"), output)
     }
 
-    @Test fun bashCompatibilityWrapperRunsScriptsWithoutConfiguration() = withWorkspace { home ->
-        val script = File(home, "check.sh").apply {
-            writeText("printf 'SCRIPT_OK:%s:%s\\n' \"\$PWD\" \"\$1\"\n")
+    @Test fun bundledBashRunsArraysAndRefreshesLinksAfterPackageUpdate() = withWorkspace { home ->
+        val links = File(home, "tools")
+        for (index in 1..2) {
+            val apk = File(home, "apk$index").apply { mkdir() }
+            val bash = File(apk, "libneko_bash.so")
+            Files.createSymbolicLink(bash.toPath(), File("/bin/bash").toPath())
+            val tools = TerminalTools(apk, links)
+            val shell = LocalShell({ Long.MAX_VALUE }, home, File("/bin/sh"), tools = tools)
+            assertEquals(bash.toPath(), Files.readSymbolicLink(requireNotNull(shell.systemBash()).toPath()))
+            File(home, "check.sh").writeText("a=(one two); echo \"\${a[1]}:\$1\"")
+            val output = mutableListOf<String>()
+            assertEquals(0, home.runCommand(shell, "bash check.sh argument", output).exitCode)
+            assertEquals(listOf("two:argument"), output)
+            output.clear()
+            assertEquals(0, home.runCommand(shell, "for i in {1..60}; do echo \"\$i\"; done", output).exitCode)
+            assertEquals((1..60).map(Int::toString), output)
+            output.clear()
+            assertEquals(0, home.runCommand(shell, "printf '%s' '{1..3}'", output).exitCode)
+            assertEquals(listOf("{1..3}"), output)
         }
-        val output = mutableListOf<String>()
-        val result = home.runCommand(newShell(home), "bash check.sh argument", output)
-        assertEquals(0, result.exitCode)
-        assertEquals(listOf("SCRIPT_OK:${home.absolutePath}:argument"), output)
     }
 
     @Test fun explicitLocalFilesystemCommandsKeepManagedWorkspaceState() = withWorkspace { home ->
@@ -164,6 +184,19 @@ class LocalShellTest {
         assertTrue(shell.requiresWorkspace("toybox ls"))
         assertFalse(shell.requiresWorkspace("help"))
         assertFalse(shell.requiresWorkspace("clear"))
+    }
+
+    @Test fun failedCommandKeepsChangedDirectoryAndRemovesItsStateFile() = withWorkspace { home ->
+        val shell = newShell(home)
+        val child = File(home, "path with spaces")
+        assertTrue(child.mkdir())
+        val result = home.runCommand(shell, "cd 'path with spaces' && false", mutableListOf())
+        assertEquals(1, result.exitCode)
+        assertEquals(child.canonicalFile, result.directory?.canonicalFile)
+        val output = mutableListOf<String>()
+        home.runCommand(shell, "pwd", output)
+        assertEquals(child.canonicalFile, File(output.single()).canonicalFile)
+        assertTrue(requireNotNull(File(home, "tmp").list()).none { it.startsWith("cwd-") })
     }
 
     @Test fun processExitCodesAndCancellationArePreserved() = withWorkspace { home ->
