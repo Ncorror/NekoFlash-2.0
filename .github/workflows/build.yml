@@ -69,6 +69,7 @@ jobs:
       - name: REV27 structural and source-guard tests
         run: |
           python3 tests/check_rev27.py
+          python3 tests/check_stage5_forms.py
           python3 tests/check_terminal_welcome.py
           python3 tests/check_i18n.py
           python3 tests/check_docs.py
@@ -542,7 +543,7 @@ jobs:
             adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/mass-saf-queue.png > android-source-ui/mass-saf-queue.png
             python3 -c "from pathlib import Path; p=Path('android-source-ui'); assert all((p/n).stat().st_size > 0 for n in ('quick-restored.png', 'quick-unavailable.png', 'quick-partition-menu.png', 'mass-saf-queue.png'))"
             python3 tests/collect_android_ui.py --output android-interface-ui
-            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (43 tests)' in s and 'FAILURES' not in s, s"
+            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (47 tests)' in s and 'FAILURES' not in s, s"
             python3 tests/verify_android_filesystems.py --output android-mkfs-images
       # The filesystem regression creates thousands of 16 KiB parts.
       # Uploading them individually can hit artifact-service timeouts.

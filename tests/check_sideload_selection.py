@@ -32,7 +32,7 @@ assert 'selectedSideloadSource != source' in send, 'Reject replaced selection in
 assert 'viewModel.adbPeerMode.value != AdbProtocol.PeerMode.SIDELOAD' in send
 assert 'viewModel.operationActive.value == true' in send
 assert 'updateSideloadSelectionUi()' in activity
-assert 'restoreSideloadSelection(savedInstanceState)' in activity
+assert 'restoreSideloadSelection(if (sameFormOwner) savedInstanceState else null)' in activity
 assert 'outState.putString(STATE_SIDELOAD_URI' in activity
 assert 'readSideloadChoice(uri, pendingSideloadReview)' in activity
 assert 'source.copy(sizeHint = review.bytes, sideloadChoice = choice)' in activity
