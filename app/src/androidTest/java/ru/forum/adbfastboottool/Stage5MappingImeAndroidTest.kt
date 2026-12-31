@@ -32,6 +32,14 @@ class Stage5MappingImeAndroidTest {
         } while (SystemClock.uptimeMillis() < deadline)
         fail("Did not observe $label")
     }
+    private fun visibleScreenRect(editor: EditText, out: Rect): Boolean {
+        if (!editor.getLocalVisibleRect(out)) return false
+        val pos = IntArray(2)
+        editor.getLocationOnScreen(pos)
+        out.offset(pos[0], pos[1])
+        return true
+    }
+
     private fun tap(x: Float, y: Float) {
         val t = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
@@ -62,7 +70,7 @@ class Stage5MappingImeAndroidTest {
                     val flags = dialog.requireDialog().window!!.attributes.flags
                     assertEquals("mapping window must allow an IME", 0,
                         flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-                    assertTrue(fields().first().getGlobalVisibleRect(rect))
+                    assertTrue(visibleScreenRect(fields().first(), rect))
                 }
                 tap(rect.exactCenterX(), rect.exactCenterY())
                 waitForUi(s, "real keyboard after tapping first editor") {
@@ -77,7 +85,7 @@ class Stage5MappingImeAndroidTest {
                 }
                 waitForUi(s, "last editor scrolls above visible keyboard") {
                     root().descendants.filterIsInstance<ScrollView>().any { it.scrollY > 0 } &&
-                        fields().last().getGlobalVisibleRect(rect) && rect.height() >= fields().last().height - 1
+                        visibleScreenRect(fields().last(), rect) && rect.height() >= fields().last().height - 1
                 }
                 tap(rect.exactCenterX(), rect.exactCenterY())
                 ins.sendStringSync("vendor")
