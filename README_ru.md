@@ -5,8 +5,8 @@
 <p align="center"><strong>ADB · Fastboot · Recovery · Sideload</strong><br>Управляй одним Android-телефоном с другого через USB OTG.</p>
 
 <p align="center">
-  <a href="https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-alpha15/NekoFlash-6.0.0-alpha15.apk"><img src="docs/assets/readme/download-ru.svg" width="196" height="46" alt="Скачать APK"></a>
-  <a href="https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-alpha15/NekoFlash-6.0.0-alpha15.apk.sha256"><img src="docs/assets/readme/checksum-ru.svg" width="142" height="46" alt="SHA-256"></a>
+  <a href="https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta1/NekoFlash-6.0.0-beta1.apk"><img src="docs/assets/readme/download-ru.svg" width="196" height="46" alt="Скачать APK"></a>
+  <a href="https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta1/NekoFlash-6.0.0-beta1.apk.sha256"><img src="docs/assets/readme/checksum-ru.svg" width="142" height="46" alt="SHA-256"></a>
   <a href="https://github.com/Ncorror/NekoFlash-2.0/releases"><img src="docs/assets/readme/releases-ru.svg" width="170" height="46" alt="Все релизы"></a>
 </p>
 <p align="center">
@@ -17,7 +17,7 @@
 
 <p align="center">Android 8.0+ · USB Host / OTG · Без root на телефоне-хосте<br><a href="README.md">English</a> · <strong>Русский</strong></p>
 
-**Актуальный подписанный релиз:** [6.0.0-alpha15](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-alpha15) · versionCode **238** · [APK, 4,6 МиБ](https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-alpha15/NekoFlash-6.0.0-alpha15.apk)
+**Актуальный подписанный релиз:** [6.0.0-beta1](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta1) · versionCode **239** · [APK](https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta1/NekoFlash-6.0.0-beta1.apk)
 
 NekoFlash превращает Android-телефон или планшет в хост для ADB и Fastboot. Прошивай совместимые образы, отправляй ZIP через Recovery, устанавливай APK, передавай файлы и выполняй команды прямо с телефона. Приложение сохраняет полные журналы операций и поддерживает работу с Mi Account и разблокировкой загрузчика Xiaomi.
 
@@ -44,9 +44,9 @@ Root на телефоне-хосте не требуется. Операции 
 
 **Статус Xiaomi Unlock:** 22 ноября 2026 года подписанная сборка Alpha15 успешно разблокировала POCO F5 (`marble`) через USB OTG. При последующем подключении Fastboot подтвердил `unlocked=yes`. [Актуальная инструкция](https://ncorror.github.io/NekoFlash-2.0/ru/guides/xiaomi-unlock-without-pc/).
 
-## В разработке
+## Что нового в beta1
 
-Здесь описаны изменения из [PR №123](https://github.com/Ncorror/NekoFlash-2.0/pull/123), которые уже вошли в основную ветку, и обновлённый экран Wi-Fi в [тестовой версии](docs/STATUS.md). В подписанной Alpha 15 части этих функций ещё нет. Для [проверки на телефонах](docs/HARDWARE_VALIDATION.md#beta-1-validation-queue--pr-123) использовали DEV 968 с размером текста терминала 10 sp по умолчанию.
+В терминале можно открыть несколько сеансов. В массовой прошивке выбери сразу несколько образов, проверь предложенные разделы и порядок записи в плане. В «Инструментах» доступны конвертация RAW ↔ Sparse и извлечение из Super и Payload.
 
 - **ADB по Wi-Fi.** Подключи оба телефона к одной сети Wi-Fi. На втором телефоне с Android 11 или новее открой **Для разработчиков → Беспроводная отладка → Сопряжение с помощью кода**. Оставь окно открытым. В NekoFlash нажми **Wi-Fi** рядом с терминалом, введи шесть цифр и нажми **Сопрячь и подключить**. Если код показывают несколько телефонов, выбери нужный. Если код принят, но порт подключения ещё не найден, нажми **Повторить поиск**. Для последнего знакомого телефона доступна кнопка **Подключиться снова**. Поиск останавливается при закрытии окна или сворачивании приложения. Активное подключение поддерживает фоновая служба.
 - **Ручное подключение.** Если сеть блокирует поиск, нажми **Дополнительно**. Для подключения укажи адрес и порт с главного экрана беспроводной отладки. Для первого сопряжения выбери **Сопряжение по коду** и используй адрес, порт и шесть цифр из окна сопряжения. [Руководство Android по беспроводной отладке](https://developer.android.com/tools/adb?hl=ru#connect-to-a-device-over-wi-fi).
@@ -82,20 +82,20 @@ Root на телефоне-хосте не требуется. Операции 
 <details>
 <summary>Контрольная сумма APK и состав релиза</summary>
 
-SHA-256 файла `NekoFlash-6.0.0-alpha15.apk`:
+SHA-256 файла `NekoFlash-6.0.0-beta1.apk`:
 
 ```text
-b0e1562921f43adc69a88f73669f98f7fffd0cebe311ea6bb5706ea8e9dfbe8b
+c8d88de39e8096ef7dd55228a02cfad0e2468f70f49e72a8eb9b6126b1657ace
 ```
 
-Релиз содержит подписанный APK, файл `.sha256` и `filesystem-tools-source.tar.gz` — обязательные соответствующие исходники встроенных инструментов файловых систем. Debug/test-артефакты из Actions публикуются отдельно от подписанного релиза.
+В релиз входят подписанный APK, файл контрольной суммы и исходники встроенных утилит в архивах `filesystem-tools-source.tar.gz` и `terminal-tools-source.tar.gz`.
 
 </details>
 
 <details>
 <summary>Проверки и известные особенности устройств</summary>
 
-Релизный коммит alpha15 прошёл 471 JVM-тест, 58 тестов установленного приложения (по 29 на Android API 26 и 34), независимую проверку ext4/F2FS и Android Lint без замечаний. [Результаты GitHub Actions](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/44412580069).
+[Проверки сборки №1049](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53020386813) · [Подпись и публикация](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53020386864)
 
 - **POCO X3 Pro / vayu:** Fastboot format/wipe и последующая загрузка Android — FIELD PASS.
 - **X3 Pro host → X3 Pro target:** повторные Pull/Push 128 МиБ с совпадающим SHA-256 — FIELD PASS.

@@ -6,7 +6,12 @@
 
 </div>
 
-## Unreleased
+## 6.0.0-beta1 — 31 December 2026
+
+- Run independent terminal sessions and resume eligible ADB downloads from a saved checkpoint.
+- Select multiple images through Android Files, edit partition mappings and review replacements before flashing.
+- Convert RAW and Sparse images, extract Super and Payload contents and check Sideload archives before transfer.
+- Improved Fastboot slot checks and handling of expected disconnects during reboot.
 
 ### Interface
 

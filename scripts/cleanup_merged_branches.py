@@ -84,6 +84,9 @@ def main() -> int:
     skipped = []
     for entry in branches:
         name = entry["name"]
+        if name == "gh-pages":
+            skipped.append((name, "published website"))
+            continue
         if name == default or entry.get("protected") or name.startswith("security/"):
             skipped.append((name, "protected/default/security"))
             continue

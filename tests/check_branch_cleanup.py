@@ -21,6 +21,16 @@ def merged_pr(**overrides):
 
 
 class BranchCleanupTest(unittest.TestCase):
+    def test_pages_branch_is_never_compared_or_pruned(self):
+        pages = {"name": "gh-pages", "commit": {"sha": "orphan"}}
+        with patch.object(cleanup.sys, "argv", ["cleanup"]), \
+                patch.object(cleanup, "api", return_value={"default_branch": "main"}) as api, \
+                patch.object(cleanup, "paginate", side_effect=[[pages], [], []]), \
+                patch.object(cleanup, "merged_into") as compare:
+            self.assertEqual(cleanup.main(), 0)
+            compare.assert_not_called()
+            api.assert_called_once_with("")
+
     def test_direct_ancestor_needs_no_pr(self):
         with patch.object(cleanup, "api", return_value={"ahead_by": 0}):
             self.assertTrue(cleanup.merged_into("main", "ui/icons", "head-sha", []))

@@ -1,21 +1,22 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 30 December 2026
+**Updated:** 31 December 2026
 
 ## Signed release
 
-- Release: [v6.0.0-alpha15](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-alpha15)
-- versionCode: `238`
+- Release: [v6.0.0-beta1](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta1)
+- versionCode: `239`
 - applicationId: `ru.forum.adbfastboottool`
-- Release commit: `ce33b0aba8d1810ef8cbc227e1cb106f2e146f5a`
-- APK SHA-256: `b0e1562921f43adc69a88f73669f98f7fffd0cebe311ea6bb5706ea8e9dfbe8b`
+- Release commit: `ad73800ddca444dd72663fe3097001e81b2dd406`
+- APK SHA-256: `c8d88de39e8096ef7dd55228a02cfad0e2468f70f49e72a8eb9b6126b1657ace`
 - Signing certificate SHA-256: `3d9d8ec98ff5a0aa5e72a257f02babe19c0ff91f0af431955aa9afe8901cf5b2`
-- [Release workflow](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/44412579509): SUCCESS; published, non-draft, normal/latest release.
-- Exact-commit [main CI](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/44412580069): SUCCESS. 471 JVM tests and 58 installed-app tests (29 each on API 26/34), independent ext4/F2FS verification and Android Lint with no findings.
+- [Signed release workflow](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53020386864) and [main CI #1049](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53020386813) passed. GitHub Releases includes the APK, checksum and both corresponding-source archives.
 
-Public assets are the signed APK, its SHA-256 file and the required filesystem corresponding-source archive. Alpha11 through alpha14 remain available as historical signed releases.
+## Beta 1 field results
 
-## Road to 6.0.0
+PRs #124–126 merged. Build #1046 shares the release application source. Offline checks passed 15/15 with optional TLS skipped. A 256 MiB USB Pull matched both SHA-256 checks. Observed progress was 8–10 MiB/s. The tester confirmed Fastboot flashing. A complete 5 GiB Pull, wireless resume and a real Sideload installation remain unconfirmed for this build.
+
+## Historical roadmap for 6.0.0
 
 1. **Application polish and reliability (implemented, hardware checks pending).** Review Russian and English app messages, theme consistency, Flash and its queue, Sideload, Unlock, the terminal and device files. Address connection lifecycle, cancellation and recovery. Remove redundant UI code while preserving expert operations and raw device output.
 2. **Pre-release preparation (source review complete, hardware checks pending).** Audit dependencies, resource use and security. Align the website, documentation, release notes and test scenarios with the candidate.
