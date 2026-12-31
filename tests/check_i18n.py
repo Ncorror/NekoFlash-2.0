@@ -75,8 +75,6 @@ required_localized_messages = (
     "rev11_workspace_permission_needed",
     "rev11_workspace_create_failed",
     "rev11_workspace_location",
-    "rev11_workspace_select_unavailable",
-    "rev11_workspace_no_files",
     "rev11_usb_missing_from_system",
     "rev11_usb_access_granted",
     "rev11_usb_disconnected_unknown",
@@ -129,8 +127,7 @@ for key in rev12_keys:
 rev13_keys = (
     "rev13_fastboot_slot_error", "rev13_direct_saf_failed",
     "rev13_picker_no_document", "rev13_unnamed_image",
-    "rev13_image_selected", "rev13_image_source_title",
-    "rev13_image_source_android", "rev13_image_source_workspace",
+    "rev13_image_selected",
 )
 for key in rev13_keys:
     assert key in en and key in ru
@@ -143,6 +140,11 @@ for key in ("rev15_shell_not_open", "rev15_shell_already_closed"):
 for key in ("rev23_preparing_image", "rev23_image_part"):
     assert key in en and key in ru
     assert "R.string." + key in vm
+
+for key in ("rev13_image_source_title", "rev13_image_source_android", "rev13_image_source_workspace"):
+    assert key not in en and key not in ru, key
+for key in ("file_clear_selection", "stage5_mass_clear", "stage5_mass_targets"):
+    assert key in en and key in ru, key
 
 print(f"PASS I18N: {len(en)} paired strings, {len(plural_en)} plural keys, "
       "format-safe RU/EN, package and workspace paths unchanged")

@@ -17,21 +17,28 @@ import androidx.lifecycle.ViewModelStoreOwner
 /** One process session shared by screens and the execution service. Holds no Activity. */
 internal object DeviceSessionStore : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
+    // A replacement session must never race its predecessor's outstanding disk writes.
+    // The writer stores no Activity and retires its worker when idle.
+    val checkpointWriter = OrderedIo("NekoFlash-operation-journal")
     private var uiClients = 0
     private var receiverRegistered = false
+    @Volatile private var currentSession: DeviceViewModel? = null
 
     @Synchronized fun get(application: Application): DeviceViewModel {
         val session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                DeviceViewModel(application) as T
+                DeviceViewModel(application).also { replacement ->
+                    currentSession?.let(replacement::inheritPendingFormSelections)
+                } as T
         })[DeviceViewModel::class.java]
+        currentSession = session
         if (!receiverRegistered) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     if (intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED || hasUi()) return
                     val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                    if (device != null && session.isCurrentUsbDevice(device)) session.disconnectCurrent()
+                    if (device != null) currentSession?.disconnectIfCurrentUsbDevice(device)
                 }
             }
             ContextCompat.registerReceiver(application, receiver,
@@ -41,7 +48,16 @@ internal object DeviceSessionStore : ViewModelStoreOwner {
         return session
     }
 
-    @Synchronized fun attachUi(application: Application): DeviceViewModel = get(application).also { uiClients++ }
-    @Synchronized fun detachUi() { uiClients = (uiClients - 1).coerceAtLeast(0) }
+    @Synchronized fun attachUi(application: Application, savedOwner: String? = null,
+                               resumeQuick: Boolean = true, resumeMass: Boolean = true): DeviceViewModel =
+        get(application).also {
+            if (uiClients == 0) it.attachForm(savedOwner, resumeQuick, resumeMass)
+            uiClients++
+        }
+    /** True when the last screen detaches; the service is not a UI client. */
+    @Synchronized fun detachUi(): Boolean {
+        if (uiClients == 0) return false
+        return --uiClients == 0
+    }
     @Synchronized private fun hasUi(): Boolean = uiClients > 0
 }

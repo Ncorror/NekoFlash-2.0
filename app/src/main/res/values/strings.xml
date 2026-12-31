@@ -8,9 +8,7 @@
     <string name="pro_review_flash">flash sensitive target</string>
     <string name="pro_review_queue">flash queue</string>
     <string name="pro_review_execute">EXECUTE</string>
-    <string name="pro_review_slot_default">default / active</string>
     <plurals name="pro_review_queue_count"><item quantity="one">Queue: %1$d target</item><item quantity="other">Queue: %1$d targets</item></plurals>
-    <plurals name="pro_review_additional_targets"><item quantity="one">…and %1$d more target (see queue for full list)</item><item quantity="other">…and %1$d more targets (see queue for full list)</item></plurals>
     <string name="pro_review_source_changed">Source or queue changed. Review the current selection again.</string>
     <string name="app_name">NekoFlash</string>
     <string name="app_name_neko">Neko</string>
@@ -68,11 +66,15 @@
     <string name="adb_wifi_disconnect">Disconnect Wi-Fi ADB</string>
     <string name="adb_wifi_pairing">Pairing…</string>
     <string name="adb_wifi_paired">Paired. Looking for the matching connection service…</string>
+    <string name="adb_wifi_local_key_error">Could not prepare the local ADB key. Check storage and diagnostics.</string>
+    <string name="adb_wifi_pair_tls_error">The pairing TLS handshake failed. Check that you entered the pairing port, not the connection port.</string>
+    <string name="adb_wifi_pair_dial_error">The pairing endpoint is not reachable. Check the address and pairing window, then retry.</string>
+    <string name="adb_wifi_pair_interrupted">The connection closed before pairing was confirmed. Check the network and pairing window.</string>
     <string name="adb_wifi_pair_failed">Pairing failed. Check the address, pairing port and active code, then try again.</string>
     <string name="adb_wifi_restart_transport">Restart NekoFlash to finish closing the previous transport before connecting.</string>
     <string name="adb_wifi_endpoint">ADB over Wi-Fi · %1$s</string>
     <string name="dialog_usb_choose_title">Choose USB device</string>
-    <string name="dialog_file_choose_title">Choose file</string>
+
     <string name="dialog_battery_title">Battery optimization</string>
     <string name="share_file_chooser">Send file</string>
     <string name="share_file_text">File: %1$s</string>
@@ -124,15 +126,44 @@
     <string name="notif_fastboot_diagnostics">Fastboot diagnostics</string>
     <string name="notif_updating_device">Updating device data</string>
     <string name="error_no_fastboot">ERROR: No Fastboot connection</string>
+    <string name="op_image">Image: %1$s</string>
+    <string name="op_image_size">Image size: %1$s</string>
+    <string name="op_wire_total">Transferred in total: %1$s</string>
+    <string name="op_transferred">Transferred %1$s of %2$s</string>
+    <string name="op_rate_remaining">%1$s · about %2$s left</string>
+    <string name="op_average_rate">Average transfer rate: %1$s</string>
+    <string name="op_transfer_time">Transfer time: %1$s s</string>
+    <string name="op_transfer_subsecond">Transfer time: under 0.1 s</string>
+    <string name="op_flash_target">Flashing %1$s</string>
+    <string name="op_flash_done">Partition %1$s flashed successfully</string>
+    <string name="op_flash_targets_done">Partitions flashed successfully: %1$s</string>
+    <string name="op_writing">Writing the partition. Waiting for the bootloader response.</string>
+    <string name="op_preparing_image">Preparing to flash %1$s</string>
+    <string name="op_flash_queue">Flashing partitions · Images: %1$d</string>
+    <string name="op_preparing_queue">Preparing and checking the flash queue</string>
+    <string name="op_image_transfer">Sending image</string>
+    <string name="op_download_receipt">Image transferred: %1$s. Bootloader accepted the command: %2$s.</string>
+    <string name="op_fastboot_named">Fastboot: %1$s</string>
+    <string name="op_reboot_system">Reboot to system</string>
+    <string name="op_reboot_bootloader">Reboot to bootloader</string>
+    <string name="op_reboot_recovery">Reboot to Recovery</string>
+    <string name="op_reboot_fastbootd">Reboot to Fastbootd</string>
+    <string name="op_reboot_edl">Reboot to EDL</string>
+    <string name="op_sending_reboot">Sending reboot command</string>
+    <string name="op_reboot_accepted">Bootloader accepted the reboot command. Boot not verified.</string>
+    <string name="op_adb_reboot_named">Reboot to %1$s</string>
+    <string name="op_adb_reboot_sent">Reboot command sent. Boot not verified.</string>
+    <string name="op_flash_error">Could not flash %1$s: %2$s</string>
+    <string name="op_flash_transfer_error">Image transfer did not complete. See the diagnostic log for details.</string>
+    <string name="op_flash_no_receipt">The bootloader did not confirm the write. Check the device state before repeating it.</string>
+    <string name="op_flash_unready">Fastboot session is unavailable. Reconnect the device.</string>
+    <string name="op_flash_prepare_error">The image could not be prepared for transfer. Check the file and available storage.</string>
     <string name="notif_fastboot_command">Fastboot command</string>
     <string name="notif_adb_command">ADB command</string>
     <string name="notif_executing">Executing: %1$s</string>
-    <string name="notif_flash_img">Flashing .IMG</string>
-    <string name="notif_flashing_partition">Flashing %1$s to partition %2$s. Do not disconnect the cable.</string>
     <string name="notif_adb_sideload">ADB Sideload</string>
     <string name="notif_sideload_sending">Sending %1$s. Do not disconnect the cable.</string>
     <string name="error_no_adb">ERROR: No ADB connection</string>
-    <string name="operation_error">ERROR during operation: %1$s</string>
     <string name="operation_cancelled">⚠️ Operation cancelled</string>
     <string name="service_default_text">Operation is running. Do not disconnect the cable.</string>
     <string name="service_channel_name">ADB Fastboot operations</string>
@@ -262,9 +293,8 @@
     <string name="image_raw_block">Select a nonempty RAW image aligned to 4096 bytes.</string>
     <string name="image_sparse_input">This image is already sparse.</string>
     <string name="image_super_bad">Select a complete super.img in RAW or Sparse format.</string>
-    <string name="sideload_source_title">ZIP source</string>
-    <string name="sideload_source_one">Select a ZIP without importing it</string>
-    <string name="sideload_no_workspace_zip">No readable ZIP files in Download/NekoFlash</string>
+
+    <string name="super_local_tree">Choose the folder containing the split super image in internal shared storage.</string>
     <string name="super_choose_dir">Choose folder with parts</string>
     <string name="super_no_access">Cannot access adjacent parts. Select the folder containing all super.img parts.</string>
     <string name="super_set">super.img · Parts — %1$d</string>
@@ -283,6 +313,8 @@
     <string name="image_super_info">Select super.img or its first part, super.img.0.</string>
     <string name="sparse_reading">Reading header…</string>
     <string name="sparse_progress">Written %1$s of %2$s</string>
+    <string name="image_processed">Processed %1$s of %2$s</string>
+    <string name="image_processed_unknown">Processed %1$s</string>
     <string name="sparse_saved">RAW saved to %1$s (%2$s)</string>
     <string name="sparse_cancelled">Conversion cancelled</string>
     <string name="sparse_failed">Cannot create RAW. %1$s</string>
@@ -336,7 +368,11 @@
         <item>@string/terminal_pty_guide</item>
         <item>@string/terminal_su_guide</item>
         <item>@string/terminal_tools_guide</item>
-        <item>Commands run on the Android host through /system/bin/sh and the device PATH.</item>
+        <item>Local Bash: for i in {1..3}; do echo $i; done</item>
+        <item>Remote sh: adb shell for i in 1 2 3; do echo $i; done</item>
+        <item>Or quote the whole remote command: adb shell \"for i in 1 2 3; do echo $i; done\"</item>
+        <item>Place > inside those quotes to write on the device; outside them to save stdout on this phone.</item>
+        <item>Local commands use bundled Bash with the Android PATH. Use sh for the system shell.</item>
         <item>Use the Android binaries available to the app; working directory starts in the NekoFlash workspace.</item>
         <item>Examples: pwd, ls, cd, getprop, id, uname, df, ps, toybox.</item>
         <item>Use adb shell &lt;command&gt; for the connected Android device.</item>
@@ -412,6 +448,9 @@ This cannot be undone.</string>
     <string name="mi_login_logout">Log out</string>
     <string name="mi_login_already">Already logged in as ID: %1$s</string>
     <string name="mi_login_success">Logged in as ID: %1$s</string>
+    <string name="usb_session_changed">The connected device changed. Reopen the menu and choose the action again.</string>
+    <string name="usb_manual_probe_hint">Unverified USB interface. If the device is in Fastboot, use Scan to select it manually.</string>
+    <string name="usb_generic_probe_started">Checking the selected USB interface for a Fastboot response…</string>
     <string name="usb_generic_fastboot_title">Unverified USB interface</string>
     <string name="usb_generic_fastboot_message">This interface has a vendor-specific bulk IN/OUT pair, but its descriptors do not confirm Android Fastboot. Continue only if the target device is visibly in Fastboot mode.
 
@@ -578,13 +617,17 @@ This cannot be undone.</string>
     <string name="layout_sideload_no_file">ZIP file not selected</string>
     <string name="layout_sideload_clear_selection">Clear ZIP selection</string>
     <string name="layout_sideload_selection_cleared">Sideload ZIP selection cleared; the file was not changed.</string>
-    <string name="layout_sideload_selected_file">File: %1$s</string>
-    <string name="layout_sideload_selected_details">Selected ZIP: %1$s\nSize: %2$s</string>
+    <string name="layout_sideload_selected_file">Selected file: %1$s. Choose another file</string>
+    <string name="layout_sideload_selected_details">%1$s · %2$s</string>
     <string name="layout_sideload_size_unknown">size unknown</string>
     <string name="layout_sideload_start">Start Sideload</string>
     <string name="layout_sideload_confirm_title">Send ZIP to Recovery?</string>
-    <string name="layout_sideload_confirm_message">File: %1$s\nSize: %2$s\n\nRecovery will process this ZIP. This may overwrite installed partitions or user data. Start only when the target device is ready.</string>
-    <string name="layout_sideload_zip_required">Note: this file has no .zip extension. Recovery will decide whether it is a valid package.</string>
+    <string name="layout_sideload_confirm_message">File: %1$s\nSize: %2$s\n\nThe ZIP structure was checked. Recovery will verify compatibility and the signature. This may overwrite installed partitions or user data. Start only when the target device is ready.</string>
+    <string name="sideload_zip_not_update">This ZIP contains no recovery installer or A/B update payload. Choose a recovery update package.</string>
+    <string name="sideload_zip_invalid">The ZIP structure is invalid or truncated. Nothing was sent.</string>
+    <string name="sideload_zip_is_apk">An APK is an Android app, not a recovery update. Choose an update ZIP.</string>
+    <string name="sideload_zip_changed">The package changed. Select the ZIP again.</string>
+    <string name="layout_sideload_zip_required">Choose a recovery update with the .zip extension. Nothing was sent.</string>
     <string name="layout_sideload_empty_zip">This ZIP is empty. Nothing was sent.</string>
     <string name="shell_usb_panel_desc">Open connection and device tools</string>
     <string name="shell_terminal_open_desc">Open terminal</string>
@@ -622,7 +665,15 @@ This cannot be undone.</string>
     <string name="flash_rev7_target_unselected">Target: select a partition and image</string>
     <string name="flash_rev7_flash">Flash</string>
     <string name="flash_rev7_reboot">Reboot device</string>
-    <string name="flash_rev7_add_image">Add image</string>
+    <string name="flash_rev7_add_image">One image</string>
+    <string name="stage5_mass_read_error">Could not read the selected files. Cancel and select them again.</string>
+    <string name="stage5_mass_edit">Edit partition</string>
+    <string name="stage5_mass_targets">Choose partition</string>
+    <string name="stage5_mass_duplicate">Two images have the same target. Choose a different partition.</string>
+    <string name="stage5_mass_clear">Clear all</string>
+    <string name="stage5_mass_clear_message">Remove all images from this queue? Source files will not be deleted.</string>
+    <string name="stage5_mass_replace_title">Replace images in the queue?</string>
+    <string name="stage5_mass_replace_row">%1$s: %2$s → %3$s</string>
     <string name="mass_flash_pick_multiple">Multiple images</string>
     <string name="mass_flash_assign_partitions">Partitions for selected images</string>
     <string name="mass_flash_loading_images">Loading file names…</string>
@@ -639,8 +690,11 @@ This cannot be undone.</string>
     <string name="mass_flash_repeated_targets">Repeated targets in the queue · %1$s</string>
     <string name="mass_flash_step_not_run">Step was skipped</string>
     <string name="mass_flash_step_error">Flashing %1$s failed. %2$s</string>
-    <string name="mass_flash_result">Flash queue · written %1$d · failed %2$d · skipped %3$d</string>
-    <string name="flash_rev7_queue_empty">Queue is empty</string>
+    <string name="mass_flash_size_changed">Image size changed: %1$s</string>
+    <string name="mass_flash_space_required">Insufficient temporary storage. Required space for a sparse packet (bytes): %1$d</string>
+    <string name="mass_flash_parts_confirmed">Packets confirmed: %1$d/%2$d</string>
+    <string name="mass_flash_interrupted">Interrupted, write not confirmed. Packets confirmed: %1$d/%2$d</string>
+    <string name="mass_flash_result">Flash queue · written %1$d · failed %2$d · skipped %3$d · unconfirmed %4$d</string>
     <string name="flash_rev7_flash_queue">Flash queue</string>
     <string name="flash_rev7_info">Information / getvar</string>
     <string name="flash_rev7_parts">Partitions and images</string>
@@ -661,8 +715,7 @@ This cannot be undone.</string>
     <string name="flash_rev7_slot_b">B</string>
     <string name="flash_rev7_slot_all">All slots</string>
     <string name="flash_rev7_file_chosen">Image: %1$s</string>
-    <string name="flash_rev7_target_display">Target: %1$s · %2$s</string>
-    <string name="flash_rev7_queue_count">Queue: %1$d</string>
+    <string name="flash_rev7_queue_count">Flash queue · %1$d</string>
     <string name="flash_rev7_row_up">Up</string>
     <string name="flash_rev7_row_down">Down</string>
     <string name="flash_rev7_row_remove">Remove</string>
@@ -687,8 +740,7 @@ This cannot be undone.</string>
     <string name="rev11_workspace_permission_needed">File access is needed for workspace import. Grant it in Permissions.</string>
     <string name="rev11_workspace_create_failed">Could not create workspace folder: %1$s.</string>
     <string name="rev11_workspace_location">Workspace: %1$s.</string>
-    <string name="rev11_workspace_select_unavailable">Workspace is not ready for file selection. Check file access.</string>
-    <string name="rev11_workspace_no_files">No readable files in %1$s. Use Import to choose a file.</string>
+
     <string name="rev11_usb_missing_from_system">Android did not provide the USB device.</string>
     <string name="rev11_usb_access_granted">USB access granted. Checking interfaces…</string>
     <string name="rev11_usb_disconnected_unknown">An unknown USB device was disconnected.</string>
@@ -703,22 +755,20 @@ This cannot be undone.</string>
     <string name="rev11_fastboot_download_failed">Fastboot download and execution failed: %1$s.</string>
     <string name="rev11_fastboot_logical_info_failed">Could not read logical partition information: %1$s.</string>
     <string name="rev12_sideload_no_uri">The Android file picker did not provide a ZIP document.</string>
-    <string name="rev12_sideload_unnamed">selected-package.zip</string>
+    <string name="rev12_sideload_unnamed">Unnamed document</string>
     <string name="rev12_sideload_source_selected">Selected document: %1$s. Reading directly, without copying to the workspace.</string>
     <string name="rev12_sideload_verify_pending">ZIP transfer completed. Recovery must verify installation; do not treat transfer as installation success.</string>
     <string name="rev12_sideload_disconnect_pending">Recovery disconnected after approximately %1$d%% transfer. Installation remains unverified; check Recovery logs.</string>
     <string name="rev12_sideload_cancelled">ADB Sideload cancelled.</string>
     <string name="rev12_sideload_mode_inactive">ADB Sideload is not active. Device mode: %1$s.</string>
     <string name="rev12_sideload_failed">ADB Sideload error (%1$s): %2$s.</string>
-    <string name="rev12_sideload_saf_unsupported">The document cannot be read directly. Use Settings → Import file to workspace, then select the copied ZIP for Sideload.</string>
+    <string name="rev12_sideload_saf_unsupported">Cannot read the update package. Choose a readable, seekable ZIP from Android Files.</string>
     <string name="rev13_fastboot_slot_error">Cannot resolve the Fastboot slot for partition %1$s.</string>
-    <string name="rev13_direct_saf_failed">Cannot flash the selected document directly. The provider may not support random access or Native USBFS may be unavailable. Choose an image from the NekoFlash workspace instead.</string>
+    <string name="rev13_direct_saf_failed">Cannot prepare the selected document for flashing: %1$s. Check document access and free private storage, or choose another image.</string>
     <string name="rev13_picker_no_document">Android did not return a selected image.</string>
     <string name="rev13_unnamed_image">selected-image.img</string>
     <string name="rev13_image_selected">Fastboot image selected: %1$s (direct Android document source).</string>
-    <string name="rev13_image_source_title">Choose image source</string>
-    <string name="rev13_image_source_android">Android files</string>
-    <string name="rev13_image_source_workspace">NekoFlash folder</string>
+
     <string name="rev15_shell_not_open">Interactive ADB shell is not open.</string>
     <string name="rev15_shell_already_closed">Interactive ADB shell is already closed.</string>
 
@@ -742,15 +792,14 @@ This cannot be undone.</string>
     <string name="rev20_cancelling_cleanup">Cancellation requested. Waiting for USB completion and cleanup.</string>
     <string name="rev21_format">Format filesystem</string>
     <string name="rev21_preparing_plan">Preparing Fastboot execution plan</string>
-    <string name="rev23_preparing_image">Preparing image: %1$s</string>
+    <string name="rev23_preparing_image">Making and validating a private temporary copy: %1$s</string>
     <string name="rev23_image_part">Part %1$d/%2$d</string>
-    <string name="rev24_source_checking">Checking image: %1$s</string>
+    <string name="rev24_source_checking">Checking image…</string>
     <string name="rev24_source_unavailable">Image unavailable: %1$s. %2$s. Select it again or import it into the workspace.</string>
     <string name="rev24_source_transient">The file provider could not keep access after restart. Select the file again if access expires.</string>
     <string name="rev24_source_save_failed">Could not save or restore the selected image: %1$s</string>
     <string name="rev24_queue_checking">Checking queue sources: %1$s</string>
     <string name="rev24_queue_add_failed">Could not add %1$s to the queue: %2$s. Select a readable image or import it into the workspace.</string>
-    <string name="rev24_picker_target_missing">The partition for this selection was lost. Select the partition and image again.</string>
     <string name="rev25_queue_empty_hint">Add an image to start the queue.</string>
     <string name="rev25_queue_target">%1$d · %2$s</string>
     <plurals name="rev25_flash_queue">
@@ -806,6 +855,24 @@ This cannot be undone.</string>
     <string name="adb_wifi_use_discovery">Back to nearby devices</string>
     <string name="adb_wifi_certificate">The device rejected the key. Open pairing by code on the other phone and enter a new code.</string>
     <string name="adb_wifi_lost">Wi-Fi ADB disconnected. Tap Wi-Fi to reconnect.</string>
+    <string name="link_wifi_adb_stopped">The wireless ADB session stopped. Tap Wi-Fi to reconnect.</string>
+    <string name="link_usb_adb_stopped">The USB ADB session stopped. Check the cable and reconnect.</string>
+    <string name="link_usb_write_unconfirmed">USB did not confirm the write. Check the connection and the device before retrying.</string>
+    <string name="link_script_exit">Script exit status: %1$d.</string>
+    <string name="link_usb_detached">The USB device disconnected. Check the cable and reconnect.</string>
+    <string name="link_fastboot_stopped">The Fastboot session stopped. Reconnect in Fastboot mode.</string>
+    <string name="link_outcome_unknown">%1$s The device may have received the command. Check its state before repeating it.</string>
+    <string name="link_transfer_interrupted">Transfer interrupted. %1$s</string>
+    <string name="link_shell_interrupted">ADB shell interrupted; the command result was not confirmed. %1$s</string>
+    <string name="link_operation_interrupted">Operation interrupted. %1$s</string>
+    <string name="link_publish_unconfirmed">%1$s The final write was not confirmed. Check the destination before retrying.</string>
+    <string name="link_detail">%1$s %2$s</string>
+    <string name="link_no_steps">none</string>
+    <string name="link_plan_receipt">Completed: %1$s. Unconfirmed: %2$s. Not attempted: %3$s.</string>
+    <string name="link_peer_no_ack">The device did not acknowledge the request. Check the device before retrying.</string>
+    <string name="link_peer_closed">The device closed the ADB stream. Check the device before retrying.</string>
+    <string name="link_read_timeout">The device did not respond in time. Check the device before retrying.</string>
+    <string name="link_completed_sources">%1$s Items transferred: %2$d/%3$d.</string>
     <string name="adb_wifi_lost_short">Wi-Fi disconnected</string>
     <string name="adb_device_files_clear">Clear selection</string>
     <string name="adb_device_files_confirm">Copy everything from %1$s into Download/NekoFlash on this phone?</string>
@@ -831,9 +898,7 @@ This cannot be undone.</string>
     <string name="panel_warning">Last warning</string>
     <string name="panel_error">Last error</string>
     <string name="panel_export_warning">Private information</string>
-    <string name="panel_source_one">Select one image without importing it</string>
-    <string name="panel_source_workspace">Use a file in Download/NekoFlash</string>
-    <string name="panel_source_many">Choose files and assign partitions</string>
+
     <string name="panel_log_tools">Actions</string>
     <string name="panel_transfer">Save the original logs to a folder you choose. This leaves the files on this phone unchanged.</string>
     <string name="panel_battery_button">Battery settings</string>
@@ -848,7 +913,7 @@ This cannot be undone.</string>
     <string name="notice_usb_wait_permission">ERROR: no response to the USB permission request within 30 seconds. Reconnect the OTG cable and tap Search again.</string>
     <string name="notice_usb_scan_denied">USB enumeration denied by Android: %1$s</string>
     <string name="notice_usb_no_compatible">ERROR: no compatible ADB/Fastboot USB devices found</string>
-    <string name="notice_usb_generic_fastboot">⚠️ Generic Fastboot candidate was selected manually by the user</string>
+    <string name="notice_usb_generic_fastboot">Manual USB interface selected for a read-only Fastboot probe.</string>
     <string name="notice_usb_none_visible">USB inventory: Android does not see any USB devices. Check OTG and the data cable.</string>
     <string name="notice_shell_already_open">ℹ️ Interactive adb shell is already open. Enter a command or adb shell-stop to exit.</string>
     <string name="notice_adb_offline">ERROR: ADB device is not connected. Command was not sent.</string>
@@ -892,6 +957,7 @@ This cannot be undone.</string>
     <string name="notice_mi_zone">🌍 dataCenterZone changed manually: %1$s</string>
     <string name="notice_no_storage">ERROR: No storage read permission</string>
     <string name="notice_notifications_off">⚠️ Notifications are disabled. ForegroundService will still start, but Android may hide the notification.</string>
+    <string name="fastboot_reboot_target_changed">The Fastboot device changed. Reopen the reboot menu.</string>
     <string name="notice_no_reboot">ERROR: No Fastboot connection for reboot</string>
     <string name="notice_zip_warn">⚠️ Diagnostic ZIP has unverified evidence: %1$s</string>
     <string name="notice_zip_failed">ERROR: diagnostic ZIP export failed: %1$s</string>
@@ -908,7 +974,6 @@ This cannot be undone.</string>
     <string name="notice_usb_locked">⛔ USB transport is locked after unconfirmed cleanup. Fully restart NekoFlash before a new connection.</string>
     <string name="notice_fastboot_handshake">ERROR: Fastboot handshake was not confirmed. Reconnection is allowed.</string>
     <string name="notice_fastboot_unconfirmed">ERROR: USB interface opened, but a valid Fastboot exchange was not confirmed</string>
-    <string name="notice_adb_stopped">⛔ ADB transport stopped [%1$s]: %2$s. Auto-retry is forbidden until manual reconnection.</string>
     <string name="notice_usb_shutdown">⛔ Safe USB shutdown was not confirmed within %1$s ms. UsbDeviceConnection will not be closed; new connections are blocked until NekoFlash is fully restarted.</string>
     <string name="notice_usb_active">⛔ Native USBFS still reports an active transfer after waiting. USB close is blocked until the app is restarted.</string>
     <string name="notice_fastboot_shutdown">⛔ FastbootProtocol refused to close USB before confirmed drain. New connections are blocked until NekoFlash is restarted.</string>
@@ -948,14 +1013,13 @@ This cannot be undone.</string>
     <string name="notice_desktop_action">⚠️ fastboot %1$s runs on a PC. Use flash, boot or fetch here. Use raw only for an actual wire command.</string>
     <string name="notice_command_rejected">%1$s. Command was not sent.</string>
     <string name="mi_unlock_hide_options">Hide advanced options</string>
-    <string name="quick_exact_target">Write target · %1$s\nExact partition name. No slot selection needed.</string>
+    <string name="quick_exact_target">The suffix is part of the partition name. No separate slot is applied.</string>
     <string name="sideload_ready">Recovery is ready to receive the ZIP.</string>
     <string name="sideload_waiting_for_recovery">Waiting for the other phone to connect in ADB Sideload mode.</string>
     <string name="rom_script_title">Local ROM script</string>
     <string name="rom_script_running">Running %1$s via Fastboot in NekoFlash</string>
     <string name="rom_script_wipe">The script requested -w. This resets the device to factory settings and deletes user data.</string>
     <string name="rom_script_erase">The script requested erase %1$s. This deletes the contents of the partition.</string>
-    <string name="rom_script_no_partition">&lt;missing partition&gt;</string>
     <string name="rom_script_bootloader">The script requested %1$s. This can change the bootloader lock state and permanently prevent an unsigned or custom ROM from booting.</string>
     <string name="rom_script_disconnected">Fastboot session disconnected</string>
     <string name="rom_script_session_changed">The Fastboot session changed while the script was running.</string>
@@ -1013,10 +1077,31 @@ This cannot be undone.</string>
     <string name="terminal_connected">Connected · %1$s</string>
     <string name="terminal_fastboot_ok">✓ Fastboot command accepted</string>
     <string name="terminal_extras">Extra keys · 2 rows</string>
+    <string name="terminal_transfer_prepare">Preparing</string>
+    <string name="terminal_transfer_remote_hash">Device SHA-256</string>
+    <string name="terminal_transfer_local_hash">Local SHA-256</string>
+    <string name="terminal_transfer_publish">Publishing</string>
+    <string name="terminal_transfer_data">Transferring</string>
+    <string name="terminal_transfer_rate">%1$s/s</string>
+    <string name="terminal_transfer_eta">ETA %1$s</string>
     <string name="terminal_running_inline">%1$s %2$s · %3$s · Ctrl+C</string>
     <string name="terminal_startup">Welcome on next launch</string>
     <string name="terminal_reset">Restore defaults</string>
     <string name="terminal_select">Select output</string>
     <string name="terminal_logs">@string/logs_sheet_title</string>
     <string name="terminal_clear">Clear screen</string>
+    <string name="document_reading_metadata">Reading file information…</string>
+    <string name="flash_picker_replace">%1$s. Choose another file</string>
+    <string name="flash_format_android_boot">Android boot image</string>
+    <string name="flash_format_vendor_boot">Android vendor boot image</string>
+    <string name="flash_format_sparse">Android Sparse</string>
+    <string name="flash_format_raw">Raw image</string>
+    <string name="flash_review_changed">The device, source or target changed or could not be verified. Nothing was written. Review your selection.</string>
+    <string name="flash_target_unconfirmed">The target slot could not be verified. Select an exact partition such as boot_a, or refresh device information. Nothing was written.</string>
+    <string name="flash_as_listed_scope">Names are sent exactly as listed. A name without a suffix does not select a specific slot.</string>
+    <string name="flash_saving_queue">Saving queue…</string>
+    <string name="file_clear_selection">Clear file selection</string>
+    <string name="saf_boot_review">Boot this image temporarily?\n%1$s</string>
+    <string name="saf_boot_title">Temporary boot</string>
+    <string name="saf_image_read_failed">Could not read the selected image. Select the file again.</string>
 </resources>

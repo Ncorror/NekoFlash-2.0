@@ -94,7 +94,7 @@ class FirmwareSourcesAndroidTest {
             restored.items.forEach { assertEquals(it.expectedSizeBytes, FirmwareSelection.from(it).verify(resolver).expectedSizeBytes) }
         } finally { work.deleteRecursively() }
     }
-    @Test fun realQuickScreenRestoresImageSlotAndPendingPickerTarget() {
+    @Test fun realQuickScreenRestoresImageSlotAndPendingPickerEpoch() {
         instrumentation.runOnMainSync { OnboardingGate.complete(); DeviceSessionStore.viewModelStore.clear() }
         val image = File(context.filesDir, "selected-for-recreation.img").apply { writeBytes(ByteArray(8192)) }
         val vm = arrayOfNulls<DeviceViewModel>(1)
@@ -114,8 +114,9 @@ class FirmwareSourcesAndroidTest {
                     activity.findViewById<View>(R.id.tabFastboot).performClick()
                     activity.findViewById<Spinner>(R.id.spinQuickPartition).setSelection(2)
                     activity.findViewById<View>(R.id.btnQuickSlot).performClick()
-                    MainActivity::class.java.getDeclaredField("pendingMassPartition").apply { isAccessible = true }
-                        .set(activity, "vendor_boot_b")
+                    val picker = MainActivity::class.java.getDeclaredField("massPicker").apply { isAccessible = true }
+                        .get(activity) as MassPickerGate
+                    assertTrue(picker.issue(batch = true))
                 }
                 instrumentation.waitForIdleSync()
                 repeat(5) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
@@ -124,12 +125,20 @@ class FirmwareSourcesAndroidTest {
                 scenario.recreate()
                 waitForCheck()
                 scenario.onActivity { activity ->
-                    assertTrue(activity.findViewById<TextView>(R.id.tvQuickSelectedImage).text.contains(image.name))
-                    assertTrue(activity.findViewById<View>(R.id.btnQuickExecute).isEnabled)
+                    assertEquals(image.name, activity.findViewById<TextView>(R.id.btnQuickSelectImage).text.toString())
+                    val metadata = activity.findViewById<TextView>(R.id.tvQuickSelectedImage).text.toString()
+                    assertFalse(metadata.contains(image.name))
+                    assertTrue(metadata.contains(activity.getString(R.string.flash_format_raw)))
+                    assertTrue(activity.findViewById<View>(R.id.btnQuickSelectImage).isEnabled)
+                    assertFalse("Offline source selection must not enable a write", activity.findViewById<View>(R.id.btnQuickExecute).isEnabled)
+                    assertFalse(activity.findViewById<View>(R.id.btnQuickReboot).isEnabled)
                     assertEquals(2, activity.findViewById<Spinner>(R.id.spinQuickPartition).selectedItemPosition)
                     assertTrue(activity.findViewById<TextView>(R.id.btnQuickSlot).text.contains(activity.getString(R.string.flash_rev7_slot_all)))
-                    assertEquals("vendor_boot_b", MainActivity::class.java.getDeclaredField("pendingMassPartition")
-                        .apply { isAccessible = true }.get(activity))
+                    val picker = MainActivity::class.java.getDeclaredField("massPicker").apply { isAccessible = true }
+                        .get(activity) as MassPickerGate
+                    assertTrue(picker.outstanding)
+                    assertNull(picker.drain(batch = false))
+                    assertEquals(picker.generation, picker.drain(batch = true))
                     assertFalse(vm[0]!!.operationActive.value!!)
                 }
                 AndroidUiCapture.save(scenario, "quick-restored.png", "source-test-output")
@@ -150,7 +159,9 @@ class FirmwareSourcesAndroidTest {
                     for (literal in listOf("boot_a", "vendor_boot_b", "xbl_ab")) {
                         manual.setText(literal)
                         assertEquals(View.GONE, slot.visibility)
-                        assertEquals(activity.getString(R.string.quick_exact_target, literal), target.text.toString())
+                        assertEquals(literal, manual.text.toString())
+                        assertEquals(activity.getString(R.string.quick_exact_target), target.text.toString())
+                        assertFalse(target.text.toString().contains(literal))
                     }
                     manual.setText("boot")
                     assertEquals(View.VISIBLE, slot.visibility)
@@ -179,7 +190,8 @@ class FirmwareSourcesAndroidTest {
                     val item = vm[0]!!.currentFlashOperationDraft().items.single()
                     assertEquals("vendor_boot_b", item.partition)
                     assertEquals(uri.toString(), item.sourceUri)
-                    assertTrue(activity.findViewById<View>(R.id.btnMassExecute).isEnabled)
+                    assertFalse("The offline queue can be prepared but not executed", activity.findViewById<View>(R.id.btnMassExecute).isEnabled)
+                    assertFalse(activity.findViewById<View>(R.id.btnMassReboot).isEnabled)
                     assertFalse(vm[0]!!.operationActive.value!!)
                 }
                 AndroidUiCapture.save(scenario, "mass-saf-queue.png", "source-test-output")

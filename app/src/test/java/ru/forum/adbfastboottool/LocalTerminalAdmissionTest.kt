@@ -115,7 +115,7 @@ class LocalTerminalAdmissionTest {
             firstJob.join()
             assertTrue(vm.runWorkspaceMaintenanceIfIdle { })
         } finally {
-            vm.cancelAllLocalTerminals()
+            vm.cancelUiOwnedTerminalJobs()
         }
     }
 

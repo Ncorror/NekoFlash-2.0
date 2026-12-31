@@ -13,7 +13,8 @@ service = (jvm / 'FlashOperationService.kt').read_text()
 session = (jvm / 'DeviceSessionStore.kt').read_text()
 task = (jvm / 'ServiceOwnedOperation.kt').read_text()
 assert 'viewModelScope' not in vm
-assert 'DeviceSessionStore.attachUi(application)' in main
+assert 'DeviceSessionStore.attachUi(application, savedInstanceState?.getString(STATE_FORM_OWNER)' in main
+assert 'if (uiClients == 0) it.attachForm(savedOwner, resumeQuick, resumeMass)' in session
 assert 'DeviceSessionStore.detachUi()' in main
 assert 'ViewModelProvider(this)[DeviceViewModel::class.java]' not in main
 assert 'ACTIVITY_DESTROY", terminal = false' in main
@@ -27,10 +28,15 @@ assert 'serviceOperation?.finished?.await()' in vm
 assert 'awaitNativeUsbfsIdle()' in vm
 assert 'recoveryStore.writeOperation(running)' in vm
 assert vm.index('recoveryStore.writeOperation(running)') < vm.index('context.block()')
-assert 'recoveryStore.writeDraft(draft)' in vm
+assert 'recoveryStore.writeDraft(draft, owner)' in vm
+assert 'recoveryStore.readDraft(owner)' in vm and 'recoveryStore.readQuickSource(owner)' in vm
+assert 'recoveryStore.forgetTemporaryForms()' in vm
 assert 'Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP' in service
 assert '.setSilent(true)' in service and 'rev20_notification_open' in service
-assert 'ACTION_USB_DEVICE_DETACHED' in session and 'session.disconnectCurrent()' in session
+assert 'ACTION_USB_DEVICE_DETACHED' in session and 'currentSession?.disconnectIfCurrentUsbDevice(device)' in session
+assert 'disconnectIfLatest(generation, connectionGeneration::get' in vm
+assert 'val preparation = checkpointWriter.submit { recoveryStore.writeOperation(pending) }' in vm
+assert vm.index('preparation.get()') < vm.index('recoveryStore.writeOperation(running)')
 a = '{http://schemas.android.com/apk/res/android}'
 manifest = ET.parse(root / 'app/src/main/AndroidManifest.xml').getroot()
 entry = next(x for x in manifest.findall('./application/service') if x.get(a + 'name') == '.FlashOperationService')

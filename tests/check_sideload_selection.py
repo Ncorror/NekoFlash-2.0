@@ -12,18 +12,30 @@ send = block('private fun startSelectedSideloadWithConfirmation()', 'private fun
 setup = block('private fun setupButtons()', 'private fun registerDirectSideloadLauncher()') if False else activity
 
 assert 'selectedSideloadSource = source' in picker
-assert 'viewModel.runSideload(source)' not in picker, 'File picker must not start Sideload'
-assert 'takePersistableUriPermission(' in picker
+assert 'viewModel.runSideload(' not in picker, 'File picker must not start Sideload'
+assert 'documentLoads.readChecked("sideload", uri,' in picker
+assert 'source.open(contentResolver, signal).use' in picker and 'SideloadPackage.inspect(' in picker
+assert 'SideloadPackage.Problem.CHANGED' in picker
+# Task-only selection; no stored unvalidated 1042 document may appear on independent launch.
+assert 'putString(SIDELOAD_SELECTED_URI' not in activity
+assert 'if (!sideloadPickerOpen)' in picker and 'sideloadPickerOpen = false' in activity
+assert 'outState.putString(STATE_SIDELOAD_CHOICE' in activity
+reader = (root/'app/src/main/java/ru/forum/adbfastboottool/DocumentSelectionReader.kt').read_text()
+assert 'withContext(Dispatchers.IO)' in reader
+assert 'resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)' in reader
+assert 'pending[key] === current' in reader and 'current.signal.throwIfCanceled()' in reader
 assert 'startSelectedSideloadWithConfirmation()' in setup
 assert '.setPositiveButton(R.string.layout_sideload_start)' in send
-assert 'viewModel.runSideload(source)' in send
+assert 'viewModel.runSideload(source, protocol)' in send
+assert 'viewModel.adbProtocol !== protocol' in send, 'Reject replacement USB peer in an open dialog'
 assert 'selectedSideloadSource != source' in send, 'Reject replaced selection in an open dialog'
 assert 'viewModel.adbPeerMode.value != AdbProtocol.PeerMode.SIDELOAD' in send
 assert 'viewModel.operationActive.value == true' in send
 assert 'updateSideloadSelectionUi()' in activity
-assert 'restoreSideloadSelection(savedInstanceState)' in activity
+assert 'restoreSideloadSelection(if (sameFormOwner) savedInstanceState else null)' in activity
 assert 'outState.putString(STATE_SIDELOAD_URI' in activity
-assert 'contentResolver.persistedUriPermissions.any' in activity
+assert 'readSideloadChoice(uri, pendingSideloadReview)' in activity
+assert 'source.copy(sizeHint = review.bytes, sideloadChoice = choice)' in activity
 assert 'btnStartAdbSideload' in layout and 'android:enabled="false"' in layout
 assert layout.index('btnAdbSideload') < layout.index('btnStartAdbSideload')
 for lang in ('values', 'values-ru'):

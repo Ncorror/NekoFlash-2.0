@@ -74,6 +74,13 @@ class WelcomeActivity : AppCompatActivity() {
     }
 
     private fun launchMainAfterGate() {
+        // Only the system-supplied caller of our for-result launch identifies a
+        // suspended Main. Never interpret exported Intent extras as saved form state.
+        if (callingActivity == android.content.ComponentName(this, MainActivity::class.java)) {
+            setResult(RESULT_OK)
+            finish()
+            return
+        }
         startActivity(Intent(this, MainActivity::class.java).apply {
             putExtra(EXTRA_STARTUP_SCAN_AFTER_WELCOME, pendingUsbAttach)
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

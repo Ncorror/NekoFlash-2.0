@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets
  */
 class DiagnosticLogStore(
     private val logsDir: File,
-    private val stamp: String,
+    stamp: String,
     private val compactSegmentBytes: Long = 2L * 1024L * 1024L,
     private val traceSegmentBytes: Long = 8L * 1024L * 1024L
 ) {
@@ -28,12 +28,20 @@ class DiagnosticLogStore(
     private val compact = State(Stream.COMPACT)
     private val trace = State(Stream.TRACE)
 
+    private val sessionStamp: String
+
     init {
         require(compactSegmentBytes >= 64L * 1024L)
         require(traceSegmentBytes >= 64L * 1024L)
-        if (!logsDir.exists() && !logsDir.mkdirs()) {
+        if (!logsDir.isDirectory && !logsDir.mkdirs() && !logsDir.isDirectory) {
             throw IllegalStateException("Cannot create logs directory: ${logsDir.absolutePath}")
         }
+        // Atomically reserve a basename shared by all three journal streams. The
+        // human-readable timestamp alone cannot identify concurrent process starts.
+        val first = File.createTempFile("log-$stamp-", ".txt", logsDir)
+        sessionStamp = first.name.removePrefix("log-").removeSuffix(".txt")
+        compact.files.add(first)
+        compact.nextPart = 2
         // Never delete historical logs on startup or on segment rollover.
     }
 
@@ -55,9 +63,11 @@ class DiagnosticLogStore(
     @Synchronized
     fun currentTraceFile(): File? = trace.files.lastOrNull()?.takeIf { it.exists() }
 
+    val summaryPath: File get() = File(logsDir, "session-summary-$sessionStamp.json")
+
     @Synchronized
     fun writeSessionSummary(json: String): File {
-        val file = File(logsDir, "session-summary-$stamp.json")
+        val file = summaryPath
         val temp = FilePublication.temporarySibling(file)
         try {
             temp.outputStream().use { out ->
@@ -94,7 +104,7 @@ class DiagnosticLogStore(
         val part = state.nextPart++
         val prefix = if (state.stream == Stream.COMPACT) "log" else "trace"
         val suffix = if (part == 1) "" else "-part${part.toString().padStart(2, '0')}"
-        val file = File(logsDir, "$prefix-$stamp$suffix.txt")
+        val file = File(logsDir, "$prefix-$sessionStamp$suffix.txt")
         if (file.exists()) {
             throw IllegalStateException("Log segment collision; refusing to overwrite: ${file.absolutePath}")
         }

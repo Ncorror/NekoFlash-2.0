@@ -56,6 +56,8 @@ object AdbServiceCompletionPolicy {
         AdbPacketDispatcher.FailureCode.USB_IN_FAILED,
         AdbPacketDispatcher.FailureCode.DEVICE_DISCONNECTED -> TerminalSignal.TRANSPORT_CLOSED
 
+        // A failed outbound write never confirms delivery of the initiating packet.
+        AdbPacketDispatcher.FailureCode.USB_OUT_FAILED,
         AdbPacketDispatcher.FailureCode.INVALID_HEADER,
         AdbPacketDispatcher.FailureCode.PARTIAL_HEADER_TIMEOUT,
         AdbPacketDispatcher.FailureCode.INVALID_PAYLOAD,

@@ -96,6 +96,16 @@ assert "--latest" in release_job
 assert "environment: nekoflash-release" in release_job
 assert "contents: write" in release_job
 
+# Both corresponding-source archives must survive staging and be present on
+# the public release, not just in the private CI artifact glob.
+staging, publish = release_job.split("      - name: Publish GitHub Release", 1)
+verify_sources = "python3 tests/check_release_sources.py release-dist"
+for group in ("filesystem", "terminal"):
+    archive = f"{group}-tools-source.tar.gz"
+    stage = f"cp build/{group}-tools/{archive} release-dist/"
+    assert staging.index(stage) < staging.index(verify_sources)
+    assert 'release-dist/' + archive in publish.split('gh release create "$TAG"', 1)[1]
+
 assert "concurrency:" in build
 assert "group: build-${{ github.workflow }}-${{ github.ref }}" in build
 assert "cancel-in-progress: true" in build

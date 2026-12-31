@@ -77,8 +77,23 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
                             assertEquals("OKAY", input.readPacket().command)
                             output.sendPacket("CLSE", 1, open.arg0)
                             assertEquals("CLSE", input.readPacket().command)
-                            assertSyncPush(input, output, 2, "$directory/фото с пробелом.bin", data)
-                            assertSyncPush(input, output, 3, "$directory/empty.txt", byteArrayOf())
+                            val photo = "$directory/фото с пробелом.bin"
+                            val empty = "$directory/empty.txt"
+                            val old = byteArrayOf(91, 23)
+                            val remote = mutableMapOf(photo to old)
+                            assertLegacyPublishProbe(input, output, 2)
+                            val stage = assertSyncPush(input, output, 3, photo, data)
+                            remote[stage.destination] = stage.data
+                            assertArrayEquals(old, remote[photo])
+                            assertStagedRename(input, output, 4, stage.destination, photo, remote, acknowledge = true)
+                            assertArrayEquals(data, remote[photo])
+                            assertLegacyPublishProbe(input, output, 5)
+                            // Even an initially absent path is never targeted by SEND directly.
+                            val sent = assertSyncPush(input, output, 6, empty, byteArrayOf())
+                            remote[sent.destination] = sent.data
+                            assertStagedRename(input, output, 7, sent.destination, empty, remote, acknowledge = true)
+                            assertEquals(setOf(photo, empty), remote.keys)
+                            assertArrayEquals(byteArrayOf(), remote[empty])
                         } finally {
                             tls.close()
                         }
@@ -105,31 +120,234 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
         }
     }
 
-    private fun assertSyncPush(
-        input: DataInputStream, output: OutputStream, streamId: Int, name: String, data: ByteArray
-    ) {
+    private fun openSync(input: DataInputStream, output: OutputStream, streamId: Int): Packet {
         val open = input.readPacket()
         assertEquals("OPEN", open.command)
         assertEquals("sync:\u0000", open.payload)
+        assertEquals(0, open.arg1)
         output.sendPacket("OKAY", streamId, open.arg0)
+        return open
+    }
+
+    private fun assertOwned(packet: Packet, command: String, local: Int, remote: Int) {
+        assertEquals(command, packet.command)
+        assertEquals(local, packet.arg0)
+        assertEquals(remote, packet.arg1)
+    }
+
+    private fun assertLegacyPublishProbe(
+        input: DataInputStream, output: OutputStream, streamId: Int, acknowledge: Boolean = true
+    ) {
+        val open = input.readPacket()
+        assertEquals("OPEN", open.command)
+        val prefix = "shell:command -v mv >/dev/null 2>&1 && command -v rm >/dev/null 2>&1 && echo "
+        val receipt = assertReceiptCommand(open, prefix, "NEKO_PUSH_MV")
+        finishLegacyShell(input, output, streamId, open, if (acknowledge) "$receipt\n" else null)
+    }
+
+    private fun assertReceiptCommand(open: Packet, prefix: String, kind: String): String {
+        assertTrue(open.payload, open.payload.startsWith(prefix))
+        val receipt = open.payload.removePrefix(prefix).removeSuffix("\u0000")
+        assertTrue(receipt.matches(Regex("${kind}_[0-9a-f-]{36}")))
+        assertEquals("$prefix$receipt\u0000", open.payload)
+        return receipt
+    }
+
+    private data class ReceivedPush(val destination: String, val data: ByteArray)
+
+    private fun assertSyncPush(
+        input: DataInputStream, output: OutputStream, streamId: Int, name: String, data: ByteArray,
+        expectDone: Boolean = true
+    ): ReceivedPush {
+        val open = openSync(input, output, streamId)
         val send = input.readPacket()
-        assertEquals("WRTE", send.command)
-        val path = "$name,420".toByteArray()
+        assertOwned(send, "WRTE", open.arg0, streamId)
+        val destination = send.rawPayload.copyOfRange(8, send.rawPayload.size).toString(Charsets.UTF_8)
+            .removeSuffix(",420")
+        assertEquals(name.substringBeforeLast('/'), destination.substringBeforeLast('/'))
+        assertTrue(destination.substringAfterLast('/').matches(Regex("""\.nekoflash-push-[0-9a-f-]{36}\.part""")))
+        assertFalse(name == destination)
+        val path = "$destination,420".toByteArray()
         assertArrayEquals(syncMessage("SEND", path.size, path), send.rawPayload)
         output.sendPacket("OKAY", streamId, open.arg0)
+        var received = byteArrayOf()
         if (data.isNotEmpty()) {
             val chunk = input.readPacket()
-            assertEquals("WRTE", chunk.command)
+            assertOwned(chunk, "WRTE", open.arg0, streamId)
             assertArrayEquals(syncMessage("DATA", data.size, data), chunk.rawPayload)
+            received = chunk.rawPayload.copyOfRange(8, chunk.rawPayload.size)
             output.sendPacket("OKAY", streamId, open.arg0)
         }
-        val done = input.readPacket()
-        assertEquals("WRTE", done.command)
-        assertArrayEquals(syncMessage("DONE", 10), done.rawPayload)
+        if (expectDone) {
+            val done = input.readPacket()
+            assertOwned(done, "WRTE", open.arg0, streamId)
+            assertArrayEquals(syncMessage("DONE", 10), done.rawPayload)
+            output.sendPacket("OKAY", streamId, open.arg0)
+            output.sendPacket("WRTE", streamId, open.arg0, "OKAY\u0000\u0000\u0000\u0000")
+            assertOwned(input.readPacket(), "OKAY", open.arg0, streamId)
+        }
+        // In the mismatch case the next wire frame must be CLSE, never DONE or excess DATA.
+        assertOwned(input.readPacket(), "CLSE", open.arg0, streamId)
+        return ReceivedPush(destination, received)
+    }
+
+    private fun finishLegacyShell(
+        input: DataInputStream, output: OutputStream, streamId: Int, open: Packet, stdout: String?
+    ) {
         output.sendPacket("OKAY", streamId, open.arg0)
-        output.sendPacket("WRTE", streamId, open.arg0, "OKAY\u0000\u0000\u0000\u0000")
-        assertEquals("OKAY", input.readPacket().command)
-        assertEquals("CLSE", input.readPacket().command)
+        if (stdout != null) {
+            output.sendPacket("WRTE", streamId, open.arg0, stdout)
+            assertOwned(input.readPacket(), "OKAY", open.arg0, streamId)
+        }
+        output.sendPacket("CLSE", streamId, open.arg0)
+        assertOwned(input.readPacket(), "CLSE", open.arg0, streamId)
+    }
+
+    private fun assertStagedRename(
+        input: DataInputStream, output: OutputStream, streamId: Int, stage: String, target: String,
+        remote: MutableMap<String, ByteArray>, acknowledge: Boolean, move: Boolean = true
+    ) {
+        val open = input.readPacket()
+        assertEquals("OPEN", open.command)
+        val prefix = "shell:mv -fT -- '$stage' '$target' && echo "
+        assertTrue(open.payload, open.payload.startsWith(prefix))
+        val receipt = open.payload.removePrefix(prefix).removeSuffix("\u0000")
+        assertTrue(receipt.matches(Regex("NEKO_MOVED_[0-9a-f-]{36}")))
+        assertEquals("$prefix$receipt\u0000", open.payload)
+        if (move) remote[target] = requireNotNull(remote.remove(stage))
+        finishLegacyShell(input, output, streamId, open, if (acknowledge) "$receipt\n" else null)
+    }
+
+    private fun assertStagedCleanup(
+        input: DataInputStream, output: OutputStream, streamId: Int, stage: String, remote: MutableMap<String, ByteArray>
+    ) {
+        val open = input.readPacket()
+        assertEquals("OPEN", open.command)
+        val receipt = assertReceiptCommand(open, "shell:rm -f -- '$stage' && echo ", "NEKO_REMOVED")
+        remote.remove(stage)
+        finishLegacyShell(input, output, streamId, open, "$receipt\n")
+    }
+
+    @Test fun incompleteAndExcessPushStreamsNeverReachDoneOrReplaceAnExistingFile() {
+        val directory = "/sdcard"
+        val target = "$directory/replace.bin"
+        val old = byteArrayOf(91, 23)
+        val data = byteArrayOf(34, 56, 78, 90)
+        val remote = mutableMapOf(target to old)
+        withWirelessDaemon(serve = { input, output ->
+            assertLegacyPublishProbe(input, output, 1)
+            val shortStage = assertSyncPush(input, output, 2, target, data, expectDone = false)
+            remote[shortStage.destination] = shortStage.data
+            assertStagedCleanup(input, output, 3, shortStage.destination, remote)
+            assertArrayEquals(old, remote[target])
+
+            remote.remove(target)
+            assertLegacyPublishProbe(input, output, 4)
+            val longStage = assertSyncPush(input, output, 5, target, byteArrayOf(), expectDone = false)
+            remote[longStage.destination] = longStage.data
+            // A different writer creates the path while the upload is in flight.
+            remote[target] = old
+            assertStagedCleanup(input, output, 6, longStage.destination, remote)
+            assertEquals(setOf(target), remote.keys)
+            assertArrayEquals(old, remote[target])
+        }, exercise = { protocol ->
+            fun push(size: Long) = protocol.pushDocuments(listOf(
+                AdbProtocol.PushSource("replace.bin", size, 10) { ByteArrayInputStream(data) }
+            ), directory) {}
+            assertFalse(push(data.size + 1L))
+            assertFalse(push(data.size - 1L))
+        })
+    }
+
+    @Test fun failedOrUnacknowledgedRenameNeverRetriesOrDeletesTarget() {
+        val directory = "/sdcard"
+        val target = "$directory/replace.bin"
+        val old = byteArrayOf(91, 23)
+        val data = byteArrayOf(11, 33, 55)
+        val remote = mutableMapOf(target to old)
+        withWirelessDaemon(serve = { input, output ->
+            assertLegacyPublishProbe(input, output, 1)
+            val failed = assertSyncPush(input, output, 2, target, data)
+            remote[failed.destination] = failed.data
+            assertStagedRename(input, output, 3, failed.destination, target, remote, acknowledge = false, move = false)
+            assertStagedCleanup(input, output, 4, failed.destination, remote)
+            assertArrayEquals(old, remote[target])
+
+            assertLegacyPublishProbe(input, output, 5)
+            val unacknowledged = assertSyncPush(input, output, 6, target, data)
+            remote[unacknowledged.destination] = unacknowledged.data
+            // The target may have committed; the lost receipt must not trigger another SEND, mv or deletion.
+            assertStagedRename(input, output, 7, unacknowledged.destination, target, remote, acknowledge = false)
+            assertStagedCleanup(input, output, 8, unacknowledged.destination, remote)
+            assertEquals(setOf(target), remote.keys)
+            assertArrayEquals(data, remote[target])
+        }, exercise = { protocol ->
+            val file = AdbProtocol.PushSource("replace.bin", data.size.toLong(), 10) { ByteArrayInputStream(data) }
+            assertFalse(protocol.pushDocuments(listOf(file), directory) {})
+            assertFalse(protocol.pushDocuments(listOf(file), directory) {})
+        })
+    }
+
+    @Test fun legacyWithoutConfirmedShellPublicationDoesNotSendEvenForAbsentDestination() {
+        var opened = false
+        withWirelessDaemon(serve = { input, output ->
+            // Some recovery builds close shell immediately, some just return no receipt.
+            // Neither is a safe exclusive-create/rename capability.
+            assertLegacyPublishProbe(input, output, 1, acknowledge = false)
+        }, exercise = { protocol ->
+            val file = AdbProtocol.PushSource("absent.bin", 1, 10) {
+                opened = true
+                ByteArrayInputStream(byteArrayOf(1))
+            }
+            assertFalse(protocol.pushDocuments(listOf(file), "/sdcard") {})
+            assertFalse("A SYNC-only peer must fail before reading/sending the source", opened)
+        })
+    }
+
+    @Test fun shellV2PushPublishesKnownSizeOnlyAfterExitAndReceipt() {
+        val directory = "/sdcard"
+        val file = "test's file.bin"
+        val target = "$directory/$file"
+        val data = byteArrayOf(0, 0x7f, 0x80.toByte(), 0xff.toByte())
+        val old = byteArrayOf(3, 5)
+        val remote = mutableMapOf(target to old)
+        val keys = AdbKeyStore(temporary.newFolder()) {}
+        withWirelessServer(banner = "device::features=shell_v2,cmd", serve = { input, output ->
+            // No STAT and no direct SEND on modern devices.
+            val uploaded = assertSyncPush(input, output, 1, target, data)
+            remote[uploaded.destination] = uploaded.data
+            assertArrayEquals(old, remote[target])
+            val open = input.readPacket()
+            assertEquals("OPEN", open.command)
+            val prefix = "shell,v2,raw:mv -fT -- '${uploaded.destination}' '/sdcard/test'\\''s file.bin' && echo "
+            assertTrue(open.payload, open.payload.startsWith(prefix))
+            val receipt = open.payload.removePrefix(prefix).removeSuffix("\u0000")
+            assertTrue(receipt.matches(Regex("NEKO_MOVED_[0-9a-f-]{36}")))
+            assertEquals("$prefix$receipt\u0000", open.payload)
+            output.sendPacket("OKAY", 2, open.arg0)
+            val closeStdin = input.readPacket()
+            assertOwned(closeStdin, "WRTE", open.arg0, 2)
+            assertArrayEquals(byteArrayOf(4, 0, 0, 0, 0), closeStdin.rawPayload)
+            output.sendPacket("OKAY", 2, open.arg0)
+            remote[target] = requireNotNull(remote.remove(uploaded.destination))
+            fun frame(id: Int, bytes: ByteArray) = ByteBuffer.allocate(5 + bytes.size)
+                .order(ByteOrder.LITTLE_ENDIAN).put(id.toByte()).putInt(bytes.size).put(bytes).array()
+            output.sendPacket("WRTE", 2, open.arg0, frame(1, "$receipt\n".toByteArray()) + frame(3, byteArrayOf(0)))
+            assertOwned(input.readPacket(), "OKAY", open.arg0, 2)
+            output.sendPacket("CLSE", 2, open.arg0)
+            assertOwned(input.readPacket(), "CLSE", open.arg0, 2)
+            assertEquals(setOf(target), remote.keys)
+            assertArrayEquals(data, remote[target])
+        }) { host, port ->
+            val protocol = AdbProtocol(keys, host, port, {}, rawShellLogsDir = temporary.newFolder())
+            try {
+                assertTrue(protocol.connect())
+                assertTrue(protocol.supportsShellV2)
+                assertTrue(protocol.pushDocuments(listOf(
+                    AdbProtocol.PushSource(file, data.size.toLong(), 10) { ByteArrayInputStream(data) }
+                ), directory) {})
+            } finally { protocol.disconnect() }
+        }
     }
 
     private fun syncMessage(command: String, value: Int, data: ByteArray = byteArrayOf()): ByteArray =
@@ -294,9 +512,13 @@ class AdbWirelessClientTest : WirelessDaemonFixture() {
 abstract class WirelessDaemonFixture {
     @get:Rule val temporary = TemporaryFolder()
 
-    protected fun ServerSocket.acceptWithTimeout(): Socket = accept().apply { soTimeout = 10_000 }
+    protected open val daemonTcpNoDelay: Boolean get() = false
+    protected fun ServerSocket.acceptWithTimeout(): Socket = accept().apply {
+        soTimeout = 10_000
+        tcpNoDelay = daemonTcpNoDelay
+    }
 
-    protected data class Packet(val command: String, val arg0: Int, val rawPayload: ByteArray) {
+    protected data class Packet(val command: String, val arg0: Int, val arg1: Int, val rawPayload: ByteArray) {
         val payload: String get() = rawPayload.toString(Charsets.UTF_8)
     }
 
@@ -304,12 +526,16 @@ abstract class WirelessDaemonFixture {
         val bytes = ByteArray(24).also(::readFully)
         val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val arg0 = header.getInt(4)
+        val arg1 = header.getInt(8)
         val payload = ByteArray(header.getInt(12)).also(::readFully)
-        return Packet(String(bytes, 0, 4, Charsets.US_ASCII), arg0, payload)
+        return Packet(String(bytes, 0, 4, Charsets.US_ASCII), arg0, arg1, payload)
     }
 
     protected fun OutputStream.sendPacket(command: String, arg0: Int, arg1: Int = 0, body: String = "") {
-        val payload = body.toByteArray()
+        sendPacket(command, arg0, arg1, body.toByteArray())
+    }
+
+    protected fun OutputStream.sendPacket(command: String, arg0: Int, arg1: Int, payload: ByteArray) {
         val code = ByteBuffer.wrap(command.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).int
         write(ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(code).putInt(arg0).putInt(arg1).putInt(payload.size).putInt(0).putInt(code.inv()).array())
@@ -320,6 +546,7 @@ abstract class WirelessDaemonFixture {
     protected fun withWirelessServer(
         serve: (DataInputStream, OutputStream) -> Unit,
         banner: String = "device::",
+        maxdata: Int = 4096,
         exercise: (String, Int) -> Unit
     ) {
         val daemonKey = AdbKeyStore(temporary.newFolder()) {}.getOrCreateKeyPair()
@@ -338,7 +565,7 @@ abstract class WirelessDaemonFixture {
                         val tls = PairingTlsSocket.connectAsServer(socket, certificate, privateKey)
                         try {
                             val output = tls.outputStream()
-                            output.sendPacket("CNXN", 0x01000001, 4096, banner + "\u0000")
+                            output.sendPacket("CNXN", 0x01000001, maxdata, banner + "\u0000")
                             serve(DataInputStream(tls.inputStream()), output)
                         } finally {
                             tls.close()

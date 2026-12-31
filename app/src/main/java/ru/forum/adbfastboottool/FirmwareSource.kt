@@ -49,11 +49,14 @@ internal sealed interface FirmwareSource {
     data class SafDocument(
         val uri: Uri,
         override val displayName: String,
-        override val sizeHint: Long? = null
+        override val sizeHint: Long? = null,
+        val sideloadChoice: SideloadPackage.Choice? = null
     ) : FirmwareSource {
-        override fun open(resolver: ContentResolver?): Opened {
+        override fun open(resolver: ContentResolver?): Opened = open(resolver, null)
+        fun open(resolver: ContentResolver?, signal: android.os.CancellationSignal?): Opened {
             val provider = resolver ?: throw IOException("Android ContentResolver unavailable")
-            val descriptor = provider.openFileDescriptor(uri, "r")
+            val descriptor = (if (signal == null) provider.openFileDescriptor(uri, "r")
+                              else provider.openFileDescriptor(uri, "r", signal))
                 ?: throw IOException("Document provider returned no read descriptor")
             try {
                 val stream = FileInputStream(descriptor.fileDescriptor)

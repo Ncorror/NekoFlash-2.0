@@ -1,10 +1,13 @@
 package ru.forum.adbfastboottool
 
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
-import android.provider.OpenableColumns
+import android.provider.DocumentsContract
+import android.os.CancellationSignal
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -41,6 +44,21 @@ internal fun primarySuperPart(root: File, uri: Uri, name: String, bytes: Long?):
     }.getOrNull()
 }
 
+// A folder reselected for a split source is itself a SAF grant. Never treat an arbitrary
+// provider's opaque document ID as a filesystem path. The local split scanner supports
+// primary storage, as did the old app-owned folder browser.
+internal fun splitPartInTree(tree: Uri, part: String): Uri? {
+    if (tree.scheme != "content" || tree.authority != "com.android.externalstorage.documents" ||
+        !DocumentsContract.isTreeUri(tree) || !SuperParts.matches(part)) return null
+    return runCatching {
+        val id = DocumentsContract.getTreeDocumentId(tree)
+        if (!id.startsWith("primary:")) return null
+        val relative = id.removePrefix("primary:")
+        if (relative.isNotEmpty() && relative.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+        DocumentsContract.buildDocumentUriUsingTree(tree, if (relative.isEmpty()) id + part else "$id/$part")
+    }.getOrNull()
+}
+
 /** Local image tools are independent of USB state and never enqueue a flash. */
 internal class SparsePanel(
     private val activity: MainActivity,
@@ -66,6 +84,7 @@ internal class SparsePanel(
     private var control: ImportCancellation? = null
     private var options: androidx.appcompat.app.AlertDialog? = null
     private val source = activity.findViewById<Button>(R.id.sparseSource)
+    private val clear = activity.findViewById<View>(R.id.btnClearConverterSelection)
     private val info = activity.findViewById<TextView>(R.id.sparseInfo)
     private val output = activity.findViewById<EditText>(R.id.sparseOutput)
     private val destination = activity.findViewById<Button>(R.id.sparseDestination)
@@ -83,8 +102,35 @@ internal class SparsePanel(
     private var folderDialog: androidx.appcompat.app.AlertDialog? = null
     private var probe: Job? = null
     private var spaceJob: Job? = null
-    private val picker = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) select(it)
+    private var restoringName: String? = null
+    private var restoringParts: Set<String>? = null
+    // Keep an invalidated outstanding request until its result is drained, so two requests
+    // cannot share a launcher key after clear/mode change in multiwindow or on rotation.
+    private var fileOutstanding = false
+    private var acceptFile = false
+    private var treeOutstanding = false
+    private var treePart: String? = null
+    private val picker = activity.registerForActivityResult(object : ActivityResultContracts.OpenDocument() {
+        override fun createIntent(context: Context, input: Array<String>): Intent =
+            super.createIntent(context, input).addCategory(Intent.CATEGORY_OPENABLE)
+    }) {
+        val accept = fileOutstanding && acceptFile
+        fileOutstanding = false
+        acceptFile = false
+        if (it != null && accept) select(it) else update()
+    }
+    // A named registration does not renumber the existing document picker keys on upgrade.
+    private val splitPicker = activity.activityResultRegistry.register(
+        "image.split.directory", activity, ActivityResultContracts.OpenDocumentTree()
+    ) { tree ->
+        val part = treePart
+        treeOutstanding = false
+        treePart = null
+        if (part != null && tree != null) {
+            val child = splitPartInTree(tree, part)
+            if (child != null) select(child) else info.setText(R.string.super_local_tree)
+        }
+        update()
     }
 
     init {
@@ -100,35 +146,63 @@ internal class SparsePanel(
                 }.showPanel(activity.getString(R.string.image_mode), R.drawable.ic_panel_layers)
         }
         parts.setOnClickListener { chooseParts() }
+        clear.setOnClickListener { reset(); update() }
         source.setOnClickListener {
+            if (fileOutstanding || treeOutstanding) return@setOnClickListener
+            fileOutstanding = true
+            acceptFile = true
+            update()
             try {
                 picker.launch(arrayOf("*/*"))
             } catch (_: ActivityNotFoundException) {
+                fileOutstanding = false
+                acceptFile = false
+                update()
                 notice(R.string.sparse_read_error)
             }
         }
         destination.setOnClickListener { if (ready()) browse(folder) }
         output.doAfterTextChanged { update() }
         convert.setOnClickListener {
+            if (!convert.isEnabled || expanded <= 0) return@setOnClickListener
             val input = uri ?: return@setOnClickListener
             val task = ImageTask(tool, inputBytes, partitions.filterKeys { it in chosen }, fragments)
             if (ready() && writable && !start(input, folder, output.text.toString(), task)) notice(R.string.sparse_busy)
         }
-        saved?.getString("sparse.uri")?.let { select(it.toUri(), saved.getString("sparse.name"), saved.getStringArrayList("image.parts")?.toSet()) }
+        saved?.getString("sparse.uri")?.let {
+            // 1042 stored an empty name even before the preview finished. The new
+            // bundle distinguishes pending defaults from a deliberately cleared editor.
+            val name = saved.getString("sparse.name")?.takeIf { value ->
+                value.isNotEmpty() || saved.containsKey("image.fileOutstanding")
+            }
+            select(it.toUri(), name, saved.getStringArrayList("image.parts")?.toSet())
+        }
+        fileOutstanding = saved?.getBoolean("image.fileOutstanding") == true
+        acceptFile = saved?.getBoolean("image.acceptFile") == true
+        treeOutstanding = saved?.getBoolean("image.treeOutstanding") == true
+        treePart = saved?.getString("image.treePart")
         update()
     }
 
     fun save(state: Bundle) {
         state.putString("image.mode", tool.command)
-        if (partitions.isNotEmpty()) state.putStringArrayList("image.parts", ArrayList(chosen))
+        (restoringParts ?: chosen.takeIf { partitions.isNotEmpty() })?.let {
+            state.putStringArrayList("image.parts", ArrayList(it))
+        }
+        state.putBoolean("image.fileOutstanding", fileOutstanding)
+        state.putBoolean("image.acceptFile", acceptFile)
+        state.putBoolean("image.treeOutstanding", treeOutstanding)
+        state.putString("image.treePart", treePart)
         state.putString("sparse.folder", folder.path)
         state.putString("sparse.uri", uri?.toString())
-        state.putString("sparse.name", output.text.toString())
+        state.putString("sparse.name", restoringName ?: output.text.toString().takeIf { output.isEnabled })
     }
 
     private fun notice(id: Int) = Toast.makeText(activity, id, Toast.LENGTH_LONG).show()
 
     private fun update() {
+        clear.visibility = if (uri != null || !info.text.isNullOrEmpty() || acceptFile || treePart != null) View.VISIBLE else View.GONE
+        source.isEnabled = !fileOutstanding && !treeOutstanding
         val hasResult = expanded > 0
         resultFields.visibility = if (hasResult) View.VISIBLE else View.GONE
         localNote.visibility = if (uri == null && info.text.isNullOrEmpty()) View.VISIBLE else View.GONE
@@ -141,7 +215,7 @@ internal class SparsePanel(
         output.error = if (valid || name.isEmpty()) null else activity.getString(if (directory) R.string.image_bad_folder else R.string.sparse_bad_name)
         val needsPermission = !PermissionGate.hasStorage(activity)
         val insufficient = tool != ImageTool.ENCODE && available?.let { it < expanded } == true
-        convert.isEnabled = expanded > 0 && valid && !insufficient && (writable || needsPermission)
+        convert.isEnabled = !fileOutstanding && !treeOutstanding && expanded > 0 && valid && !insufficient && (writable || needsPermission)
         convert.setText(when {
             needsPermission -> R.string.onboarding_storage_grant
             tool.extract -> R.string.image_extract
@@ -157,25 +231,32 @@ internal class SparsePanel(
         if (issue != null) warning.setText(issue)
     }
 
-    fun refreshSpace() {
+    fun refreshSpace(afterCleanup: ImageOutputSpace? = null) {
         spaceJob?.cancel()
         destination.text = folder.relativeTo(root).path.ifEmpty { root.path }
-        available = null
-        writable = false
-        update()
         val target = folder
-        spaceJob = activity.lifecycleScope.launch {
-            val (canWrite, space) = withContext(Dispatchers.IO) {
-                val accessible = target.isDirectory && target.canWrite()
-                // Until permission is granted, show space on the same primary volume.
-                val volume = if (accessible) target else activity.getExternalFilesDir(null)
-                accessible to runCatching { volume?.let { android.os.StatFs(it.absolutePath).availableBytes } }.getOrNull()
-            }
-            writable = canWrite
-            available = space
-            free.text = space?.let { activity.imageSize(it) } ?: activity.getString(R.string.sparse_folder_error)
+        if (afterCleanup?.folder == target) showSpace(afterCleanup) else {
+            // Do not keep an older folder's numeric value visible while it is being queried.
+            available = null
+            writable = false
+            free.text = activity.getString(R.string.image_unknown)
             update()
         }
+        // A terminal state may be replayed after rotation/time in background; re-read the
+        // current folder. A cancelled IO result cannot replace the later folder's sample.
+        spaceJob = activity.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ImageOutputSpace.read(target) { activity.getExternalFilesDir(null) }
+            }
+            if (folder == target) showSpace(result)
+        }
+    }
+
+    private fun showSpace(snapshot: ImageOutputSpace) {
+        writable = snapshot.writable
+        available = snapshot.availableBytes
+        free.text = available?.let { activity.imageSize(it) } ?: activity.getString(R.string.sparse_folder_error)
+        update()
     }
 
     private fun renderMode() {
@@ -210,8 +291,17 @@ internal class SparsePanel(
     }
 
     private fun reset() {
+        acceptFile = false
+        treePart = null
+        options?.dismiss()
+        options = null
         probe?.cancel()
+        probe = null
         control?.cancel()
+        control = null
+        restoringName = null
+        restoringParts = null
+        inputName = ""
         uri = null
         expanded = 0
         inputBytes = null
@@ -227,6 +317,7 @@ internal class SparsePanel(
     }
 
     private fun chooseParts() {
+        val owner = control ?: return
         val entries = partitions.keys.toList()
         val checks = BooleanArray(entries.size) { entries[it] in chosen }
         val labels = entries.map { name ->
@@ -251,6 +342,7 @@ internal class SparsePanel(
             .setNegativeButton(R.string.cancel_upper, null)
             .setNeutralButton(R.string.image_all, null)
             .setPositiveButton(R.string.image_done) { _, _ ->
+                if (control !== owner) return@setPositiveButton
                 val selection = entries.filterIndexed { i, _ -> checks[i] }.toSet()
                 if (selection != chosen) {
                     chosen = selection
@@ -281,7 +373,7 @@ internal class SparsePanel(
             1 -> chosen.first() + ".img"
             else -> WorkspaceImportNaming.sanitizeImportedFileName(inputName.substringBeforeLast('.')) + "_out"
         }
-        output.setText(restoredName?.takeIf { it.isNotBlank() } ?: name)
+        output.setText(restoredName ?: name)
         output.isEnabled = chosen.isNotEmpty()
         update()
     }
@@ -289,6 +381,8 @@ internal class SparsePanel(
     fun select(input: Uri, restoredName: String? = null, restoredParts: Set<String>? = null) {
         reset()
         uri = input
+        restoringName = restoredName
+        restoringParts = restoredParts
         info.setText(R.string.sparse_reading)
         refreshSpace()
         val selected = tool
@@ -297,7 +391,13 @@ internal class SparsePanel(
         }
         control = cancel
         probe = activity.lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { inspect(input, selected, cancel) } }
+            val result = withContext(Dispatchers.IO) {
+                try { runCatching { inspect(input, selected, cancel) } }
+                finally { cancel.finishInput() }
+            }
+            if (control !== cancel || uri != input || tool != selected) return@launch
+            restoringName = null
+            restoringParts = null
             result.onSuccess { preview ->
                 fragments = preview.fragments
                 inputName = preview.name
@@ -317,12 +417,17 @@ internal class SparsePanel(
                     size.text = if (decode) activity.imageSize(expanded) else bytes
                     val name = if (decode) SparseHeader.outputName(inputName)
                         else WorkspaceImportNaming.sanitizeImportedFileName(inputName.substringBeforeLast('.') + "_sparse.img")
-                    output.setText(restoredName?.takeIf { it.isNotBlank() } ?: name)
+                    output.setText(restoredName ?: name)
                     output.isEnabled = true
                 }
             }.onFailure {
                 uri = null
                 if (it is FolderRequired) {
+                    if (DocumentsContract.isTreeUri(input)) {
+                        info.setText(R.string.super_local_tree)
+                        log(activity.getString(R.string.super_local_tree))
+                        return@onFailure
+                    }
                     val part = it.part
                     info.setText(R.string.super_no_access)
                     log(activity.getString(R.string.super_no_access))
@@ -330,8 +435,17 @@ internal class SparsePanel(
                         .setMessage(R.string.super_no_access)
                         .setNegativeButton(R.string.cancel_upper, null)
                         .setPositiveButton(R.string.super_choose_dir) { _, _ ->
-                            if (ready()) browse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)) { dir ->
-                                select(Uri.fromFile(File(dir, part)))
+                            if (control === cancel && !treeOutstanding && !fileOutstanding && ready()) {
+                                treeOutstanding = true
+                                treePart = part
+                                update()
+                                try { splitPicker.launch(null) }
+                                catch (_: ActivityNotFoundException) {
+                                    treeOutstanding = false
+                                    treePart = null
+                                    update()
+                                    notice(R.string.sparse_read_error)
+                                }
                             }
                         }.showPanel(part, R.drawable.ic_device_folder)
                     return@onFailure
@@ -351,24 +465,16 @@ internal class SparsePanel(
 
     private fun inspect(input: Uri, selected: ImageTool, cancel: ImportCancellation): Preview {
         val resolver = activity.contentResolver
-        var name = input.lastPathSegment?.substringAfterLast('/') ?: "image"
-        var bytes: Long? = null
-        // Some providers support streams without OpenableColumns.
-        runCatching {
-            resolver.query(input, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
-                if (it.moveToFirst()) {
-                    val n = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val b = it.getColumnIndex(OpenableColumns.SIZE)
-                    if (n >= 0 && !it.isNull(n)) name = it.getString(n)
-                    if (b >= 0 && !it.isNull(b)) bytes = it.getLong(b).takeIf { value -> value >= 0 }
-                }
-            }
-        }
+        val signal = CancellationSignal()
+        cancel.attachInputAbort(signal::cancel)
+        val metadata = queryDocumentInfo(resolver, input, signal)
+        var name = metadata.name ?: "image"
+        var bytes = metadata.bytes
         if (input.scheme == "file") bytes = input.path?.let { File(it).length() }
         cancel.check()
         val set = if ((selected == ImageTool.SUPER || selected == ImageTool.DECODE) && SuperParts.matches(name)) {
             val file = primarySuperPart(root, input, name, bytes) ?: runCatching {
-                resolver.openFileDescriptor(input, "r")?.use { fd ->
+                resolver.openFileDescriptor(input, "r", signal)?.use { fd ->
                     val path = android.system.Os.readlink("/proc/self/fd/${fd.fd}")
                     val local = File(path).canonicalFile
                     val original = android.system.Os.fstat(fd.fileDescriptor)
@@ -388,7 +494,8 @@ internal class SparsePanel(
             bytes = indexed.bytes()
             indexed
         } else null
-        return (set?.open(cancel::check) ?: resolver.openInputStream(input))?.use { stream ->
+        cancel.check()
+        return (set?.open(cancel::check) ?: openPreviewStream(resolver, input, signal, cancel)).use { stream ->
             when (selected) {
                 ImageTool.DECODE -> Preview(name, bytes, SparseHeader.expandedSize(stream), fragments = set)
                 ImageTool.ENCODE -> {
@@ -403,18 +510,38 @@ internal class SparsePanel(
                     Preview(name, bytes, parts = entries, fragments = set)
                 }
             }
-        } ?: throw IOException("input read error")
+        }
+    }
+
+    private fun openPreviewStream(resolver: android.content.ContentResolver, input: Uri,
+                                  signal: CancellationSignal, cancel: ImportCancellation): java.io.InputStream {
+        val descriptor = resolver.openAssetFileDescriptor(input, "r", signal) ?: throw IOException("input read error")
+        val provider = try { descriptor.createInputStream() } catch (error: Throwable) {
+            descriptor.close()
+            throw error
+        }
+        // May be a bounded subsection of a provider file: use the AFD stream,
+        // never reconstruct a stream from its underlying FD or ignore its offsets.
+        val owned = CancellableProviderInputStream(provider, descriptor.fileDescriptor, cancel::check)
+        try { cancel.attachInputAbort { try { signal.cancel() } finally { owned.close() } } }
+        catch (error: Throwable) { owned.close(); throw error }
+        return owned
     }
 
     fun close() {
+        probe?.cancel()
+        spaceJob?.cancel()
         control?.cancel()
+        control = null
+        acceptFile = false
+        treePart = null
         options?.dismiss()
         folderDialog?.dismiss()
         folderDialog = null
     }
 
     // Same-filesystem staging and no-replace publication require a local directory.
-    private fun browse(directory: File, picked: ((File) -> Unit)? = null) {
+    private fun browse(directory: File) {
         activity.lifecycleScope.launch {
             val children = withContext(Dispatchers.IO) {
                 runCatching {
@@ -426,13 +553,11 @@ internal class SparsePanel(
             val labels = listOfNotNull(parent?.let { activity.getString(R.string.sparse_up) }) + children.map { it.name }
             val dirs = listOfNotNull(parent) + children
             folderDialog = ConnectionUi(activity).dialog()
-                .setItems(labels.toTypedArray()) { _, index -> browse(dirs[index], picked) }
+                .setItems(labels.toTypedArray()) { _, index -> browse(dirs[index]) }
                 .setNegativeButton(R.string.cancel_upper, null)
                 .setPositiveButton(R.string.sparse_choose) { _, _ ->
-                    if (picked != null) picked(directory) else {
-                        folder = directory
-                        refreshSpace()
-                    }
+                    folder = directory
+                    refreshSpace()
                 }.showPanel(directory.path, R.drawable.ic_device_folder)
         }
     }

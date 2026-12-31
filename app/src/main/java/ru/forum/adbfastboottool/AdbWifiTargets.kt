@@ -20,12 +20,36 @@ internal object AdbWifiEndpointMatch {
     /** The pairing socket is one-shot. The independent CONNECT advertisement can arrive first. */
     data class Paired(val guid: String, val host: String, val pairingPort: Int) {
         fun connection(endpoints: List<Endpoint>): Endpoint? = endpoints.singleOrNull {
-            it.kind == Kind.CONNECT && it.host == host && it.port != pairingPort &&
+            it.kind == Kind.CONNECT && sameNumericHost(it.host, host) && it.port != pairingPort &&
                 isPairMate(it.name, guid)
         }
 
         fun consumed(endpoint: Endpoint): Boolean =
-            endpoint.kind == Kind.PAIR && endpoint.host == host && endpoint.port == pairingPort
+            endpoint.kind == Kind.PAIR && sameNumericHost(endpoint.host, host) && endpoint.port == pairingPort
+    }
+
+    /** IPv6 literal normalization only: no DNS on the UI thread, no cross-interface link local matching. */
+    fun sameNumericHost(a: String, b: String): Boolean {
+        if (a == b) return true
+        val left = a.substringBefore('%')
+        val right = b.substringBefore('%')
+        if (':' !in left || ':' !in right ||
+            a.substringAfter('%', "") != b.substringAfter('%', "")) return false
+        if (!left.matches(ipv6Literal) || !right.matches(ipv6Literal)) return false
+        return try {
+            InetAddress.getByName(left).address.contentEquals(InetAddress.getByName(right).address)
+        } catch (_: java.net.UnknownHostException) {
+            false
+        }
+    }
+
+    private val ipv6Literal = Regex("[0-9a-fA-F:.]+")
+
+    /** Continue an explicit CONNECT request on one newly announced port, never on a new identity. */
+    fun replacement(previous: Endpoint, current: List<Endpoint>): Endpoint? {
+        if (previous.kind != Kind.CONNECT || previous.name == "manual") return null
+        return current.filter { it.kind == Kind.CONNECT && it.name.equals(previous.name, true) }
+            .singleOrNull()?.takeIf { it.port != previous.port && sameNumericHost(it.host, previous.host) }
     }
 
     fun codeTargets(endpoints: List<Endpoint>, paired: Paired?): List<Endpoint> =

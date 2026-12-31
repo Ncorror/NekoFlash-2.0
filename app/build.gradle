@@ -57,6 +57,13 @@ android {
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {
+            // Record the executing test before a fatal background-worker exit.
+            // This changes reporting only; all test tasks remain mandatory.
+            testLogging {
+                events 'started', 'failed', 'skipped'
+                exceptionFormat 'full'
+                showStandardStreams = true
+            }
             // Robolectric downloads instrumented Android SDK jars at test runtime.
             // Use Google's Maven Central mirror to avoid HTTP 429 responses from
             // repo.maven.apache.org on shared CI runners.

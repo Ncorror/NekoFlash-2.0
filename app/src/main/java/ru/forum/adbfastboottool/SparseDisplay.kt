@@ -70,12 +70,21 @@ internal fun Context.sparseResult(state: WorkspaceImportController.State): Strin
     }
     WorkspaceImportController.Phase.CANCELLING -> getString(R.string.rev26_import_cancelling)
     WorkspaceImportController.Phase.COPYING -> state.expected?.let { total ->
-        val written = getString(R.string.sparse_progress, imageSize(state.copied), imageSize(total))
+        // The encoder reports consumed RAW blocks. The other three writers report
+        // expanded RAW or extracted partition bytes; only those represent output.
+        val metric = if (state.tool == ImageTool.ENCODE) R.string.image_processed else R.string.sparse_progress
+        val quantity = getString(metric, imageSize(state.copied), imageSize(total))
         val speed = state.bytesPerSecond
-        if (speed <= 0L || state.copied >= total) written else {
+        val percent = (state.copied * 100.0 / total).toInt().coerceIn(0, 100)
+        if (speed <= 0L || state.copied >= total)
+            quantity + "\n" + getString(R.string.layout_operation_progress_percent, percent)
+        else {
             val remaining = android.text.format.DateUtils.formatElapsedTime(1 + (total - state.copied - 1) / speed)
-            val percent = (state.copied * 100.0 / total).toInt()
-            written + "\n" + getString(R.string.sparse_rate, percent, imageSize(speed), remaining)
+            quantity + "\n" + getString(R.string.sparse_rate, percent, imageSize(speed), remaining)
         }
-    } ?: getString(R.string.sparse_reading)
+    } ?: if (state.tool == ImageTool.ENCODE && state.copied > 0) {
+        val quantity = getString(R.string.image_processed_unknown, imageSize(state.copied))
+        if (state.bytesPerSecond > 0) quantity + "\n" + getString(R.string.terminal_transfer_rate, imageSize(state.bytesPerSecond))
+        else quantity
+    } else getString(R.string.sparse_reading)
 }

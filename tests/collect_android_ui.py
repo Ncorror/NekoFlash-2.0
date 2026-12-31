@@ -23,13 +23,13 @@ names += ['terminal-landscape-ime', 'terminal-rotated-command-landscape', 'termi
 names += ['wifi-discovery', 'wifi-manual', 'device-files', 'device-download']
 names += [
     'welcome', 'home-expanded', 'usb-panel', 'wifi-pair', 'device-folder-confirm',
-    'device-empty', 'device-unavailable', 'mass-source', 'mass-slot', 'mass-mapping',
+    'device-empty', 'device-unavailable', 'mass-source', 'mass-slot', 'mass-mapping', 'mass-mapping-ime',
     'sideload-source', 'quick-source', 'quick-slots', 'settings-language', 'settings-permissions',
     'settings-battery', 'settings-links', 'about', 'reports', 'logs', 'transcript',
     'log-summary', 'export-warning', 'theme-light', 'theme-dark', 'theme-system',
     'before-recents', 'system-recents', 'after-recents',
 ]
-names += ['tools-super-parts', 'tools-img2simg', 'tools-lpunpack', 'tools-payload-dumper']
+names += ['tools-replace-source', 'tools-super-parts', 'tools-img2simg', 'tools-lpunpack', 'tools-payload-dumper']
 missing = []
 for name in names:
     result = subprocess.run([

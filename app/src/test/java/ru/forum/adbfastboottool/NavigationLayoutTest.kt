@@ -179,4 +179,32 @@ class NavigationLayoutTest {
             }
         } finally { controller.pause().stop().destroy() }
     }
+    @Test fun flashToolTabRespectsLargeFontAndKeepsScrollableContent() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val activity = controller.get()
+            for (locale in listOf("en", "ru")) for (landscape in listOf(false, true)) {
+                val config = Configuration(activity.resources.configuration).apply {
+                    fontScale = 1.5f
+                    setLocale(Locale.forLanguageTag(locale))
+                    orientation = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+                }
+                val context = ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_NekoFlash)
+                val root = LayoutInflater.from(context).inflate(R.layout.activity_main, null, false)
+                root.findViewById<View>(R.id.containerFastboot).visibility = View.VISIBLE
+                root.findViewById<View>(R.id.pageHome).visibility = View.GONE
+                val density = context.resources.displayMetrics.density
+                val width = ((if (landscape) 640 else 320) * density).toInt()
+                val height = ((if (landscape) 320 else 640) * density).toInt()
+                root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, width, height)
+                val tool = root.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnFastbootSectionTools)
+                assertEquals("Tools must not autoshrink the configured text size", 0, tool.autoSizeTextType)
+                assertTrue(tool.width > 0 && tool.height > 0)
+                assertTrue(root.findViewById<View>(R.id.fastbootQuickSection).height > 0)
+            }
+        } finally { controller.pause().stop().destroy() }
+    }
+
 }

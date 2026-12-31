@@ -8,7 +8,7 @@ internal interface FastbootPlanPort {
     fun downloadLimitBytes(): Long? = FastbootGetVarAllParser.parseSizeValue(getVar("max-download-size"))
     fun targets(partition: String, slot: String?): List<String>
     fun command(command: String): Boolean
-    fun flash(partition: String, file: File)
+    fun flash(partition: String, source: PreparedFlashSource)
     fun download(file: File, command: String)
     fun fetch(partition: String, file: File)
     fun inspect(partition: String)
@@ -22,9 +22,11 @@ internal class FastbootPlanExecutor(
     private val checkCancelled: () -> Unit = {},
     private val log: (String) -> Unit = {},
     private val sparseLimit: Long = 0,
+    private val onWireStop: (Exception, Stopped, String) -> Boolean = { _, _, _ -> false },
     private val onProgress: (String) -> Unit = {}
 ) {
-    private data class Prepared(val label: String, val payload: File? = null, val flash: Boolean = false, val execute: () -> Unit)
+    data class Stopped(val completed: List<String>, val current: String, val skipped: List<String>)
+    private data class Prepared(val label: String, val payload: File? = null, val flash: Boolean = false, val execute: (PreparedFlashSource?) -> Unit)
     private var plannedActive: String? = null
 
     fun run(steps: List<FastbootExecutionStep>) {
@@ -32,49 +34,55 @@ internal class FastbootPlanExecutor(
         require(directory.isDirectory)
         plannedActive = null
         val prepared = steps.flatMap { step -> checkCancelled(); prepare(step) }
-        val payloads = prepared.filter { it.payload != null }.distinctBy { it.payload to it.flash }
-        if (payloads.isNotEmpty()) {
-            val max = port.downloadLimitBytes()
-            for (action in payloads) {
-                val file = checkNotNull(action.payload)
-                require(file.isFile && file.canRead()) { "Payload is unavailable: ${file.name}" }
-                if (action.flash) {
-                    FirmwareSource.WorkspaceFile(file).open().use {
-                        val image = FastbootFlashImage.prepare(it, max, sparseLimit, checkCancelled)
-                        require(!image.needsResparse || hasImmediateSparseSpace(directory, image.largestPartBytes)) {
-                            "Not enough temporary storage for a sparse packet: need ${image.largestPartBytes} bytes. No erase was sent."
+        val pinned = mutableMapOf<File, PreparedFlashSource>()
+        try {
+            val payloads = prepared.filter { it.payload != null }.distinctBy { it.payload to it.flash }
+            if (payloads.isNotEmpty()) {
+                val max = port.downloadLimitBytes()
+                for (action in payloads) {
+                    val file = checkNotNull(action.payload)
+                    require(file.isFile && file.canRead()) { "Payload is unavailable: ${file.name}" }
+                    if (action.flash) {
+                        pinned[file] = PreparedFlashSource.prepare(file.name, directory, max, sparseLimit, null, checkCancelled) {
+                            FirmwareSource.WorkspaceFile(file).open()
                         }
-                    }
-                } else {
-                    // boot/update-super/download are one command payload, not partition overlays.
-                    val rejection = FastbootDownloadSizePolicy.validate(file.length(), max)
-                    require(rejection == null) {
-                        "Payload ${file.name}: ${file.length()} bytes exceeds single-download capacity (${rejection?.reason}, ${rejection?.maxBytes}). No erase was sent."
+                    } else {
+                        // boot/update-super/download are one command payload, not partition overlays.
+                        val rejection = FastbootDownloadSizePolicy.validate(file.length(), max)
+                        require(rejection == null) {
+                            "Payload ${file.name}: ${file.length()} bytes exceeds single-download capacity (${rejection?.reason}, ${rejection?.maxBytes}). No erase was sent."
+                        }
                     }
                 }
             }
-        }
-        var completed = 0
-        prepared.forEachIndexed { index, action ->
-            try {
-                checkCancelled()
-                log("Fastboot ${index + 1}/${prepared.size}: ${action.label}")
-                onProgress("${index + 1}/${prepared.size}: ${action.label}")
-                action.execute()
-                completed++
-            } catch (error: Exception) {
-                val confirmed = prepared.take(completed).joinToString(" -> ") { it.label }.ifBlank { "none" }
-                val notAttempted = prepared.drop(index + 1).joinToString(" -> ") { it.label }.ifBlank { "none" }
-                // A Fastboot failure/timeout can happen after the device has started mutating
-                // the current partition. Never classify the in-flight step as untouched.
-                log(
-                    "⚠️ Fastboot plan STOPPED after $completed/${prepared.size} completed steps. " +
+            // Later snapshots may have consumed the space reserved by an earlier packet check.
+            val packetPeak = pinned.values.filter { it.image.needsResparse }.maxOfOrNull { it.image.largestPartBytes } ?: 0L
+            require(hasImmediateSparseSpace(directory, packetPeak)) { "Not enough private space for a $packetPeak-byte sparse packet" }
+            var completed = 0
+            prepared.forEachIndexed { index, action ->
+                try {
+                    checkCancelled()
+                    log("Fastboot ${index + 1}/${prepared.size}: ${action.label}")
+                    onProgress("${index + 1}/${prepared.size}: ${action.label}")
+                    action.execute(action.payload?.let(pinned::get))
+                    completed++
+                } catch (error: Exception) {
+                    val stopped = Stopped(prepared.take(completed).map { it.label }, action.label,
+                        prepared.drop(index + 1).map { it.label })
+                    val confirmed = stopped.completed.joinToString(" -> ").ifBlank { "none" }
+                    val notAttempted = stopped.skipped.joinToString(" -> ").ifBlank { "none" }
+                    // A Fastboot failure/timeout can happen after the device has started mutating
+                    // the current partition. Never classify the in-flight step as untouched.
+                    val detail = "⚠️ Fastboot plan STOPPED after $completed/${prepared.size} completed steps. " +
                         "Failed or unresolved: ${action.label} (device may have changed). " +
                         "Completed: $confirmed. Not attempted: $notAttempted. No automatic retry."
-                )
-                onProgress("Stopped at ${index + 1}/${prepared.size}: ${action.label}; $completed completed")
-                throw error
+                    if (!onWireStop(error, stopped, detail)) log(detail)
+                    onProgress("Stopped at ${index + 1}/${prepared.size}: ${action.label}; $completed completed")
+                    throw error
+                }
             }
+        } finally {
+            pinned.values.forEach { it.close() }
         }
     }
 
@@ -82,7 +90,7 @@ internal class FastbootPlanExecutor(
         check(port.command(wire)) { "Fastboot command failed: $wire. Execution stopped; completed steps were not rolled back." }
     }
     private fun flash(target: String, file: File) = Prepared("flash $target (${file.length()} bytes)", file, flash = true) {
-        port.flash(target, file)
+        port.flash(target, requireNotNull(it))
     }
     private fun targets(partition: String, slot: String?): List<String> = port.targets(partition, slot ?: plannedActive).also {
         require(it.isNotEmpty()) { "No target for $partition" }

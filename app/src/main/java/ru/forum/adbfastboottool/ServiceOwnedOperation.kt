@@ -18,6 +18,7 @@ internal class ServiceOwnedOperation(
     private val cancelTransport: () -> Unit,
     onFinished: (ServiceOwnedOperation, Throwable?) -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val finishDispatcher: CoroutineDispatcher? = null,
     execute: suspend CoroutineScope.() -> Unit
 ) {
     private val admissionLock = Any()
@@ -45,7 +46,13 @@ internal class ServiceOwnedOperation(
     init {
         // Also runs if a lazy job is cancelled before its body ever starts.
         job.invokeOnCompletion { cause ->
-            try { onFinished(this, cause) } finally { finished.complete(Unit) }
+            val complete = Runnable {
+                try { onFinished(this, cause) } finally { finished.complete(Unit) }
+            }
+            // Cancelling a lazy job can invoke its callback inline on the UI.
+            // Device operations finalize their durable result on IO, not there.
+            if (finishDispatcher == null) complete.run()
+            else finishDispatcher.dispatch(kotlin.coroutines.EmptyCoroutineContext, complete)
         }
     }
 

@@ -13,18 +13,29 @@ internal object AdbCheckpointedPullPolicy {
     const val RANGE_BYTES: Int = 256 * 1024
     const val MIN_FILE_BYTES: Long = 16L * 1024L * 1024L
 
+    // 256 KiB remains the on-disk alignment of checkpoints from older builds.
+    // Establish the first one quickly, then amortize shell OPEN/dd/EXIT and fsync.
+    const val WINDOW_BYTES: Int = 4 * 1024 * 1024
+    const val REMOTE_BLOCK_BYTES: Int = 64 * 1024
+
+    fun usbInputLimit(sdk: Int): Int = if (sdk >= 28) 64 * 1024 else 16 * 1024
+
     data class Range(val offset: Long, val length: Int)
 
     fun shouldUse(isDeviceMode: Boolean, supportsShellV2: Boolean, fileSize: Long): Boolean =
         isDeviceMode && supportsShellV2 && fileSize >= MIN_FILE_BYTES
 
-    fun nextRange(totalBytes: Long, committedBytes: Long): Range? {
+    fun nextRange(totalBytes: Long, committedBytes: Long, wireless: Boolean = false): Range? {
         require(totalBytes >= 0L)
         require(committedBytes >= 0L)
         require(committedBytes <= totalBytes)
         if (committedBytes == totalBytes) return null
         val remaining = totalBytes - committedBytes
-        return Range(committedBytes, minOf(remaining, RANGE_BYTES.toLong()).toInt())
+        // Peer TCP delayed ACK/Nagle can penalize long uninterrupted shell streams.
+        // On Wi-Fi keep the proven cadence; select by transport, never switch mid-operation.
+        val span = if (wireless || committedBytes == 0L) RANGE_BYTES.toLong()
+            else WINDOW_BYTES.toLong() - committedBytes % WINDOW_BYTES
+        return Range(committedBytes, minOf(remaining, span).toInt())
     }
 
     fun isValidCheckpointLength(totalBytes: Long, checkpointBytes: Long): Boolean {
@@ -42,7 +53,7 @@ internal object AdbCheckpointedPullPolicy {
         localAbsolutePath: String,
         remotePath: String,
         size: Long,
-        mtime: Int,
+        mtime: Long,
         remoteSha256: String
     ): String {
         require(Regex("""(?i)^[0-9a-f]{64}$""").matches(remoteSha256))
@@ -50,7 +61,7 @@ internal object AdbCheckpointedPullPolicy {
             append(localAbsolutePath).append('\u0000')
             append(remotePath).append('\u0000')
             append(size).append('\u0000')
-            append(mtime.toLong() and 0xffffffffL).append('\u0000')
+            append(mtime).append('\u0000')
             append(remoteSha256.lowercase())
         }.toByteArray(Charsets.UTF_8)
         val digest = MessageDigest.getInstance("SHA-256").digest(identity)

@@ -12,6 +12,10 @@ OUT = ROOT / "build/terminal-tools"
 CACHE = OUT / "downloads"
 LICENSES = OUT / "assets/licenses/terminal"
 SOURCE = OUT / "terminal-tools-source.tar.gz"
+TRANSPORT = ROOT / "vendor/terminal/wget-transport.inc"
+TLS_MAIN = ROOT / "vendor/terminal/nc-wget-main.inc"
+TLS_TEST = ROOT / "tests/check_terminal_tls.py"
+INPUTS = [Path(__file__).resolve(), TRANSPORT, TLS_MAIN, TLS_TEST]
 TARGETS = {
     "arm64-v8a": ("aarch64-unknown-linux-musl", "7bf54ef24ecbca3f418e6b74ddc055e3a23b2cbf31ffc0b9a25775189df344ad"),
     "armeabi-v7a": ("armv7-unknown-linux-musleabi", "1aa25d8a87ce58256568a8527d545d232f8ec08c7e5741a90bf5171920d95e97"),
@@ -19,7 +23,12 @@ TARGETS = {
     "x86_64": ("x86_64-unknown-linux-musl", "faeaf3c7c377cb4351490988d9a1c8fed7d403a5b8066e5103af5d4dd96450fe"),
 }
 SDK = "https://github.com/cross-tools/musl-cross/releases/download/20261001/"
+CONFIGS = {"busybox.config": "busybox-1.38.0/.config",
+           "bash-config.h": "bash-5.2.37/config.h", "libressl-crypto-Makefile": "libressl-4.4.1/crypto/Makefile"}
 SOURCES = {
+    # OpenBSD release digest: https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/SHA256
+    "libressl-4.4.1.tar.gz": ("290cdf1b53c086255dc302f118b98602a444e9ae6d11e9bfdd8c9b1b60aa3a22",
+                              "https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/"),
     "bash-5.2.37.tar.gz": ("9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff",
                            "https://mirrors.kernel.org/gnu/bash/", "https://ftp.gnu.org/gnu/bash/"),
     "busybox-1.38.0.tar.bz2": ("34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2",
@@ -65,24 +74,53 @@ def android_libc(libc):
 
 
 def android_busybox(box):
-    # The full nslookup applet parses its own configuration outside musl.
-    # In wget, a failed openssl exec must not run libc exit handlers in
-    # the vfork child, which still shares the parent's address space.
-    edits = {
-        "nslookup.c": (
-            'resolv = fopen_for_read("/etc/resolv.conf");',
-            'const char *config = getenv("NEKO_RESOLV_CONF");\n'
-            '\tresolv = fopen_for_read(config ? config : "/etc/resolv.conf");'),
-        "wget.c": (
-            "child_failed = 1;\n\t\txfunc_die();",
-            "child_failed = 1;\n\t\t_exit(1);"),
-    }
-    for name, (before, after) in edits.items():
-        path = box / "networking" / name
-        data = path.read_text()
-        if data.count(before) != 1:
-            raise RuntimeError(f"Unexpected BusyBox source in {name}")
-        path.write_text(data.replace(before, "/* NekoFlash 2026-12-29 */ " + after))
+    # All local edits are against the SHA-verified upstream release.
+    ns = box / "networking/nslookup.c"
+    text = ns.read_text()
+    old = 'resolv = fopen_for_read("/etc/resolv.conf");'
+    assert text.count(old) == 1
+    ns.write_text(text.replace(old,
+        'const char *config = getenv("NEKO_RESOLV_CONF");\n'
+        '\tresolv = fopen_for_read(config ? config : "/etc/resolv.conf");'))
+    wget = box / "networking/wget.c"
+    src = wget.read_text()
+    # Preserve the 1026 vfork fix in the upstream external-helper branch as
+    # well, although that branch is never compiled in this configuration.
+    old = "child_failed = 1;\n\t\txfunc_die();"
+    assert src.count(old) == 1
+    src = src.replace(old, "child_failed = 1;\n\t\t_exit(1);")
+    i = src.index("static void spawn_ssl_client(")
+    j = src.index("\n}\n#endif", i) + 2
+    src = src[:i] + TRANSPORT.read_text() + src[j:]
+    # The external openssl PATH lookup is compiled out. Guard against an
+    # upstream configuration change bringing the unauthenticated path back.
+    src = src.replace("#define SSL_SUPPORTED", "#if ENABLE_FEATURE_WGET_OPENSSL || !ENABLE_FEATURE_WGET_HTTPS\n"
+                      '#error "NekoFlash wget requires its packaged TLS helper only"\n#endif\n'
+                      "#define SSL_SUPPORTED", 1)
+    # BusyBox does not tunnel TLS through its HTTP proxy. Never send an
+    # https URL, credentials or body to it in plaintext (including redirects).
+    src = src.replace(" establish_session:\n", " establish_session:\n"
+        "\tif (use_proxy && (target.protocol == P_HTTPS || target.protocol == P_FTPS))\n"
+        '\t\tbb_simple_error_msg_and_die("TLS requires a direct connection (-Y off)");\n', 1)
+    src = src.replace('if (ftpcmd("PROT P", NULL, sfp) == 200)\n\t\t\tspawn_ssl_client',
+        'if (ftpcmd("PROT P", NULL, sfp) != 200)\n'
+        '\t\t\tbb_simple_error_msg_and_die("FTPS server refused private data channel");\n'
+        '\t\tspawn_ssl_client', 1)
+    src = src.replace("struct globals {", "struct globals {\n\tpid_t tls_child;", 1)
+    src = src.replace(" establish_session:\n", " establish_session:\n\tG.tls_child = 0;\n", 1)
+    src = src.replace("parse_url(str, &target);",
+        "bool secure = target.protocol == P_HTTPS || target.protocol == P_FTPS;\n"
+        "\t\t\t\t\tparse_url(str, &target);\n"
+        "\t\t\t\t\tif (secure && target.protocol != P_HTTPS && target.protocol != P_FTPS)\n"
+        '\t\t\t\t\t\tbb_simple_error_msg_and_die("refusing insecure TLS redirect");', 1)
+    # A content-length/chunk terminator defines a complete, authenticated
+    # entity. When only EOF delimits it, require a clean TLS close_notify.
+    src = src.replace("retrieve_file_data(dfp);",
+        "bool tls_delimits = G.tls_child && !G.got_clen && !G.chunked;\n"
+        "\t\tretrieve_file_data(dfp);\n"
+        "\t\tif (tls_delimits && wait4pid(G.tls_child) != 0)\n"
+        '\t\t\tbb_simple_error_msg_and_die("incomplete TLS response");', 1)
+    wget.write_text(src)
 
 
 def check_network(binary):
@@ -129,7 +167,14 @@ def build(abi):
     work = OUT / abi
     dest = OUT / "jniLibs" / abi
     dest.mkdir(parents=True, exist_ok=True)
-    shutil.rmtree(work, ignore_errors=True)
+    if work.is_symlink():
+        raise ValueError(f"Refusing a linked ABI build directory: {work}")
+    if work.exists():
+        # The pinned SDK tarball contains read-only directories. A non-root
+        # rebuild must clear only this dedicated ABI tree, not mask failures.
+        for folder, _, _ in os.walk(work, followlinks=False):
+            os.chmod(folder, os.stat(folder).st_mode | 0o700)
+        shutil.rmtree(work)
     work.mkdir()
     print("Building", abi, flush=True)
     sdk = fetch(target + ".tar.xz", digest, SDK)
@@ -166,21 +211,36 @@ def build(abi):
                      CC_FOR_BUILD="gcc", CFLAGS="-Os -std=gnu17 -fcommon", LDFLAGS="-static " + flags,
                      bash_cv_getcwd_malloc="yes", bash_cv_func_sigsetjmp="present"))
         run(bash, "make", "-j2", "CC_FOR_BUILD=gcc -std=gnu17", "CFLAGS_FOR_BUILD=-O2 -std=gnu17", "bash")
+        ssl = work / "libressl-4.4.1"
+        nc = ssl / "apps/nc/netcat.c"
+        src = nc.read_text()
+        i = src.index("int\nmain(int argc, char *argv[])")
+        j = src.index("\n}\n", i) + 2
+        src = src[:i] + TLS_MAIN.read_text() + src[j:]
+        marker = "/* eof on net in - remove from pfd */\n\t\t\tif (ret == 0) {"
+        assert src.count(marker) == 1
+        nc.write_text(src.replace(marker, marker + "\n\t\t\t\tsaw_tls_eof = 1;"))
+        run(ssl, "./configure", "--build=x86_64-pc-linux-gnu", "--host=" + target,
+            "--disable-shared", "--enable-static", "--disable-tests", "--enable-nc",
+            env=dict(os.environ, CC=prefix+"gcc", AR=prefix+"ar", RANLIB=prefix+"ranlib",
+                     CFLAGS="-Os -ffunction-sections -fdata-sections", LDFLAGS="-static -Wl,--gc-sections " + flags))
+        for subdir in ("include", "crypto", "ssl", "tls", "apps/nc"):
+            run(ssl / subdir, "make", "-j4")
         box = work / "busybox-1.38.0"
         android_busybox(box)
         make = ["make", "CROSS_COMPILE=" + prefix]
         run(box, *make, "defconfig")
         cfg = box / ".config"
         config = cfg.read_text().replace("# CONFIG_STATIC is not set", "CONFIG_STATIC=y")
-        for option in ("TC", "WERROR", "FEATURE_SUID", "PIE"):
+        for option in ("TC", "WERROR", "FEATURE_SUID", "PIE", "FEATURE_WGET_OPENSSL"):
             config = config.replace(f"CONFIG_{option}=y", f"# CONFIG_{option} is not set")
         cfg.write_text(config)
         run(box, *make, "oldconfig", input=b"\n" * 2048)
         run(box, *make, "-j2", "EXTRA_CFLAGS=-std=gnu17 -Wno-error=implicit-function-declaration", "EXTRA_LDFLAGS=" + flags)
-        for directory in (bash, box):
-            name = directory.name.split("-")[0]
+        for directory, exe, name in ((bash, "bash", "bash"), (box, "busybox", "busybox"),
+                                     (ssl / "apps/nc", "nc", "tls")):
             binary = dest / ("libneko_" + name + ".so")
-            run(directory, prefix+"strip", "-o", binary, name)
+            run(directory, prefix+"strip", "-o", binary, exe)
             binary.chmod(0o755)
             headers = subprocess.check_output(["readelf", "-lW", binary], text=True)
             if "INTERP" in headers or not any("LOAD " in row for row in headers.splitlines()):
@@ -194,8 +254,8 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     LICENSES.mkdir(parents=True, exist_ok=True)
     stamp = OUT / "inputs.sha256"
-    key = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    outputs = [OUT / "jniLibs" / abi / f"libneko_{tool}.so" for abi in TARGETS for tool in ("bash", "busybox")]
+    key = hashlib.sha256(b"".join(p.read_bytes() for p in INPUTS)).hexdigest()
+    outputs = [OUT / "jniLibs" / abi / f"libneko_{tool}.so" for abi in TARGETS for tool in ("bash", "busybox", "tls")]
     if stamp.exists() and stamp.read_text() == key and SOURCE.exists() and all(p.exists() for p in outputs):
         return
     stamp.unlink(missing_ok=True)
@@ -205,16 +265,28 @@ def main():
         license_name = "COPYRIGHT" if name.startswith("musl") else "LICENSE" if name.startswith("busybox") else "COPYING"
         with tarfile.open(archive) as src:
             (LICENSES / (directory + ".txt")).write_bytes(src.extractfile(directory + "/" + license_name).read())
+            if name.startswith("libressl"):
+                # The nc(1) frontend and its compatibility code carry notices
+                # in individual source headers in addition to LibreSSL COPYING.
+                notices = bytearray()
+                for member in src.getmembers():
+                    if (member.name.startswith(directory + "/apps/nc/") and
+                            member.name.endswith((".c", ".h")) and member.isfile()):
+                        content = src.extractfile(member).read()
+                        notices.extend(member.name.encode() + b"\n" + content.split(b"#include", 1)[0] + b"\n")
+                (LICENSES / "libressl-nc.txt").write_bytes(notices)
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(build, TARGETS))
     check_network(OUT / "jniLibs/x86_64/libneko_busybox.so")
+    subprocess.run(["python3", TLS_TEST, OUT / "jniLibs/x86_64/libneko_busybox.so"], check=True)
     with tarfile.open(SOURCE, "w:gz", compresslevel=1) as bundle:
-        bundle.add(__file__, "scripts/build_terminal_tools.py")
+        for source in INPUTS:
+            bundle.add(source, str(source.relative_to(ROOT)))
         for name in SOURCES:
             bundle.add(CACHE / name, "build/terminal-tools/downloads/" + name)
         for abi in TARGETS:
-            bundle.add(OUT / abi / "busybox-1.38.0/.config", abi + "/busybox.config")
-            bundle.add(OUT / abi / "bash-5.2.37/config.h", abi + "/bash-config.h")
+            for member, local in CONFIGS.items():
+                bundle.add(OUT / abi / local, abi + "/" + member)
     stamp.write_text(key)
 
 

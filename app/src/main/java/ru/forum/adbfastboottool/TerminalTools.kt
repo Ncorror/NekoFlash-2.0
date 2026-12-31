@@ -4,6 +4,11 @@ import android.net.ConnectivityManager
 import android.os.Build
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.KeyStore
+import java.util.Base64
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /** Only links live in app storage. PackageManager installs the executable files. */
 internal class TerminalTools(
@@ -36,9 +41,46 @@ internal class TerminalTools(
         return (listOf(bin.absolutePath) + system + applets.absolutePath).joinToString(":")
     }
 
+    // Use this app's active platform trust anchors, not a separately shipped
+    // Mozilla bundle or a directory scan (which can miss Android CA removals).
+    // Only expose the path after an atomic, complete export. On lookup failure
+    // this launch gets no TLS roots: ordinary HTTP/DNS are still available.
+    private fun configureTls(env: MutableMap<String, String>) = synchronized(lock) {
+        env.remove("NEKO_TLS_CA_FILE")
+        val file = File(root, "tls-ca.pem")
+        runCatching {
+            val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            factory.init(null as KeyStore?)
+            val roots = factory.trustManagers.filterIsInstance<X509TrustManager>()
+                .single().acceptedIssuers
+            check(roots.isNotEmpty())
+            val encoder = Base64.getMimeEncoder(64, byteArrayOf(10.toByte()))
+            val pem = buildString {
+                for (cert in roots) {
+                    append("-----BEGIN CERTIFICATE-----\n")
+                    append(encoder.encodeToString(cert.encoded))
+                    append("\n-----END CERTIFICATE-----\n")
+                }
+            }
+            if (!file.isFile || file.readText() != pem) {
+                root.mkdirs()
+                val tmp = File.createTempFile("tls-", ".tmp", root)
+                try {
+                    tmp.writeText(pem)
+                    Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                } finally {
+                    tmp.delete()
+                }
+            }
+            env["NEKO_TLS_CA_FILE"] = file.absolutePath
+        }
+        Unit
+    }
+
     // musl has no Android resolver. Refresh the shared file before each
     // launch. Never translate Android Private DNS into cleartext queries.
     fun configureDns(env: MutableMap<String, String>) {
+        configureTls(env)
         val manager = connectivity ?: return
         val file = File(root, "resolv.conf")
         synchronized(lock) {

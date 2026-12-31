@@ -59,17 +59,37 @@ internal class OperationRecoveryStore(private val directory: File) {
         publish(operationFile) { fields.store(it, "NekoFlash operation state; never replay") }
     }
 
-    @Synchronized fun readDraft(): FlashOperationDraft? =
-        if (draftFile.exists()) FlashOperationDraftCodec.decode(draftFile.readLines(Charsets.UTF_8)) else null
+    /** The owner is the Android task's saved form token, never a path from an Intent.
+     * Unscoped #1042 metadata is readable for inspection but cannot restore into a new task. */
+    @Synchronized fun readDraft(owner: String? = null): FlashOperationDraft? {
+        if (!draftFile.exists()) return null
+        val rows = draftFile.readLines(Charsets.UTF_8)
+        if (owner != null && rows.firstOrNull() != "owner|$owner") return null
+        return FlashOperationDraftCodec.decode(rows)
+    }
 
-    @Synchronized fun writeDraft(draft: FlashOperationDraft) {
-        val bytes = FlashOperationDraftCodec.encode(draft).joinToString("\n").toByteArray(Charsets.UTF_8)
+    @Synchronized fun writeDraft(draft: FlashOperationDraft, owner: String? = null) {
+        val rows = FlashOperationDraftCodec.encode(draft)
+        if (owner != null) rows.add(0, "owner|$owner")
+        val bytes = rows.joinToString("\n").toByteArray(Charsets.UTF_8)
         publish(draftFile) { it.write(bytes) }
     }
 
-    @Synchronized fun readQuickSource(): FirmwareSelection? {
+    @Synchronized fun forgetTemporaryForms() {
+        forgetQuickSource()
+        forget(draftFile)
+    }
+
+    @Synchronized fun forgetQuickSource() = forget(quickSourceFile)
+
+    private fun forget(record: File) {
+        if (record.exists() && !record.delete()) throw IOException("Cannot clear form record: ${record.name}")
+    }
+
+    @Synchronized fun readQuickSource(owner: String? = null): FirmwareSelection? {
         if (!quickSourceFile.exists()) return null
         val fields = Properties().apply { quickSourceFile.inputStream().use(::load) }
+        if (owner != null && fields.getProperty("owner") != owner) return null
         if (fields.getProperty("schema") != "1") throw IOException("Unknown image selection schema")
         return try {
             FirmwareSelection(requireNotNull(fields.getProperty("uri")), requireNotNull(fields.getProperty("name")),
@@ -77,10 +97,11 @@ internal class OperationRecoveryStore(private val directory: File) {
         } catch (error: Exception) { throw IOException("Invalid image selection", error) }
     }
 
-    @Synchronized fun writeQuickSource(selection: FirmwareSelection) {
+    @Synchronized fun writeQuickSource(selection: FirmwareSelection, owner: String? = null) {
         selection.source() // Reject unsupported URI schemes before replacing a valid record.
         val fields = Properties().apply {
             setProperty("schema", "1")
+            if (owner != null) setProperty("owner", owner)
             setProperty("uri", selection.sourceUri)
             setProperty("name", selection.displayName)
             selection.expectedSizeBytes?.let { setProperty("size", it.toString()) }

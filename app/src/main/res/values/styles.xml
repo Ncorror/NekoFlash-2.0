@@ -115,4 +115,15 @@
         <item name="android:textColor">@color/accent</item>
         <item name="android:stateListAnimator">@null</item>
     </style>
+    <!-- Shared file deselection. Never deletes the selected document. -->
+    <style name="NekoFileClearButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:src">@drawable/ic_close</item>
+        <item name="android:tint">@color/accent</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:contentDescription">@string/file_clear_selection</item>
+        <item name="android:tooltipText">@string/file_clear_selection</item>
+    </style>
 </resources>

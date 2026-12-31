@@ -3,10 +3,13 @@ import bz2
 import hashlib
 import lzma
 import os
+import select
 from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import time
+import zlib
 
 root = Path(__file__).resolve().parents[1]
 cpp = root / 'app/src/main/cpp'
@@ -75,6 +78,105 @@ def payload(delta=False, mismatch=False):
     return struct.pack('>4sQQI', b'CrAU',2,len(manifest),4) + manifest + b'sign' + packed
 
 
+def check_sparse_super(exe, work, run, image):
+    raw, fill, skip, crc = 0xcac1, 0xcac2, 0xcac3, 0xcac4
+
+    def chunk(kind, blocks, data=b''):
+        # Exercise extended file and chunk headers (including CRC chunks).
+        return struct.pack('<HHIII', kind, 0, blocks, 16+len(data), 0xabcdef) + data
+
+    def sparse(chunks, blocks=16, checksum=0, count=None):
+        return struct.pack('<IHHHHIIIII', 0xed26ff3a, 1, 0, 32, 16, block, blocks,
+                           len(chunks) if count is None else count, checksum, 0x1234) + b''.join(chunks)
+
+    def checkpoint(data):
+        return chunk(crc, 0, struct.pack('<I', zlib.crc32(data)))
+
+    args = ('lpunpack','-p','vendor_a','--single','-')
+    output = work/'extracted.img'
+
+    def reject(data, message=None, directory=False):
+        argv = ('lpunpack','-') if directory else args
+        error = run(*argv,output,data=data,ok=False)
+        assert not output.exists() and not list(work.glob('*.part-*')), error
+        assert b'DONE' not in error and (message is None or message in error), error
+
+    # Both original audit reproductions: valid LP metadata, one byte of vendor
+    # changed from 'v' to 'w', integrity information calculated over the original.
+    bad = bytearray(image)
+    bad[11*block] += 1
+    for chunks, checksum, reason in [
+        ([chunk(raw,16,bad)], zlib.crc32(image), b'header CRC32 mismatch'),
+        ([chunk(raw,16,bad),checkpoint(image)], 0, b'bad CRC32 chunk')]:
+        data = sparse(chunks,checksum=checksum)
+        reject(data, reason)
+        reject(data, reason, directory=True)
+        assert b'vendor_a' in run('lpunpack','--list','-',data=data)
+        converter = subprocess.run([work/'simg2img','-',output], input=data, capture_output=True)
+        assert converter.returncode == 1 and reason in converter.stderr and not output.exists()
+
+    prefix = chunk(raw,11,image[:11*block])
+    chunks = [prefix, chunk(fill,1,b'vvvv'), checkpoint(image[:12*block]), chunk(skip,1),
+              chunk(fill,1,b'ssss'), chunk(skip,2), checkpoint(image)]
+    good = sparse(chunks,checksum=zlib.crc32(image))
+    run(*args,output,data=good)
+    assert output.read_bytes() == b'v'*block
+    # Existing output is not replaced, even on an otherwise successful extraction.
+    output.write_bytes(b'keep')
+    assert b'destination already exists' in run(*args,output,data=good,ok=False)
+    assert output.read_bytes() == b'keep'
+    output.unlink()
+    assert subprocess.run([work/'simg2img','-',output], input=good, capture_output=True).returncode == 0
+    assert output.read_bytes() == image
+    output.unlink()
+
+    for data in [
+            good[:-1], good+b'!', good+sparse(chunks), sparse(chunks,count=8), sparse(chunks,count=6),
+            sparse(chunks,blocks=15), sparse(chunks,blocks=17),
+            sparse(chunks[:-1]+[chunk(0xabcd,0)]),
+            sparse(chunks[:-1]+[chunk(fill,0,b'12')]),
+            sparse(chunks[:3]+[chunk(raw,4,image[:4*block-1])]),
+            sparse(chunks[:-1]+[chunk(crc,1,b'1234')],blocks=17),
+            sparse([prefix,chunk(fill,1,b'vvvv'),checkpoint(image),chunk(skip,4)])]:
+        reject(data)
+
+    # A compact 4-TiB image with multi-GiB fill/skip runs needs neither a
+    # full-size scratch file nor an expanded linear-time validation pass.
+    giant = 1 << 29
+    # CRC32 of fixture + (b'VIS!' * 2**39) + (four zero bytes * 2**39),
+    # calculated independently by polynomial squaring. No 32-bit truncation.
+    huge = sparse([*chunks,chunk(fill,giant,b'VIS!'),chunk(skip,giant)],
+                  blocks=16+2*giant,checksum=0x91cb95df)
+    run(*args,output,data=huge)
+    assert output.read_bytes() == b'v'*block
+    output.unlink()
+
+    # Supply even the final valid CRC, but keep stdin open. No result can be
+    # committed before EOF. SIGTERM while waiting must remove the staging path.
+    for argv in [args, ('lpunpack','-p','vendor_a','-')]:
+        with subprocess.Popen([exe,*argv,output],cwd=work,stdin=subprocess.PIPE,
+                              stderr=subprocess.PIPE,bufsize=0) as proc:
+            try:
+                view = memoryview(good)
+                while view:
+                    view = view[proc.stdin.write(view):]
+                emitted = b''
+                deadline = time.monotonic()+8
+                while b'RAW 4096 4096' not in emitted:
+                    timeout = max(0,deadline-time.monotonic())
+                    assert select.select([proc.stderr], [], [], timeout)[0], emitted
+                    data = os.read(proc.stderr.fileno(),4096)
+                    assert data, emitted
+                    emitted += data
+                assert not output.exists()
+                proc.terminate()
+                assert proc.wait(timeout=3) == 130
+                assert not output.exists() and not list(work.glob('*.part-*'))
+            finally:
+                if proc.poll() is None: proc.kill()
+    print('PASS LP full sparse CRC/length/chunk validation, metadata-only list, 4-TiB skips, cancellation and staging')
+
+
 def main(work):
     exe = work / 'images'
     # Reproduce shared storage refusing to unlink a still-open scratch file.
@@ -110,6 +212,17 @@ extern "C" int __wrap_unlink(const char* path) {
         return p.stdout if ok else p.stderr
 
     image = super_image()
+    check_sparse_super(exe,work,run,image)
+    # Known-size input and a provider with unknown length have the same encoded
+    # result, but only the former gets a percentage. Both count consumed RAW.
+    size = 16 * 1024 * 1024
+    sample = b'NEKO' * (size // 4)
+    for label, args, expected_total in [('known', ['--size', str(size)], size), ('pipe', [], 0)]:
+        path = work / (label + '.img')
+        result = subprocess.run([exe, 'img2simg', *args, '-', path], input=sample, capture_output=True, check=True)
+        assert f'RAW {size} {expected_total}\n'.encode() in result.stderr, result.stderr
+        assert path.stat().st_size == 44
+    assert (work / 'known.img').read_bytes() == (work / 'pipe.img').read_bytes()
     run('img2simg','-','sparse.img',data=image)
     subprocess.run([work/'simg2img',work/'sparse.img',work/'raw.img'],check=True,capture_output=True)
     assert (work/'raw.img').read_bytes() == image

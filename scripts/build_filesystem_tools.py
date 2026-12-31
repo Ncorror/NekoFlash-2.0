@@ -80,7 +80,8 @@ def main():
     stamp = output / 'build-info.json'
     converter = ROOT / 'app/src/main/cpp/simg2img.c'
     images = converter.with_name("image_tools.cpp")
-    inputs = [converter, images, converter.with_name("super_part.h"), MANIFEST, Path(__file__), ROOT / 'vendor/filesystems/README.md']
+    inputs = [converter, images, converter.with_name("super_part.h"), converter.with_name("image_rollback.h"),
+              MANIFEST, Path(__file__), ROOT / 'vendor/filesystems/README.md']
     key = hashlib.sha256(b''.join(p.read_bytes() for p in inputs)).hexdigest()
     if stamp.is_file():
         info = json.loads(stamp.read_text())

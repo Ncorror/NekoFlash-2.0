@@ -73,6 +73,24 @@ class OperationRecoveryStoreTest {
         assertEquals(draft.items, restored.items)
         assertEquals("b", restored.slot)
     }
+    @Test fun legacyAndOtherTaskRecordsNeverRestoreAcrossNewTaskBoundary() {
+        val store = OperationRecoveryStore(temporary.newFolder())
+        val image = temporary.newFile("selected.img").apply { writeText("unchanged") }
+        val selection = FirmwareSelection(image.toURI().toASCIIString(), image.name, image.length())
+        val draft = FlashOperationDraft(listOf(selection.queueItem("boot")))
+        val running = record(PersistedOperationPhase.RUNNING)
+        store.writeOperation(running)
+        store.writeDraft(draft); store.writeQuickSource(selection) // #1042 unscoped metadata
+        assertNull(store.readDraft("new-task")); assertNull(store.readQuickSource("new-task"))
+        store.writeDraft(draft, "old"); store.writeQuickSource(selection, "old")
+        assertNull(store.readDraft("new-task")); assertNull(store.readQuickSource("new-task"))
+        assertEquals(draft.items, store.readDraft("old")!!.items)
+        assertEquals(selection, store.readQuickSource("old"))
+        store.forgetTemporaryForms()
+        assertNull(store.readDraft()); assertNull(store.readQuickSource())
+        assertEquals(running, store.readOperation())
+        assertEquals("unchanged", image.readText())
+    }
     @Test fun clearingDraftPersistsAnEmptyQueue() {
         val store = OperationRecoveryStore(temporary.newFolder())
         store.writeDraft(FlashOperationDraft())

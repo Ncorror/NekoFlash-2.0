@@ -31,7 +31,8 @@ internal class WorkspaceImportController(private val application: Application, p
     data class State(val sparse: Boolean = false, val name: String = "", val copied: Long = 0, val expected: Long? = null,
                      val phase: Phase = Phase.COPYING, val target: String? = null,
                      val error: String? = null, val required: Long? = null, val available: Long? = null,
-                     val bytesPerSecond: Long = 0, val tool: ImageTool = ImageTool.DECODE) {
+                     val bytesPerSecond: Long = 0, val tool: ImageTool = ImageTool.DECODE,
+                     val finalSpace: ImageOutputSpace? = null, val targetDirectory: Boolean = false) {
         val finished: Boolean get() = phase in setOf(Phase.COMPLETED, Phase.CANCELLED, Phase.FAILED)
     }
     private val lock = Any()
@@ -116,7 +117,7 @@ internal class WorkspaceImportController(private val application: Application, p
                     },
                     availableSpace = { StatFs(it.absolutePath).availableBytes },
                     privateLockFile = File(application.filesDir, "workspace-import.lock"),
-                    directory = task.directory, isolated = sparse,
+                    directory = task.directory, isolated = sparse, discardBatchEntry = ::discardImageStagingEntry,
                     transform = if (!sparse) null else { input, staged ->
                         val started = android.os.SystemClock.elapsedRealtime()
                         task.run(application, input, staged, cancellation, signal::cancel) { done, total ->
@@ -127,7 +128,8 @@ internal class WorkspaceImportController(private val application: Application, p
                         }
                     })
                 current = current.copy(phase = Phase.COMPLETED, target = target.absolutePath,
-                    copied = if (sparse && !task.directory) target.length() else current.copied)
+                    copied = if (sparse && !task.directory) target.length() else current.copied,
+                    targetDirectory = task.directory)
                 if (!sparse) log("✅ " + application.getString(R.string.rev11_import_finished, target.absolutePath, "${target.length()} B"))
             } catch (error: Exception) {
                 val cancelled = try { cancellation.check(); false } catch (_: CancellationException) { true }
@@ -138,6 +140,12 @@ internal class WorkspaceImportController(private val application: Application, p
                 if (!sparse) log(if (current.phase == Phase.CANCELLED) application.getString(R.string.rev26_import_cancelled)
                     else "❌ " + application.getString(R.string.rev11_import_failed, current.error.orEmpty()))
             } finally {
+                // importFile has closed its inputs, reaped the native writer and removed its batch
+                // on every outcome. Sample here on IO, before exposing a terminal state or
+                // allowing a new import. Do not retain an Activity or guess a byte delta.
+                cancellation.finishInput()
+                if (sparse && current.finished) current = current.copy(finalSpace =
+                    ImageOutputSpace.read(workspace) { application.getExternalFilesDir(null) })
                 synchronized(lock) { if (control === cancellation) { control = null; publish(current) } }
                 if (sparse && current.finished) {
                     val mark = when (current.phase) {

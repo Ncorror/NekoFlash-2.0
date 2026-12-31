@@ -795,6 +795,7 @@ class TerminalAndImportAndroidTest {
                     vm().terminalRun == null && vm().terminalSnapshot().contains("> [Local] $expected")
                 }
             }
+            checkHost("for i in {1..60}; do n=\$i; done; echo brace-\$n", "brace-60")
             checkHost("bash -c 'v=(ok tools); echo host-\${v[1]}'", "host-tools")
             val sparse = File(workspace, "fixture.img")
             val raw = File(workspace, "shell.img")
@@ -907,11 +908,18 @@ class TerminalAndImportAndroidTest {
                 assertTrue(rejected in vm().terminalSnapshot())
                 vm().log("Routine connection inventory fixture")
                 val notifyFailure = DeviceViewModel::class.java
-                    .getDeclaredMethod("notifyLogStorageFailure", Exception::class.java)
+                    .getDeclaredMethod("notifyLogStorageFailure", Exception::class.java, String::class.java)
                     .apply { isAccessible = true }
                 val failure = java.io.IOException("fixture full disk")
                 val warning = strings.getString(R.string.notice_storage_write_failed, failure.javaClass.simpleName)
-                repeat(2) { notifyFailure.invoke(vm(), failure) }
+                // The production writer calls this under logLock. Supply the
+                // optional localized detail explicitly when injecting the same
+                // generic I/O error through reflection (Kotlin defaults are synthetic).
+                val logLock = DeviceViewModel::class.java.getDeclaredField("logLock")
+                    .apply { isAccessible = true }.get(vm())
+                synchronized(requireNotNull(logLock)) {
+                    repeat(2) { notifyFailure.invoke(vm(), failure, null) }
+                }
                 assertEquals(1, vm().terminalSnapshot().count { line -> line == warning })
                 assertEquals(1, vm().logSnapshot().count { line -> line == warning })
             }
@@ -1599,6 +1607,55 @@ class TerminalAndImportAndroidTest {
         assertFalse(File(workspace, ".nekoflash-import-${context.packageName}")
             .listFiles().orEmpty().any { it.name.startsWith("batch-") })
 
+        // A native tool may already have handed a complete image to Java when a
+        // cancellation wins the outer publication gate. Hold a real FD on this
+        // inode; merely removing the pathname would leave its blocks allocated.
+        val prior = File(workspace, "preserved.img").apply { writeText("keep prior bytes") }
+        val lateCancel = ImportCancellation()
+        var held: java.io.RandomAccessFile? = null
+        try {
+            val lateError = runCatching {
+                WorkspaceFileImporter.importFile(workspace, context.packageName, prior.name, null, lateCancel,
+                    openInput = { ByteArray(1).inputStream() }, availableSpace = { it.usableSpace },
+                    directory = true, isolated = true, discardBatchEntry = ::discardImageStagingEntry,
+                    transform = { _, staged ->
+                        check(staged.mkdir())
+                        val image = File(staged, "raw.img").apply { writeBytes(ByteArray(1024 * 1024) { 1 }) }
+                        held = java.io.RandomAccessFile(image, "r")
+                        // Rollback must preserve an earlier result through links.
+                        // The installed runner is deliberately unprivileged: SELinux may
+                        // forbid app_data_file hard links (observed on API 26 and 34).
+                        // Exercise the real hard link whenever permitted; the host JVM
+                        // and native regressions always cover multi-link ownership.
+                        val hard = File(staged, "hard.img")
+                        try {
+                            android.system.Os.link(prior.path, hard.path)
+                            assertTrue(android.system.Os.stat(prior.path).st_nlink > 1L)
+                        } catch (error: android.system.ErrnoException) {
+                            if (error.errno != android.system.OsConstants.EACCES &&
+                                error.errno != android.system.OsConstants.EPERM) throw error
+                            android.util.Log.i("NekoFlashTest", "Hard-link fixture denied by platform: errno=" + error.errno +
+                                "; host ownership regressions remain mandatory")
+                            assertFalse(hard.exists())
+                        }
+                        android.system.Os.symlink(prior.path, File(staged, "sym.img").path)
+                        check(lateCancel.cancel())
+                        image.length()
+                    })
+            }.exceptionOrNull()
+            assertTrue("Expected cancel after successful fixture setup; got " + lateError?.stackTraceToString(),
+                lateError is java.util.concurrent.CancellationException && lateError.suppressed.isEmpty())
+            val stat = android.system.Os.fstat(requireNotNull(held).fd)
+            assertEquals(0L, stat.st_size)
+            // Some filesystems account for inode metadata even on an empty file.
+            val empty = File.createTempFile("empty-reference-", ".img", workspace)
+            try { assertTrue(stat.st_blocks <= android.system.Os.stat(empty.path).st_blocks) }
+            finally { empty.delete() }
+            assertEquals("keep prior bytes", prior.readText())
+            assertFalse(File(workspace, ".nekoflash-import-${context.packageName}")
+                .listFiles().orEmpty().any { it.name.startsWith("batch-") })
+        } finally { held?.close() }
+
         val sparse = File(workspace, "sample.img")
         AndroidSparseImage.Writer(sparse, 4096, 2).use { writer ->
             writer.fill(0x04030201, 1)
@@ -1620,6 +1677,36 @@ class TerminalAndImportAndroidTest {
         }
         waitUntil { !vm().workspaceImport.isBusy }
         assertArrayEquals(File(workspace, "sample_raw-1.img").readBytes(), File(workspace, "custom.img").readBytes())
+        // The controller transports the actual post-cleanup measurement, not an
+        // inferred delta; the UI may have rotated or stayed in the background.
+        fun verifyFinalSample(phase: WorkspaceImportController.Phase) {
+            waitUntil { !vm().workspaceImport.isBusy && vm().workspaceImport.state.value?.phase == phase }
+            val sample = requireNotNull(vm().workspaceImport.state.value?.finalSpace)
+            assertEquals(workspace, sample.folder)
+            assertTrue(sample.writable)
+            assertTrue(requireNotNull(sample.availableBytes) >= 0L)
+            assertFalse(File(workspace, ".nekoflash-import-${context.packageName}").listFiles().orEmpty()
+                .any { it.name.startsWith("batch-") || it.name == "pending.part" })
+            assertEquals("keep", original.readText())
+        }
+        verifyFinalSample(WorkspaceImportController.Phase.COMPLETED)
+        val broken = File(workspace, "bad-sparse.img").apply { writeBytes(ByteArray(28)) }
+        instrumentation.runOnMainSync {
+            assertTrue(vm().importWorkspaceFile(Uri.fromFile(broken), workspace, sparse = true, outputName = "custom.img"))
+        }
+        verifyFinalSample(WorkspaceImportController.Phase.FAILED)
+        // The pipe delivers one RAW block, then holds EOF until explicitly released.
+        // Wait for this open (not just admission) before asking to cancel.
+        val opens = resolver.call(uri, "stats", null, null)!!.getInt("opens")
+        instrumentation.runOnMainSync {
+            assertTrue(vm().importWorkspaceFile(uri.buildUpon().path("slow").build(), workspace, sparse = true,
+                outputName = "cancel-encode.img", image = ImageTask(ImageTool.ENCODE)))
+        }
+        waitUntil { resolver.call(uri, "stats", null, null)!!.getInt("opens") > opens }
+        instrumentation.runOnMainSync { vm().workspaceImport.cancel() }
+        verifyFinalSample(WorkspaceImportController.Phase.CANCELLED)
+        assertFalse(File(workspace, "cancel-encode.img").exists())
+        resolver.call(uri, "release", null, null)
         val payload = ImageFixtures.payload(workspace)
         val all = payload.inputStream().use {
             ImageTask(ImageTool.PAYLOAD).inspect(context.applicationInfo.nativeLibraryDir, it, ImportCancellation())
