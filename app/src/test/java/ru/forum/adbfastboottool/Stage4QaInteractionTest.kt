@@ -135,6 +135,41 @@ class Stage4QaInteractionTest {
 
     private fun clear() { DeviceSessionStore.viewModelStore.clear(); shadowOf(Looper.getMainLooper()).idle() }
 
+    /** A system picker and NekoFlash may both be visible in multi-window. No write is submitted. */
+    @Test fun outstandingReplacementSuspendsExecutionButBackRestoresTheSameVerifiedForms() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val a = screen.get()
+            val f = temp.newFile("multiwindow.img").apply { writeBytes(ByteArray(4096) { 0x4e }) }
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(f))
+            vm.addFlashQueueFile("boot", f)
+            connect(device("stage5-multiwindow"))
+            fun exercise(field: View, action: View, label: String) {
+                until("$label baseline ready") { action.isEnabled }
+                assertTrue(field.performClick())
+                val request = requireNotNull(shadowOf(a).nextStartedActivityForResult)
+                assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, request.intent.action)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertFalse("$label cannot start with a pending source change", action.isEnabled)
+                assertTrue(a.activityResultRegistry.dispatchResult(request.requestCode, android.app.Activity.RESULT_CANCELED, null))
+                until("$label ready again after picker Back") { action.isEnabled }
+            }
+            exercise(a.findViewById(R.id.btnQuickSelectImage), a.findViewById(R.id.btnQuickExecute), "Quick")
+            a.findViewById<View>(R.id.tabFastboot).performClick()
+            a.findViewById<View>(R.id.btnFastbootSectionMass).performClick()
+            val queue = ReflectionHelpers.getField<MassFlashQueueUi>(a, "massQueueUi")
+            exercise(queue.header.findViewById(R.id.btnMassSelectImage), queue.execute, "Mass")
+            val old = vm.currentFlashOperationDraft().items.single()
+            assertEquals(f.name, old.displayName)
+            assertEquals(f.name, vm.currentQuickFlashSelection()?.displayName)
+            assertFalse(vm.operationActive.value == true)
+            assertFalse(generateSequence { shadowOf(app).nextStartedService }
+                .any { it.component?.className == FlashOperationService::class.java.name })
+        } finally { screen.pause().stop().destroy(); clear() }
+    }
+
     @Test fun startupDoesNotAutoProbeGenericPrinterStyleBulkPairButKeepsCanonicalDevice() {
         val generic = device("1", 255, 0)
         val canonical = device("2")
