@@ -149,6 +149,53 @@ class FirmwareSelectionLifecycleTest {
         assertNull(shadowOf(app).nextStartedService)
     }
 
+    @Test fun coldProcessMustPassWelcomeWithoutLosingSameAndroidTasksSavedForm() {
+        val owner = java.util.UUID.randomUUID().toString()
+        val file = image("resume-after-welcome.img")
+        val item = FirmwareSelection.from(FirmwareSource.WorkspaceFile(file)).verify()
+        val store = OperationRecoveryStore(File(app.filesDir, "execution-state"))
+        store.writeQuickSource(item, owner)
+        val state = Bundle().apply {
+            putString("stage5.form.owner", owner)
+            putBoolean("stage5.form.quick", true)
+        }
+        OnboardingGate.endSession()
+        val holder = Robolectric.buildActivity(MainActivity::class.java).create(state).start().resume().visible()
+        val deferred = Bundle()
+        try {
+            val request = requireNotNull(shadowOf(holder.get()).nextStartedActivityForResult)
+            assertEquals(WelcomeActivity::class.java.name, request.intent.component!!.className)
+            assertFalse("finishing loses the pending SAF target", holder.get().isFinishing)
+            assertNull(holder.get().findViewById<android.view.View>(R.id.btnQuickExecute))
+            assertNull(shadowOf(app).nextStartedService)
+            holder.pause().saveInstanceState(deferred).stop()
+        } finally { holder.destroy() }
+        // Also simulate a second process death while the mandatory gate was on top.
+        OnboardingGate.complete()
+        val reopened = Robolectric.buildActivity(MainActivity::class.java).create(deferred).start().resume().visible()
+        try {
+            val vm = DeviceSessionStore.get(app)
+            journal(vm).barrier(); shadowOf(Looper.getMainLooper()).idle(); finishReads(vm)
+            assertEquals(owner, vm.formOwner)
+            assertEquals(item, vm.currentQuickFlashSelection())
+            assertFalse(vm.operationActive.value!!)
+        } finally { reopened.pause().stop().destroy() }
+    }
+
+    @Test fun cancelWelcomeDiscardsSuspendedMainWithoutStartingWork() {
+        OnboardingGate.endSession()
+        val state = Bundle().apply { putString("stage5.form.owner", java.util.UUID.randomUUID().toString()) }
+        val screen = Robolectric.buildActivity(MainActivity::class.java).create(state).start().resume().visible()
+        try {
+            val activity = screen.get()
+            val request = requireNotNull(shadowOf(activity).nextStartedActivityForResult)
+            assertTrue(activity.activityResultRegistry.dispatchResult(request.requestCode, android.app.Activity.RESULT_CANCELED, null))
+            assertTrue(activity.isFinishing)
+            assertFalse(OnboardingGate.canEnterMain())
+            assertNull(shadowOf(app).nextStartedService)
+        } finally { screen.pause().stop().destroy() }
+    }
+
     @Test fun explicitClearWhileVerificationIsQueuedCannotReviveFileAndOlderTaskCannotRestoreIt() {
         val vm = DeviceSessionStore.get(app)
         val file = image("clear-me.img")

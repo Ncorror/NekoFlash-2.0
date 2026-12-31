@@ -190,6 +190,15 @@ class MainActivity : AppCompatActivity() {
     private var restoringWindowState = false
     private var overlayProtectionLogged = false
     private var redirectingToWelcome = false
+    private var gatedFormState: Bundle? = null
+    // An explicit key does not renumber any document launcher restored from #1042.
+    private val returnFromWelcome = activityResultRegistry.register("stage5.return-from-welcome", this,
+        ActivityResultContracts.StartActivityForResult()) { result ->
+        if (gatedFormState != null) {
+            if (result.resultCode == Activity.RESULT_OK && OnboardingGate.canEnterMain()) recreate()
+            else finish()
+        }
+    }
 
     private data class PendingUsbConnect(
         val candidate: UsbDeviceInspector.Candidate,
@@ -279,6 +288,13 @@ class MainActivity : AppCompatActivity() {
         AppTheme.applySaved(this)
         applySavedLanguage()
         super.onCreate(savedInstanceState)
+        // AndroidX has restored the *current* pending Activity results. Independently
+        // carry the original screen/field hierarchy through the required Welcome gate.
+        val suspended = savedInstanceState?.getBundle(STATE_GATED_FORM)
+        if (suspended != null && savedInstanceState != null) {
+            savedInstanceState.remove(STATE_GATED_FORM)
+            savedInstanceState.putAll(suspended)
+        }
         quickSlotIndex = savedInstanceState?.getInt("quick_slot") ?: 0
         selectedFastbootSection = savedInstanceState?.getInt("fastboot_section", 0) ?: 0
         massPicker = MassPickerGate.restore(savedInstanceState)
@@ -289,6 +305,11 @@ class MainActivity : AppCompatActivity() {
         // check also covers ACTION_USB_DEVICE_ATTACHED, activity recreation,
         // and a storage permission revoked after onboarding.
         if (!OnboardingGate.canEnterMain()) {
+            if (savedInstanceState?.getString(STATE_FORM_OWNER) != null) {
+                gatedFormState = Bundle(savedInstanceState)
+                // A suspended copy may already have Welcome open for its registered request.
+                if (suspended != null) redirectingToWelcome = true
+            }
             redirectToWelcome(intent)
             return
         }
@@ -645,6 +666,12 @@ class MainActivity : AppCompatActivity() {
         if (redirectingToWelcome || isFinishing || isDestroyed) return
         redirectingToWelcome = true
         val launchedFromUsbAttach = sourceIntent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED
+        if (gatedFormState != null) {
+            // Keep the original Android Activity record: an outstanding SAF result
+            // still belongs to it. Do not initialize a device/session before consent.
+            returnFromWelcome.launch(Intent(this, WelcomeActivity::class.java))
+            return
+        }
         startActivity(Intent(this, WelcomeActivity::class.java).apply {
             putExtra(WelcomeActivity.EXTRA_PENDING_USB_ATTACH, launchedFromUsbAttach)
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -663,6 +690,7 @@ class MainActivity : AppCompatActivity() {
             WelcomeActivity.EXTRA_STARTUP_SCAN_AFTER_WELCOME,
             false
         )
+        if (!viewModelReady) return
         val attachHandled = handleAutoUsbIntent(intent)
         if (!attachHandled && scanAfterWelcome) {
             intent.removeExtra(WelcomeActivity.EXTRA_STARTUP_SCAN_AFTER_WELCOME)
@@ -693,6 +721,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        gatedFormState?.let { original ->
+            // No views or user selections exist in the gate holder. Its updated launcher
+            // registry (including SAF results received meanwhile) is saved by AndroidX.
+            outState.putBundle(STATE_GATED_FORM, original)
+            super.onSaveInstanceState(outState)
+            return
+        }
         if (viewModelReady) {
             outState.putString(STATE_FORM_OWNER, viewModel.formOwner)
             outState.putBoolean(STATE_FORM_HAS_QUICK, viewModel.hasQuickFlashSelection())
@@ -3022,6 +3057,7 @@ class MainActivity : AppCompatActivity() {
             redirectToWelcome(intent)
             return
         }
+        if (!viewModelReady) return // Waiting for the gate result/recreation.
         enableOverlayProtection()
         viewModel.refreshQuickFlashSource()
         viewModel.retryFailedDraftSave()
@@ -6162,6 +6198,7 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_SIDELOAD_PICKER_OPEN = "sideload_picker_open"
         private const val STATE_SIDELOAD_URI = "sideload_source_uri"
         private const val STATE_SIDELOAD_RESELECT = "sideload_reselect"
+        private const val STATE_GATED_FORM = "stage5.form.suspended-behind-welcome"
         private const val STATE_FORM_OWNER = "stage5.form.owner"
         private const val STATE_FORM_HAS_QUICK = "stage5.form.quick"
         private const val STATE_FORM_HAS_MASS = "stage5.form.mass"
