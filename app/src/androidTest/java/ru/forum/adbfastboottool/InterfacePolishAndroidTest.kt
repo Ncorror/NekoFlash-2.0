@@ -87,8 +87,8 @@ class InterfacePolishAndroidTest {
         }
     }
     private fun list(activity: MainActivity) = activity.findViewById<RecyclerView>(R.id.rvMassQueue)
-    private fun waitUi(scenario: ActivityScenario<MainActivity>, condition: (MainActivity) -> Boolean) {
-        val deadline = System.nanoTime() + 10_000_000_000L
+    private fun waitUi(scenario: ActivityScenario<MainActivity>, seconds: Long = 10, condition: (MainActivity) -> Boolean) {
+        val deadline = System.nanoTime() + seconds * 1_000_000_000L
         while (true) {
             var ready = false
             scenario.onActivity { ready = condition(it) }
@@ -128,20 +128,25 @@ class InterfacePolishAndroidTest {
 
     @Test fun thousandRowsRecycleAndKeepOrderFormAndScrollAcrossRecreation() {
         fixture.writeBytes(ByteArray(512))
-        val source = FirmwareSelection.from(FirmwareSource.WorkspaceFile(fixture)).verify()
-        val items = (0 until 1000).map { source.queueItem("p${it.toString().padStart(4, '0')}") }
-        OperationRecoveryStore(state).writeDraft(FlashOperationDraft(items))
+        val source = FirmwareSource.WorkspaceFile(fixture)
+        val targets = (0 until 1000).map { "p${it.toString().padStart(4, '0')}" }
+        lateinit var items: List<FlashQueueDraftItem>
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openMass(scenario)
+            // A standalone launch must discard an old uncommitted draft. Populate this
+            // live task through the real batched verification path instead of reviving a ghost.
+            scenario.onActivity { vm().addFlashQueueSources(targets.map { it to source }) }
+            waitUi(scenario, seconds = 45) { list(it).adapter!!.itemCount == targets.size + 1 }
             scenario.onActivity { activity ->
+                items = vm().currentFlashOperationDraft().items
+                assertEquals(targets, items.map { it.partition })
                 assertEquals(1001, list(activity).adapter!!.itemCount)
                 assertEquals("Populated ConcatAdapter must allow saved scroll restoration",
                     RecyclerView.Adapter.StateRestorationPolicy.ALLOW,
                     list(activity).adapter!!.stateRestorationPolicy)
                 assertTrue("Queue inflated too many views", list(activity).childCount < 30)
-                val spinner = activity.findViewById<Spinner>(R.id.spinMassPartition)
-                spinner.setSelection(spinner.count - 1)
-                activity.findViewById<EditText>(R.id.edMassManualPartition).setText("vendor_boot_b")
+                assertTrue(activity.findViewById<View>(R.id.btnMassSelectImage).hasOnClickListeners())
+                assertTrue(activity.findViewById<View>(R.id.btnMassSelectMultiple).hasOnClickListeners())
             }
             dismissIme(scenario)
             AndroidUiCapture.save(scenario, "mass-1000-header.png")
@@ -154,7 +159,7 @@ class InterfacePolishAndroidTest {
             }
             waitUi(scenario) { list(it).findViewHolderForAdapterPosition(251) != null }
             scenario.onActivity { activity ->
-                assertNull(activity.findViewById<View>(R.id.spinMassPartition))
+                assertNull(activity.findViewById<View>(R.id.btnMassSelectMultiple))
                 val row = list(activity).findViewHolderForAdapterPosition(251)!!.itemView
                 assertTrue(row.findViewById<TextView>(R.id.tvQueuePartition).text.contains("p0250"))
                 row.findViewById<View>(R.id.btnQueueUp).performClick()
@@ -211,11 +216,11 @@ class InterfacePolishAndroidTest {
             }
             AndroidUiCapture.save(scenario, "mass-999-restored.png")
             scenario.onActivity { (list(it).layoutManager as LinearLayoutManager).scrollToPositionWithOffset(0, 0) }
-            waitUi(scenario) { it.findViewById<Spinner>(R.id.spinMassPartition) != null }
+            waitUi(scenario) { it.findViewById<View>(R.id.btnMassSelectMultiple) != null }
             scenario.onActivity {
-                val spinner = it.findViewById<Spinner>(R.id.spinMassPartition)
-                assertEquals(spinner.count - 1, spinner.selectedItemPosition)
-                assertEquals("vendor_boot_b", it.findViewById<EditText>(R.id.edMassManualPartition).text.toString())
+                fullyVisible(it.findViewById(R.id.btnMassPreview))
+                assertTrue(it.findViewById<View>(R.id.btnMassClearQueue).hasOnClickListeners())
+                assertEquals(items.filter { item -> item.partition != "p0250" }, vm().currentFlashOperationDraft().items)
             }
         }
     }
@@ -277,7 +282,7 @@ class InterfacePolishAndroidTest {
             assertTrue(reboot.hasOnClickListeners())
             assertEquals(it.getString(R.string.flash_rev7_reboot), (reboot.text.takeIf { label -> label.isNotEmpty() } ?: reboot.contentDescription).toString())
             if (it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                fullyVisible(it.findViewById(R.id.spinMassPartition))
+                fullyVisible(it.findViewById(R.id.btnMassSelectMultiple))
                 fullyVisible(it.findViewById(R.id.btnMassSelectImage))
             }
             val tools = it.findViewById<View>(R.id.btnFastbootSectionTools)

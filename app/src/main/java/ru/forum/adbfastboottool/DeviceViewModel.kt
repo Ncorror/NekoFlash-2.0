@@ -3319,6 +3319,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         items.forEach { item -> log(text(R.string.flash_queue_updated_log, item.partition, item.displayName)) }
     }
 
+    internal fun retargetFlashQueueItem(expected: FlashQueueDraftItem, destination: String, allowReplace: Boolean) {
+        if (operationActive.value == true || synchronized(flashDraftLock) { pendingQueueSources.isNotEmpty() }) return
+        val draft = currentFlashOperationDraft()
+        val next = FlashOperationDraftPolicy.retarget(draft, expected, destination, allowReplace)
+        if (next != draft) publishFlashOperationDraft(next, persist = true)
+    }
+
     fun moveFlashQueueDraftItem(partition: String, direction: Int) {
         val next = FlashOperationDraftPolicy.move(currentFlashOperationDraft(), partition, direction)
         publishFlashOperationDraft(next, persist = true)

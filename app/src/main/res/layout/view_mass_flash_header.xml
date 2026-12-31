@@ -1,16 +1,12 @@
 <?xml version='1.0' encoding='utf-8'?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-  <TextView android:id="@+id/tvMassPartitionLabel" android:labelFor="@id/spinMassPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_partition_label" android:textSize="14sp" android:textColor="@color/text_secondary" android:layout_marginTop="6dp" />
-  <Spinner android:id="@+id/spinMassPartition" android:spinnerMode="dropdown" android:popupBackground="@drawable/bg_connection_dialog" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:layout_marginTop="6dp" android:background="@drawable/bg_flash_choice" />
-  <EditText android:id="@+id/edMassManualPartition" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:background="@drawable/bg_sideload_file" android:hint="@string/flash_rev7_manual_hint" android:textColor="@color/text_primary" android:textColorHint="@color/text_muted" android:inputType="text" android:singleLine="true" android:padding="10dp" android:visibility="gone" android:minHeight="48dp" android:importantForAutofill="no" />
-  <com.google.android.material.button.MaterialButton android:id="@+id/btnMassSelectImage" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/flash_rev7_add_image" android:textAllCaps="false" android:textColor="@color/text_primary" app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" android:minHeight="48dp" android:letterSpacing="0" android:stateListAnimator="@null" android:elevation="0dp" app:iconSize="20dp" app:iconPadding="8dp" app:strokeWidth="1dp" app:strokeColor="@color/stroke" app:iconTint="@color/accent" android:insetTop="0dp" android:insetBottom="0dp" app:icon="@drawable/ic_device_folder" android:layout_marginTop="12dp" android:gravity="start|center_vertical" app:iconGravity="end" android:paddingStart="12dp" android:paddingEnd="12dp" android:textStyle="bold" />
   <LinearLayout
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       android:baselineAligned="false"
       android:gravity="center_vertical"
       android:orientation="horizontal">
-    <TextView android:id="@+id/tvMassQueueTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/flash_rev7_queue_empty" android:textColor="@color/text_secondary" android:textSize="12sp" android:padding="8dp" />
+    <TextView android:id="@+id/tvMassQueueTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/flash_rev7_queue_empty" android:textColor="@color/text_primary" android:textStyle="bold" android:textSize="16sp" android:padding="4dp" />
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnMassPreview"
         style="@style/Widget.NekoFlash.SecondaryAction"
@@ -19,6 +15,23 @@
         android:minHeight="48dp"
         android:text="@string/mass_flash_preview_button"
         android:visibility="gone" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnMassClearQueue"
+        style="@style/Widget.NekoFlash.QueueArrow" android:layout_width="48dp" android:layout_height="48dp"
+        android:layout_marginStart="6dp" android:contentDescription="@string/stage5_mass_clear"
+        android:tooltipText="@string/stage5_mass_clear" app:icon="@drawable/ic_panel_trash"
+        android:visibility="gone" />
+  </LinearLayout>
+  <LinearLayout android:id="@+id/massPickerButtons" android:layout_width="match_parent"
+      android:layout_height="wrap_content" android:baselineAligned="false"
+      android:orientation="horizontal" android:gravity="center_vertical">
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnMassSelectImage"
+        style="@style/Widget.NekoFlash.SecondaryAction" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:minHeight="48dp" android:minWidth="0dp"
+        android:paddingStart="6dp" android:paddingEnd="6dp" android:text="@string/flash_rev7_add_image" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnMassSelectMultiple"
+        style="@style/Widget.NekoFlash.SecondaryAction" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_marginStart="6dp" android:layout_height="wrap_content" android:minHeight="48dp"
+        android:minWidth="0dp" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="@string/mass_flash_pick_multiple" />
   </LinearLayout>
   <TextView android:id="@+id/tvMassSourceStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="@color/log_warning" android:paddingBottom="8dp" android:visibility="gone" android:accessibilityLiveRegion="polite" />
   <TextView android:id="@+id/tvMassQueueEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/rev25_queue_empty_hint" android:textColor="@color/text_secondary" android:paddingTop="12dp" android:paddingBottom="12dp" android:lineSpacingExtra="2dp" android:textSize="13sp" android:gravity="center" />

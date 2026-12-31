@@ -667,7 +667,14 @@
     <string name="flash_rev7_target_unselected">Цель записи: выбери раздел и образ</string>
     <string name="flash_rev7_flash">Прошить</string>
     <string name="flash_rev7_reboot">Перезагрузить устройство</string>
-    <string name="flash_rev7_add_image">Добавить образ</string>
+    <string name="flash_rev7_add_image">Один образ</string>
+    <string name="stage5_mass_edit">Изменить раздел</string>
+    <string name="stage5_mass_targets">Выбрать раздел</string>
+    <string name="stage5_mass_duplicate">У двух образов один раздел. Выбери другой раздел.</string>
+    <string name="stage5_mass_clear">Очистить всё</string>
+    <string name="stage5_mass_clear_message">Убрать все образы из очереди? Исходные файлы не будут удалены.</string>
+    <string name="stage5_mass_replace_title">Заменить образы в очереди?</string>
+    <string name="stage5_mass_replace_row">%1$s: %2$s → %3$s</string>
     <string name="mass_flash_pick_multiple">Несколько образов</string>
     <string name="mass_flash_assign_partitions">Разделы для выбранных образов</string>
     <string name="mass_flash_loading_images">Загрузка имён файлов…</string>
@@ -710,7 +717,7 @@
     <string name="flash_rev7_slot_b">B</string>
     <string name="flash_rev7_slot_all">Все слоты</string>
     <string name="flash_rev7_file_chosen">Образ: %1$s</string>
-    <string name="flash_rev7_queue_count">Операций: %1$d</string>
+    <string name="flash_rev7_queue_count">Очередь · %1$d</string>
     <string name="flash_rev7_row_up">Вверх</string>
     <string name="flash_rev7_row_down">Вниз</string>
     <string name="flash_rev7_row_remove">Удалить</string>

@@ -663,7 +663,14 @@ This cannot be undone.</string>
     <string name="flash_rev7_target_unselected">Target: select a partition and image</string>
     <string name="flash_rev7_flash">Flash</string>
     <string name="flash_rev7_reboot">Reboot device</string>
-    <string name="flash_rev7_add_image">Add image</string>
+    <string name="flash_rev7_add_image">One image</string>
+    <string name="stage5_mass_edit">Edit partition</string>
+    <string name="stage5_mass_targets">Choose partition</string>
+    <string name="stage5_mass_duplicate">Two images have the same target. Choose a different partition.</string>
+    <string name="stage5_mass_clear">Clear all</string>
+    <string name="stage5_mass_clear_message">Remove all images from this queue? Source files will not be deleted.</string>
+    <string name="stage5_mass_replace_title">Replace images in the queue?</string>
+    <string name="stage5_mass_replace_row">%1$s: %2$s → %3$s</string>
     <string name="mass_flash_pick_multiple">Multiple images</string>
     <string name="mass_flash_assign_partitions">Partitions for selected images</string>
     <string name="mass_flash_loading_images">Loading file names…</string>
@@ -706,7 +713,7 @@ This cannot be undone.</string>
     <string name="flash_rev7_slot_b">B</string>
     <string name="flash_rev7_slot_all">All slots</string>
     <string name="flash_rev7_file_chosen">Image: %1$s</string>
-    <string name="flash_rev7_queue_count">Queue: %1$d</string>
+    <string name="flash_rev7_queue_count">Queue · %1$d</string>
     <string name="flash_rev7_row_up">Up</string>
     <string name="flash_rev7_row_down">Down</string>
     <string name="flash_rev7_row_remove">Remove</string>

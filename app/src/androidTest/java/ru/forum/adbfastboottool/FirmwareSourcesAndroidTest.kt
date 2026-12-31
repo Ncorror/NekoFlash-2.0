@@ -94,7 +94,7 @@ class FirmwareSourcesAndroidTest {
             restored.items.forEach { assertEquals(it.expectedSizeBytes, FirmwareSelection.from(it).verify(resolver).expectedSizeBytes) }
         } finally { work.deleteRecursively() }
     }
-    @Test fun realQuickScreenRestoresImageSlotAndPendingPickerTarget() {
+    @Test fun realQuickScreenRestoresImageSlotAndPendingPickerEpoch() {
         instrumentation.runOnMainSync { OnboardingGate.complete(); DeviceSessionStore.viewModelStore.clear() }
         val image = File(context.filesDir, "selected-for-recreation.img").apply { writeBytes(ByteArray(8192)) }
         val vm = arrayOfNulls<DeviceViewModel>(1)
@@ -114,8 +114,8 @@ class FirmwareSourcesAndroidTest {
                     activity.findViewById<View>(R.id.tabFastboot).performClick()
                     activity.findViewById<Spinner>(R.id.spinQuickPartition).setSelection(2)
                     activity.findViewById<View>(R.id.btnQuickSlot).performClick()
-                    MainActivity::class.java.getDeclaredField("pendingMassPartition").apply { isAccessible = true }
-                        .set(activity, "vendor_boot_b")
+                    MainActivity::class.java.getDeclaredField("massPickerEpoch").apply { isAccessible = true }
+                        .setLong(activity, 7L)
                 }
                 instrumentation.waitForIdleSync()
                 repeat(5) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
@@ -133,8 +133,8 @@ class FirmwareSourcesAndroidTest {
                     assertFalse(activity.findViewById<View>(R.id.btnQuickReboot).isEnabled)
                     assertEquals(2, activity.findViewById<Spinner>(R.id.spinQuickPartition).selectedItemPosition)
                     assertTrue(activity.findViewById<TextView>(R.id.btnQuickSlot).text.contains(activity.getString(R.string.flash_rev7_slot_all)))
-                    assertEquals("vendor_boot_b", MainActivity::class.java.getDeclaredField("pendingMassPartition")
-                        .apply { isAccessible = true }.get(activity))
+                    assertEquals(7L, MainActivity::class.java.getDeclaredField("massPickerEpoch")
+                        .apply { isAccessible = true }.getLong(activity))
                     assertFalse(vm[0]!!.operationActive.value!!)
                 }
                 AndroidUiCapture.save(scenario, "quick-restored.png", "source-test-output")

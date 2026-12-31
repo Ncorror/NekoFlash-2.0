@@ -19,7 +19,13 @@ assert 'opened.readFullyAt(opened.sizeBytes - 1, probe)' in selection
 assert 'actual != expectedSizeBytes' in selection
 assert 'descriptor' not in store and 'takePersistableUriPermission' not in store
 assert 'registerMassImageLauncher()' in main
-assert 'outState.putString("mass_picker_partition", pendingMassPartition)' in main
+# Stage 5 selects the target AFTER either picker returns. Both paths use the
+# same mapping dialog; only results belonging to the current form may publish.
+assert 'outState.putLong("mass_picker_epoch", massPickerEpoch)' in main
+assert 'onMassPickerResult(uris)' in main and main.count('onMassPickerResult(uris)') == 2
+assert 'if (epoch != massEpoch || uris.isEmpty()' in main
+assert 'MassFlashImageMappingDialog.epoch(result) != massEpoch' in main
+assert 'viewModel.retargetFlashQueueItem(old, destination, allowReplace = collisions.isNotEmpty())' in main
 assert 'pendingQueueSources[target] != generation' in vm
 assert 'generation != quickSourceGeneration' in vm
 queue = vm.split('private fun runFlashQueue(')[1].split('private fun formatBytesShort(')[0]

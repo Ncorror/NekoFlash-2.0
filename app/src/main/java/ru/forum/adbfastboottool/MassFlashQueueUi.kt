@@ -23,7 +23,8 @@ internal class MassFlashQueueUi(
     activity: Activity,
     onMove: (String, Int) -> Unit,
     onRemove: (String) -> Unit,
-    onSlotSelected: (String?) -> Unit
+    onSlotSelected: (String?) -> Unit,
+    onEdit: (FlashQueueDraftItem) -> Unit = {}
 ) {
     // Inflation asks the RecyclerView parent for LayoutParams immediately.
     private val list: RecyclerView = activity.findViewById<RecyclerView>(R.id.rvMassQueue).apply {
@@ -31,6 +32,7 @@ internal class MassFlashQueueUi(
     }
     val header: View = activity.layoutInflater.inflate(R.layout.view_mass_flash_header, list, false)
     val execute: MaterialButton = activity.findViewById(R.id.btnMassExecute)
+    val clear: MaterialButton = header.findViewById(R.id.btnMassClearQueue)
     val preview: MaterialButton = header.findViewById(R.id.btnMassPreview)
     private val slotButton: MaterialButton = activity.findViewById(R.id.btnMassSlot)
     private val slotChoices = listOf(
@@ -48,8 +50,10 @@ internal class MassFlashQueueUi(
     private val rows = FlashQueueRowsAdapter({ partition, direction ->
         pendingReveal = ++moveGeneration to partition
         onMove(partition, direction)
-    }, onRemove)
+    }, onRemove, onEdit)
     private var shownItems: List<FlashQueueDraftItem>? = null
+    private var lastRowEditEnabled = true
+    private var lastRowActionsEnabled = true
 
     init {
         // In short landscape viewports, the prominent portrait slot selector plus
@@ -81,6 +85,16 @@ internal class MassFlashQueueUi(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             ).apply { marginEnd = margin })
         }
+        val conf = activity.resources.configuration
+        if (conf.fontScale > 1.3f && conf.screenWidthDp < 420) {
+            val buttons = header.findViewById<LinearLayout>(R.id.massPickerButtons)
+            buttons.orientation = LinearLayout.VERTICAL
+            for (i in 0 until buttons.childCount) {
+                buttons.getChildAt(i).layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { if (i > 0) topMargin = (4 * activity.resources.displayMetrics.density).toInt() }
+            }
+        }
         slotButton.setOnClickListener {
             val choices = slotChoices.map { (_, label) -> activity.getString(label) }.toTypedArray()
             val checked = slotChoices.indexOfFirst { (slot, _) -> slot == selectedSlot }
@@ -105,17 +119,21 @@ internal class MassFlashQueueUi(
         }
     }
 
-    fun render(draft: FlashOperationDraft, sources: QueueSourceState, showSlot: Boolean, canExecute: Boolean) {
+    fun render(draft: FlashOperationDraft, sources: QueueSourceState, showSlot: Boolean, canExecute: Boolean, busy: Boolean = false) {
+        slotButton.isEnabled = !busy
         slotButton.isVisible = showSlot
         // Landscape reparents this button into the footer; the portrait section carries padding.
         (slotButton.parent as? View)?.takeIf { it.id == R.id.massFlashSlotSelection }?.isVisible = showSlot
         selectedSlot = draft.slot
         slotButton.text = slotLabel(selectedSlot)
-        if (shownItems !== draft.items) {
+        val editEnabled = !busy && sources.pending.isEmpty()
+        if (shownItems !== draft.items || lastRowEditEnabled != editEnabled || lastRowActionsEnabled != !busy) {
+            lastRowEditEnabled = editEnabled
+            lastRowActionsEnabled = !busy
             shownItems = draft.items
             val reveal = pendingReveal
             rows.submitList(draft.items.mapIndexed { index, item ->
-                FlashQueueRow(item, index + 1, index == draft.items.lastIndex)
+                FlashQueueRow(item, index + 1, index == draft.items.lastIndex, editEnabled, !busy)
             }) {
                 if (reveal != null && pendingReveal == reveal) {
                     pendingReveal = null
@@ -130,6 +148,11 @@ internal class MassFlashQueueUi(
         heading.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_queue_empty)
             else context.getString(R.string.flash_rev7_queue_count, draft.items.size)
         preview.isVisible = !draft.isEmpty
+        clear.isVisible = !draft.isEmpty || sources.pending.isNotEmpty()
+        clear.isEnabled = !busy
+        val canAdd = !busy && sources.pending.isEmpty()
+        header.findViewById<View>(R.id.btnMassSelectImage).isEnabled = canAdd
+        header.findViewById<View>(R.id.btnMassSelectMultiple).isEnabled = canAdd
         empty.isVisible = draft.isEmpty && sources.pending.isEmpty()
         sourcesText.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         sourcesText.setTextColor(context.getColor(
@@ -185,12 +208,14 @@ internal class MassFlashQueueUi(
     }
 }
 
-internal data class FlashQueueRow(val item: FlashQueueDraftItem, val ordinal: Int, val last: Boolean)
+internal data class FlashQueueRow(val item: FlashQueueDraftItem, val ordinal: Int, val last: Boolean,
+                                 val editEnabled: Boolean = true, val actionsEnabled: Boolean = true)
 
 /** Diff identity is the exact partition; clicks resolve the current local adapter position. */
 internal class FlashQueueRowsAdapter(
     private val onMove: (String, Int) -> Unit,
-    private val onRemove: (String) -> Unit
+    private val onRemove: (String) -> Unit,
+    private val onEdit: (FlashQueueDraftItem) -> Unit
 ) : ListAdapter<FlashQueueRow, FlashQueueRowsAdapter.Holder>(object : DiffUtil.ItemCallback<FlashQueueRow>() {
     override fun areItemsTheSame(old: FlashQueueRow, new: FlashQueueRow) = old.item.partition == new.item.partition
     override fun areContentsTheSame(old: FlashQueueRow, new: FlashQueueRow) = old == new
@@ -204,6 +229,7 @@ internal class FlashQueueRowsAdapter(
         private val target: TextView = view.findViewById(R.id.tvQueuePartition)
         private val image: TextView = view.findViewById(R.id.tvQueueImage)
         private val size: TextView = view.findViewById(R.id.tvQueueSize)
+        private val edit: MaterialButton = view.findViewById(R.id.btnQueueEdit)
         private val up: MaterialButton = view.findViewById(R.id.btnQueueUp)
         private val down: MaterialButton = view.findViewById(R.id.btnQueueDown)
         private val remove: MaterialButton = view.findViewById(R.id.btnQueueRemove)
@@ -212,16 +238,20 @@ internal class FlashQueueRowsAdapter(
                 ?.let { currentList.getOrNull(it) }
             up.setOnClickListener { current()?.takeIf { it.ordinal > 1 }?.let { onMove(it.item.partition, -1) } }
             down.setOnClickListener { current()?.takeUnless { it.last }?.let { onMove(it.item.partition, 1) } }
+            edit.setOnClickListener { current()?.let { onEdit(it.item) } }
             remove.setOnClickListener { current()?.let { onRemove(it.item.partition) } }
         }
         fun bind(row: FlashQueueRow) {
             val context = itemView.context
             target.text = context.getString(R.string.rev25_queue_target, row.ordinal, row.item.partition)
             image.text = row.item.displayName
+            image.tooltipText = row.item.displayName
             size.text = context.imageSize(row.item.expectedSizeBytes)
-            up.isEnabled = row.ordinal > 1
-            down.isEnabled = !row.last
-            listOf(up to R.string.flash_rev7_row_up, down to R.string.flash_rev7_row_down,
+            up.isEnabled = row.actionsEnabled && row.ordinal > 1
+            down.isEnabled = row.actionsEnabled && !row.last
+            remove.isEnabled = row.actionsEnabled
+            edit.isEnabled = row.editEnabled
+            listOf(edit to R.string.stage5_mass_edit, up to R.string.flash_rev7_row_up, down to R.string.flash_rev7_row_down,
                 remove to R.string.flash_rev7_row_remove).forEach { (button, label) ->
                 button.contentDescription = context.getString(label) + ": " + row.item.partition
                 button.tooltipText = button.contentDescription

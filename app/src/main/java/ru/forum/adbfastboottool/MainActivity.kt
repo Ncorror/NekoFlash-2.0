@@ -167,7 +167,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var massImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massBatchImageLauncher: ActivityResultLauncher<Array<String>>
     private lateinit var adbPushDocumentLauncher: ActivityResultLauncher<Array<String>>
-    private var pendingMassPartition: String? = null
+    private var massEpoch = 0L
+    private var massPickerEpoch = -1L
     private lateinit var miLoginLauncher: ActivityResultLauncher<Intent>
     private lateinit var diagnosticZipLauncher: ActivityResultLauncher<Intent>
     private var miAuth: MiAccountClient.AuthResult? = null
@@ -275,7 +276,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         quickSlotIndex = savedInstanceState?.getInt("quick_slot") ?: 0
         selectedFastbootSection = savedInstanceState?.getInt("fastboot_section", 0) ?: 0
-        pendingMassPartition = savedInstanceState?.getString("mass_picker_partition")
+        massEpoch = savedInstanceState?.getLong("mass_epoch", 0L) ?: 0L
+        massPickerEpoch = savedInstanceState?.getLong("mass_picker_epoch", -1L) ?: -1L
         restoredMassQueueState = savedInstanceState?.getBundle("mass_queue_ui")
         adbWifiDraft = AdbWifiDialog.Draft.fromBundle(savedInstanceState?.getBundle(STATE_ADB_WIFI_DRAFT))
 
@@ -688,7 +690,8 @@ class MainActivity : AppCompatActivity() {
         }
         outState.putInt("fastboot_section", selectedFastbootSection)
         if (::sparsePanel.isInitialized) sparsePanel.save(outState)
-        outState.putString("mass_picker_partition", pendingMassPartition)
+        outState.putLong("mass_epoch", massEpoch)
+        outState.putLong("mass_picker_epoch", massPickerEpoch)
         if (::massQueueUi.isInitialized) outState.putBundle("flash_picker_metadata", Bundle().apply {
             documentLoads.snapshotPending().forEach { (key, uri) -> putString(key, uri.toString()) }
         })
@@ -2504,14 +2507,6 @@ class MainActivity : AppCompatActivity() {
         renderFlashActions()
     }
 
-    private fun retainImageReadPermission(uri: Uri) {
-        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            .onFailure {
-                viewModel.log(getString(R.string.rev24_source_transient))
-                viewModel.logFileOnly("Image document permission: ${it.javaClass.simpleName}")
-            }
-    }
-
     private fun publishQuickChoice(source: FirmwareSource.SafDocument) {
         viewModel.selectQuickFlashSource(source)
         viewModel.log(getString(R.string.rev13_image_selected, source.displayName))
@@ -2527,11 +2522,8 @@ class MainActivity : AppCompatActivity() {
             when {
                 key == "quick" -> readImageSelection(key, data, ::publishQuickChoice)
                 key == "sideload" -> readSideloadChoice(uri)
-                key.startsWith("mass:") -> {
-                    val partition = key.removePrefix("mass:")
-                    if (PARTITION_NAME_PATTERN.matches(partition))
-                        readImageSelection(key, data) { viewModel.addFlashQueueSource(partition, it) }
-                }
+                // Old (1042) metadata entries are not consent to silently queue a source.
+                // New forms restore the mapping DialogFragment, never a pending write.
             }
         }
     }
@@ -2548,22 +2540,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun registerMassImageLauncher() {
         massImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val partition = pendingMassPartition
-            pendingMassPartition = null
-            if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-            if (partition == null || !PARTITION_NAME_PATTERN.matches(partition)) {
-                viewModel.log(getString(R.string.rev24_picker_target_missing))
-                return@registerForActivityResult
-            }
-            readImageSelection("mass:$partition", result.data) { viewModel.addFlashQueueSource(partition, it) }
+            val uris = if (result.resultCode == Activity.RESULT_OK) listOfNotNull(result.data?.data) else emptyList()
+            onMassPickerResult(uris)
         }
     }
 
     private fun registerMassBatchImageLauncher() {
         supportFragmentManager.setFragmentResultListener(MassFlashImageMappingDialog.RESULT_KEY, this) { _, result ->
+            if (MassFlashImageMappingDialog.epoch(result) != massEpoch || viewModel.operationActive.value == true)
+                return@setFragmentResultListener
+            val old = MassFlashImageMappingDialog.editing(result)
             val mapped = MassFlashImageMappingDialog.readResult(result)
-            mapped.forEach { (partition, _) -> documentLoads.cancel("mass:$partition") }
-            viewModel.addFlashQueueSources(mapped)
+            val targets = MassFlashImageMappingDialog.targets(result)
+            val before = viewModel.currentFlashOperationDraft()
+            val collisions = before.items.filter { it.partition in targets && it != old }
+            if (targets.isEmpty() || targets.distinct().size != targets.size ||
+                collisions != MassFlashImageMappingDialog.reviewedReplacements(result) ||
+                viewModel.queueSourceState.value?.pending.orEmpty().isNotEmpty() || (old != null && old !in before.items)) {
+                Toast.makeText(this, R.string.pro_review_source_changed, Toast.LENGTH_SHORT).show()
+                return@setFragmentResultListener
+            }
+            if (old != null) {
+                val destination = targets.singleOrNull() ?: return@setFragmentResultListener
+                viewModel.retargetFlashQueueItem(old, destination, allowReplace = collisions.isNotEmpty())
+            } else if (mapped.size == targets.size) {
+                if (MassFlashImageMappingDialog.hasTransientGrant(result)) viewModel.log(getString(R.string.rev24_source_transient))
+                viewModel.addFlashQueueSources(mapped)
+            }
         }
         val multipleDocuments = object : ActivityResultContracts.OpenMultipleDocuments() {
             override fun createIntent(context: Context, input: Array<String>): Intent =
@@ -2572,15 +2575,29 @@ class MainActivity : AppCompatActivity() {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         massBatchImageLauncher = registerForActivityResult(multipleDocuments) { uris ->
-            if (uris.isEmpty()) return@registerForActivityResult
-            uris.forEach(::retainImageReadPermission)
-            MassFlashImageMappingDialog.create(uris, FLASH_PRESET_PARTITIONS)
-                .show(supportFragmentManager, MassFlashImageMappingDialog.RESULT_KEY)
+            onMassPickerResult(uris)
         }
     }
 
+    internal fun massMappingDraft() = viewModel.currentFlashOperationDraft()
+
+    private fun massPartitionChoices() =
+        (FLASH_PRESET_PARTITIONS + viewModel.currentFastbootPartitionInventory()?.entries.orEmpty().map { it.name }).distinct()
+
+    private fun onMassPickerResult(uris: List<Uri>) {
+        val epoch = massPickerEpoch
+        massPickerEpoch = -1L
+        if (epoch != massEpoch || uris.isEmpty() || viewModel.operationActive.value == true) return
+        val documents = uris.distinct().filter { it.scheme == "content" }
+        if (documents.isEmpty()) return
+        MassFlashImageMappingDialog.create(documents, massPartitionChoices(), epoch)
+            .show(supportFragmentManager, MassFlashImageMappingDialog.RESULT_KEY)
+    }
+
     private fun startMassBatchImagePicker() {
+        massPickerEpoch = massEpoch
         runCatching { massBatchImageLauncher.launch(arrayOf("*/*")) }.onFailure {
+            massPickerEpoch = -1L
             viewModel.log(getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
     }
@@ -2601,10 +2618,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startMassImageDocumentPicker(partition: String) {
-        pendingMassPartition = partition
+    private fun startMassImageDocumentPicker() {
+        massPickerEpoch = massEpoch
         runCatching { massImageLauncher.launch(imageDocumentIntent()) }.onFailure {
-            pendingMassPartition = null
+            massPickerEpoch = -1L
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
     }
@@ -4029,9 +4046,13 @@ class MainActivity : AppCompatActivity() {
         val getQuickPartition = partitionSelector(R.id.spinQuickPartition, R.id.edQuickManualPartition) { renderFlashActions() }
         massQueueUi = MassFlashQueueUi(
             this, viewModel::moveFlashQueueDraftItem, viewModel::removeFlashQueueDraftItem,
-            viewModel::setFlashQueueSlot
+            viewModel::setFlashQueueSlot,
+            onEdit = { item ->
+                if (viewModel.operationActive.value != true && viewModel.queueSourceState.value?.pending.orEmpty().isEmpty())
+                    MassFlashImageMappingDialog.edit(item, massPartitionChoices(), massEpoch)
+                        .show(supportFragmentManager, MassFlashImageMappingDialog.RESULT_KEY)
+            }
         )
-        val getMassPartition = partitionSelector(R.id.spinMassPartition, R.id.edMassManualPartition, massQueueUi.header)
         massQueueUi.restoreFormState(restoredMassQueueState)
         restoredMassQueueState = null
         val slotButton = findViewById<MaterialButton>(R.id.btnQuickSlot)
@@ -4099,7 +4120,8 @@ class MainActivity : AppCompatActivity() {
             }
             val draft = effectiveMassDraft(viewModel.currentFlashOperationDraft())
             massQueueUi.render(draft, viewModel.queueSourceState.value ?: QueueSourceState(),
-                showSlot = !aOnly, canExecute = canReviewMass() && reviewing?.isActive != true)
+                showSlot = !aOnly, canExecute = canReviewMass() && reviewing?.isActive != true,
+                busy = viewModel.operationActive.value == true)
         }
         fun review(block: suspend () -> Unit) {
             if (reviewing?.isActive == true) return
@@ -4174,15 +4196,24 @@ class MainActivity : AppCompatActivity() {
         viewModel.queueSourceState.observe(this) { renderFlashActions() }
         renderFlashActions()
         massQueueUi.header.findViewById<View>(R.id.btnMassSelectImage).setOnClickListener {
-            chooseImageSource(
-                document = { getMassPartition()?.let(::startMassImageDocumentPicker) },
-                workspace = {
-                    getMassPartition()?.let { partition ->
-                        showFileSelector { file -> documentLoads.cancel("mass:$partition"); viewModel.addFlashQueueSource(partition, FirmwareSource.WorkspaceFile(file)) }
+            startMassImageDocumentPicker()
+        }
+        massQueueUi.header.findViewById<View>(R.id.btnMassSelectMultiple).setOnClickListener {
+            startMassBatchImagePicker()
+        }
+        massQueueUi.clear.setOnClickListener {
+            ConnectionUi(this).dialog()
+                .setMessage(R.string.stage5_mass_clear_message)
+                .setNegativeButton(R.string.cancel_upper, null)
+                .setPositiveButton(R.string.stage5_mass_clear) { _, _ ->
+                    if (viewModel.operationActive.value != true) {
+                        ++massEpoch
+                        massPickerEpoch = -1L
+                        documentLoads.snapshotPending().keys.filter { it.startsWith("mass:") }.forEach(documentLoads::cancel)
+                        viewModel.clearFlashQueueDraft()
                     }
-                },
-                multipleDocuments = ::startMassBatchImagePicker
-            )
+                }
+                .showPanel(getString(R.string.stage5_mass_clear), R.drawable.ic_panel_trash)
         }
         massQueueUi.preview.setOnClickListener {
             showMassFlashQueuePreview(viewModel.currentFlashOperationDraft())
