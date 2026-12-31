@@ -1100,4 +1100,5 @@ This cannot be undone.</string>
     <string name="file_clear_selection">Clear file selection</string>
     <string name="saf_boot_review">Boot this image temporarily?\n%1$s</string>
     <string name="saf_boot_title">Temporary boot</string>
+    <string name="saf_image_read_failed">Could not read the selected image. Select the file again.</string>
 </resources>

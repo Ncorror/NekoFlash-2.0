@@ -60,13 +60,13 @@ internal class DocumentSelectionReader(private val scope: CoroutineScope, privat
         })
     }
     fun close() = pending.keys.toList().forEach(::cancel)
-    fun read(key: String, uri: Uri, ready: (DocumentInfo, Boolean) -> Unit) {
+    fun read(key: String, uri: Uri, failed: ((Exception) -> Unit)? = null, ready: (DocumentInfo, Boolean) -> Unit) {
         cancel(key)
         val current = Request(uri)
         pending[key] = current
         current.job = scope.launch {
             try {
-                val (info, grant) = withContext(Dispatchers.IO) {
+                val (info, grant) = try { withContext(Dispatchers.IO) {
                     try {
                         val metadata = queryDocumentInfo(resolver, uri, current.signal)
                         current.signal.throwIfCanceled()
@@ -83,6 +83,15 @@ internal class DocumentSelectionReader(private val scope: CoroutineScope, privat
                         }
                         throw error
                     }
+                } } catch (error: Exception) {
+                    // Cancellation belongs to the owner (rotation, clear or replacement).
+                    // Report only a genuine failure of this still-current read.
+                    ensureActive()
+                    if (pending[key] !== current) return@launch
+                    if (failed == null) throw error
+                    pending.remove(key)
+                    failed(error)
+                    return@launch
                 }
                 if (pending[key] === current) {
                     pending.remove(key)

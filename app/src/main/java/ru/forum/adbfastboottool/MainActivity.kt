@@ -591,7 +591,7 @@ class MainActivity : AppCompatActivity() {
         }
         registerMassBatchImageLauncher()
         registerAdbPushDocumentLauncher()
-        // Append, do not shift existing launcher registrations across upgrades.
+        // Fixed registry key: new pickers must not renumber any #1042 request.
         registerOneShotImagePicker()
         quickPickerOutstanding = savedInstanceState?.getBoolean("quick_picker_open") == true
         discardQuickPickerResult = savedInstanceState?.getBoolean("quick_picker_discard") == true
@@ -4326,8 +4326,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun registerOneShotImagePicker() {
-        oneShotImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val request = oneShotReview.pending ?: return@registerForActivityResult
+        oneShotImageLauncher = activityResultRegistry.register("saf-one-shot-fastboot-image-v1", this,
+            ActivityResultContracts.StartActivityForResult()) { result ->
+            val request = oneShotReview.pending ?: return@register
             val uri = result.data?.data
             if (result.resultCode != Activity.RESULT_OK || uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
                 oneShotReview.reset()
@@ -4346,7 +4347,13 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.flash_review_changed, Toast.LENGTH_LONG).show()
             return
         }
-        documentLoads.read("tool-image", uri) { metadata, _ ->
+        documentLoads.read("tool-image", uri, failed = { error ->
+            if (oneShotReview.pending === request) {
+                oneShotReview.reset()
+                viewModel.logFileOnly("SAF image metadata failed: ${error.javaClass.simpleName}")
+                Toast.makeText(this, R.string.saf_image_read_failed, Toast.LENGTH_LONG).show()
+            }
+        }) { metadata, _ ->
             val name = WorkspaceImportNaming.sanitizeImportedFileName(metadata.name ?: getString(R.string.rev13_unnamed_image))
             val source = FirmwareSource.SafDocument(uri, name, metadata.bytes)
             lifecycleScope.launch {
