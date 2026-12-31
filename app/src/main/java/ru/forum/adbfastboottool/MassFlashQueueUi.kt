@@ -65,7 +65,10 @@ internal class MassFlashQueueUi(
         if (activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             val titleBar = activity.findViewById<View>(R.id.massQueueTitleBar)
             (titleBar.parent as ViewGroup).removeView(titleBar)
-            (header as ViewGroup).addView(titleBar, 0)
+            // At 320dp landscape with large text only ~74dp of list remains.
+            // Keep the 48dp picker row fully tappable before the scrollable queue
+            // heading (Plan/Clear stay attached to that heading).
+            (header as ViewGroup).addView(titleBar, 1)
             val slotSection = activity.findViewById<LinearLayout>(R.id.massFlashSlotSelection)
             val footer = activity.findViewById<LinearLayout>(R.id.massFlashFooter)
             slotSection.removeView(slotButton)

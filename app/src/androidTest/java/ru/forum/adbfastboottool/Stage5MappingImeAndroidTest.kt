@@ -47,7 +47,11 @@ class Stage5MappingImeAndroidTest {
         val pos = IntArray(2)
         editor.getLocationOnScreen(pos)
         out.offset(pos[0], pos[1])
-        return true
+        // The app-visible frame excludes the IME and system bars; local view
+        // clipping alone can still report an editor below a moving IME.
+        val frame = Rect()
+        editor.getWindowVisibleDisplayFrame(frame)
+        return out.intersect(frame)
     }
 
     private fun tap(x: Float, y: Float) {
@@ -98,16 +102,35 @@ class Stage5MappingImeAndroidTest {
                 } while (!keyboardVisible && SystemClock.uptimeMillis() < imeDeadline)
                 assertTrue("Real keyboard not shown for the focused mapping editor after tap", keyboardVisible)
                 ins.sendStringSync("boot")
-                s.onActivity {
+                // IME visibility becomes true before Android finishes animating
+                // the dialog's resized window. A tap at a stale screen position
+                // can hit outside the dialog (API 34 logcat: HIDE_UNSPECIFIED_WINDOW).
+                // Require a stable, actually visible target across layout frames,
+                // rather than using a fixed sleep or injecting focus.
+                var previous = Rect()
+                var stableSince = 0L
+                waitForUi(s, "last editor scrolls above visible keyboard and settles") {
                     assertEquals("boot", fields().first().text.toString())
                     val last = fields().last()
                     last.requestRectangleOnScreen(Rect(0, 0, last.width, last.height), true)
-                }
-                waitForUi(s, "last editor scrolls above visible keyboard") {
-                    root().descendants.filterIsInstance<ScrollView>().any { it.scrollY > 0 } &&
-                        visibleScreenRect(fields().last(), rect) && rect.height() >= fields().last().height - 1
+                    val visible = root().hasWindowFocus() &&
+                        root().descendants.filterIsInstance<ScrollView>().any { it.scrollY > 0 } &&
+                        visibleScreenRect(last, rect) &&
+                        rect.height() >= last.height - 1 && rect.width() >= last.width - 1
+                    val now = SystemClock.uptimeMillis()
+                    if (!visible || previous != rect) {
+                        previous = Rect(rect)
+                        stableSince = now
+                    }
+                    visible && now - stableSince >= 400L
                 }
                 tap(rect.exactCenterX(), rect.exactCenterY())
+                waitForUi(s, "last editor focused and served after physical tap") {
+                    val last = fields().last()
+                    val ime = last.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                        as android.view.inputmethod.InputMethodManager
+                    last.hasFocus() && last.hasWindowFocus() && ime.isActive(last)
+                }
                 ins.sendStringSync("vendor")
                 s.onActivity {
                     assertEquals("vendor", fields().last().text.toString())

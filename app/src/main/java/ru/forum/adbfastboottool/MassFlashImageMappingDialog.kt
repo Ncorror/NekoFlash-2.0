@@ -53,6 +53,7 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
                 id = View.generateViewId()
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 setSingleLine(true)
+                imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 setHint(R.string.flash_rev7_manual_hint)
                 minimumHeight = dp(48)
                 setBackgroundResource(R.drawable.bg_sideload_file)
