@@ -296,6 +296,7 @@
     <string name="sideload_source_title">Источник ZIP</string>
     <string name="sideload_source_one">Выбери ZIP без импорта</string>
     <string name="sideload_no_workspace_zip">В Download/NekoFlash нет доступных ZIP-файлов</string>
+    <string name="super_local_tree">Выбери папку с частями super.img во внутренней общей памяти.</string>
     <string name="super_choose_dir">Выбрать папку с частями</string>
     <string name="super_no_access">Нет доступа к соседним частям. Укажи папку, где лежат все файлы super.img.</string>
     <string name="super_set">super.img · частей — %1$d</string>

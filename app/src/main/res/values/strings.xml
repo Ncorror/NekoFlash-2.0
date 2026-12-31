@@ -296,6 +296,7 @@
     <string name="sideload_source_title">ZIP source</string>
     <string name="sideload_source_one">Select a ZIP without importing it</string>
     <string name="sideload_no_workspace_zip">No readable ZIP files in Download/NekoFlash</string>
+    <string name="super_local_tree">Choose the folder containing the split super image in internal shared storage.</string>
     <string name="super_choose_dir">Choose folder with parts</string>
     <string name="super_no_access">Cannot access adjacent parts. Select the folder containing all super.img parts.</string>
     <string name="super_set">super.img · Parts — %1$d</string>

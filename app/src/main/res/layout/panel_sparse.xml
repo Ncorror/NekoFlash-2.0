@@ -18,12 +18,18 @@
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:id="@+id/imageSourceLabel" android:text="@string/sparse_source" android:textSize="14sp"
         android:textColor="@color/text_secondary" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/sparseSource"
-        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
-        android:gravity="start|center_vertical" android:text="@string/flash_rev7_choose_image"
-        android:textColor="@color/text_primary" android:textAllCaps="false" android:letterSpacing="0"
-        app:icon="@drawable/ic_device_folder" app:iconTint="@color/accent" app:iconGravity="end"
-        app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" app:strokeWidth="1dp" app:strokeColor="@color/stroke" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false">
+        <com.google.android.material.button.MaterialButton android:id="@+id/sparseSource"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minHeight="52dp"
+            android:singleLine="true" android:ellipsize="middle"
+            android:gravity="start|center_vertical" android:text="@string/flash_rev7_choose_image"
+            android:textColor="@color/text_primary" android:textAllCaps="false" android:letterSpacing="0"
+            app:icon="@drawable/ic_device_folder" app:iconTint="@color/accent" app:iconGravity="end"
+            app:backgroundTint="@color/bg_card" app:cornerRadius="12dp" app:strokeWidth="1dp" app:strokeColor="@color/stroke" />
+        <ImageButton android:id="@+id/btnClearConverterSelection" style="@style/NekoFileClearButton"
+            android:contentDescription="@string/file_clear_selection" android:visibility="gone" />
+    </LinearLayout>
     <TextView android:id="@+id/sparseInfo" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:textColor="@color/text_secondary" android:textSize="13sp" android:accessibilityLiveRegion="polite" />
     <com.google.android.material.button.MaterialButton android:id="@+id/imagePartitions"
@@ -38,7 +44,7 @@
             android:layout_marginTop="12dp" android:textSize="14sp" />
         <EditText android:id="@+id/sparseOutput" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="6dp" android:padding="12dp" android:inputType="textNoSuggestions"
-            android:singleLine="true" android:background="@drawable/bg_sideload_file" android:enabled="false"
+            android:singleLine="true" android:imeOptions="actionDone|flagNoExtractUi" android:background="@drawable/bg_sideload_file" android:enabled="false"
             android:minHeight="48dp" android:textColor="@color/text_primary"
             android:textSize="16sp" android:importantForAutofill="no"
             android:saveEnabled="false" />
