@@ -154,8 +154,11 @@ class Stage5IndependentFormTest {
                     vm.queueSourceState.value?.saving == false
             }
             screen.pause().stop().restart().start().resume().visible()
-            assertEquals(f.name, vm.currentQuickFlashSelection()?.displayName)
-            assertEquals("recovery", vm.currentFlashOperationDraft().items.single().partition)
+            // Resume revalidates the provider asynchronously; VERIFYING is not a lost file.
+            until("background/resume retains the selection and queue after revalidation") {
+                vm.currentQuickFlashSelection()?.displayName == f.name &&
+                    vm.currentFlashOperationDraft().items.singleOrNull()?.partition == "recovery"
+            }
             screen.recreate()
             until("rotation is not a new task") { vm.currentQuickFlashSelection()?.displayName == f.name &&
                 vm.currentFlashOperationDraft().items.singleOrNull()?.partition == "recovery" }
