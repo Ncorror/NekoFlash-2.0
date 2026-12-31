@@ -22,7 +22,7 @@ flash = protocol.split("private fun flashPartitionDetailedInternal(")[1]
 assert 'verifyDownloadDataReply(downloadPacket.payload, imageSize)' in flash.split('transferDownloadPayload(')[0]
 
 download = protocol.split("fun downloadAndRun(file: File, commandAfterDownload: String)")[1]
-assert 'verifyDownloadDataReply(downloadPacket.payload, file.length())' in download.split('transferDownloadPayload(')[0]
+assert 'verifyDownloadDataReply(downloadPacket.payload, size)' in download.split('transferDownloadPayload(')[0]
 
 unlock = (java/'MiUnlockDeviceOperation.kt').read_text()
 assert 'FastbootDownloadSizePolicy.validate(' in unlock.split('port.write("download:')[0]
