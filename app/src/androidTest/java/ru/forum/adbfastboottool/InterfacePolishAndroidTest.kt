@@ -581,6 +581,21 @@ class InterfacePolishAndroidTest {
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(it.findViewById<View>(R.id.consolePanel)).state ==
                     com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
             }
+            // Exercise the real Back path to cancel pending IME retries. Never publish
+            // the emulator's separately themed keyboard or its suggestion strip.
+            waitUi(scenario) { activity ->
+                ViewCompat.getRootWindowInsets(activity.findViewById<View>(R.id.rootCoordinator))
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            }
+            scenario.onActivity { activity ->
+                val field = MainActivity::class.java.getDeclaredField("consoleDockController")
+                field.isAccessible = true
+                assertTrue((field.get(activity) as ConsoleDockController).handleBack())
+            }
+            waitUi(scenario) { activity ->
+                ViewCompat.getRootWindowInsets(activity.findViewById<View>(R.id.rootCoordinator))
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
             save("terminal")
         }
     }
