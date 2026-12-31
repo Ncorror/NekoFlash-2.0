@@ -312,6 +312,18 @@ class InterfacePolishAndroidTest {
         }
         AndroidUiCapture.save(scenario, "$prefix-tools.png")
         if (prefix == "portrait") {
+            // Validate conversion admission with a tiny real seekable provider input; do not
+            // depend on the emulator having 512 MiB free for the preceding display fixture.
+            val share = File(context.cacheDir, "shared-logs").apply { mkdirs() }
+            val tiny = File.createTempFile("stage5-replace-", ".img", share)
+            try {
+                AndroidSparseImage.Writer(tiny, 4096, 1L).use { it.fill(0x04030201, 1L); it.finish() }
+                val bytes = tiny.readBytes()
+                val choice = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", tiny)
+                scenario.onActivity { it.sparsePanel.select(choice) }
+                ScreenGallery(scenario).cancelReadyConverterReplacement(tiny.name)
+                assertArrayEquals("SAF Back never modifies input", bytes, tiny.readBytes())
+            } finally { tiny.delete() }
             val dir = File(context.cacheDir, "local-image-fixtures").apply { mkdirs() }
             val superFile = ImageFixtures.superImage(dir)
             val payload = ImageFixtures.payload(dir)

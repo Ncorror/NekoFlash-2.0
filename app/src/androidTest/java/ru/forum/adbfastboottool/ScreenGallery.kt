@@ -50,9 +50,13 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
     }
 
     /** SAF owns the top window. A stopped activity cannot post screenshot frames. */
-    private fun systemPicker(name: String, button: Int) {
+    private fun systemPicker(name: String, button: Int, afterClick: (MainActivity) -> Unit = {}) {
         waitForUi("focus before $name") { it.hasWindowFocus() }
-        click(button)
+        scenario.onActivity { activity ->
+            assertTrue(activity.findViewById<View>(button).performClick())
+            // Check immediately, in the same main-thread event, before DocumentsUI takes focus.
+            afterClick(activity)
+        }
         // These are the platform DocumentsUI packages on the API 26/34 Google APIs AVDs.
         // Do not count the app's former chooser, launcher or System UI as a successful pick.
         val documents = setOf("com.android.documentsui", "com.google.android.documentsui")
@@ -72,6 +76,21 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
             SystemClock.sleep(40)
         }
         waitForUi("return from $name") { it.hasWindowFocus() }
+    }
+
+    fun cancelReadyConverterReplacement(file: String) {
+        waitForUi("ready converter fixture") {
+            it.findViewById<TextView>(R.id.sparseSource).text.toString() == file &&
+                it.findViewById<View>(R.id.sparseConvert).isEnabled
+        }
+        systemPicker("tools-replace-source", R.id.sparseSource) { a ->
+            assertTrue("pending replacement must suspend conversion", !a.findViewById<View>(R.id.sparseConvert).isEnabled)
+            assertEquals(file, a.findViewById<TextView>(R.id.sparseSource).text.toString())
+        }
+        waitForUi("ready previous converter choice after cancelling DocumentsUI") {
+            it.findViewById<TextView>(R.id.sparseSource).text.toString() == file &&
+                it.findViewById<View>(R.id.sparseConvert).isEnabled
+        }
     }
 
     fun navigation() {
