@@ -62,6 +62,19 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
                 setText(restored?.getOrNull(index) ?: old?.partition)
                 // No input/automatic suggestion race while names are being read.
                 isEnabled = old != null
+                // API 26 can finish a tap on a dynamically-enabled editor before
+                // reopening its input connection. Request the IME after this
+                // actual user click, never on creation or on metadata completion.
+                setOnClickListener { view ->
+                    view.requestFocus()
+                    view.post {
+                        if (isEnabled && isAttachedToWindow && hasWindowFocus() && hasFocus()) {
+                            val ime = ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                                as android.view.inputmethod.InputMethodManager
+                            ime.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                        }
+                    }
+                }
             }
             editors += editor
             val label = TextView(ctx).apply {
@@ -102,7 +115,7 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
             dialog.window?.apply {
                 clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
                 setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
             }
             val add = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
             add.isEnabled = false

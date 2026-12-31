@@ -117,6 +117,9 @@ class ConverterSelectionAndroidTest {
                 }
                 until(scenario) { it.findViewById<TextView>(R.id.sparseSource).text.toString() == sparse.name }
             }
+            // Closing the previous task correctly ends Welcome. Complete the same explicit
+            // onboarding action as the first launch, then assert the fresh Main is actually shown.
+            instrumentation.runOnMainSync { OnboardingGate.complete() }
             // No instance-state bundle: a new launch must not resurrect the previous editor.
             ActivityScenario.launch(MainActivity::class.java).use { fresh -> fresh.onActivity { expectEmpty(it) } }
             original.forEach { (file, bytes) -> assertArrayEquals(bytes, file.readBytes()) }

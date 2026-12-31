@@ -32,6 +32,16 @@ class Stage5MappingImeAndroidTest {
         } while (SystemClock.uptimeMillis() < deadline)
         fail("Did not observe $label")
     }
+    /** Android 8 dialog decor has no reliable AndroidX IME inset visibility.
+     * The platform InputMethodManagerService must independently confirm that the
+     * IME window is actually shown. Run dumpsys off the activity/main thread. */
+    private fun platformImeShown(): Boolean {
+        val pfd = ins.uiAutomation.executeShellCommand("dumpsys input_method")
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().useLines { lines ->
+            lines.any { it.contains("mInputShown=true") }
+        }
+    }
+
     private fun visibleScreenRect(editor: EditText, out: Rect): Boolean {
         if (!editor.getLocalVisibleRect(out)) return false
         val pos = IntArray(2)
@@ -73,10 +83,20 @@ class Stage5MappingImeAndroidTest {
                     assertTrue(visibleScreenRect(fields().first(), rect))
                 }
                 tap(rect.exactCenterX(), rect.exactCenterY())
-                waitForUi(s, "real keyboard after tapping first editor") {
-                    fields().first().hasFocus() &&
-                        ViewCompat.getRootWindowInsets(root())?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                }
+                val imeDeadline = SystemClock.uptimeMillis() + 15_000
+                var keyboardVisible = false
+                do {
+                    var focused = false
+                    var insetVisible = false
+                    s.onActivity {
+                        focused = fields().first().hasFocus() && fields().first().hasWindowFocus()
+                        insetVisible = ViewCompat.getRootWindowInsets(root())
+                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    }
+                    keyboardVisible = focused && (insetVisible || platformImeShown())
+                    if (!keyboardVisible) SystemClock.sleep(40)
+                } while (!keyboardVisible && SystemClock.uptimeMillis() < imeDeadline)
+                assertTrue("Real keyboard not shown for the focused mapping editor after tap", keyboardVisible)
                 ins.sendStringSync("boot")
                 s.onActivity {
                     assertEquals("boot", fields().first().text.toString())
@@ -93,6 +113,13 @@ class Stage5MappingImeAndroidTest {
                     assertEquals("vendor", fields().last().text.toString())
                     assertEquals("boot", fields().first().text.toString())
                 }
+                var insetsVisible = false
+                s.onActivity {
+                    insetsVisible = ViewCompat.getRootWindowInsets(root())
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                }
+                assertTrue("IME must remain visible after scrolling and typing",
+                    insetsVisible || platformImeShown())
                 AndroidUiCapture.saveDisplay("mass-mapping-ime.png")
             } finally { s.onActivity { dialog.dismissNow() } }
         }
