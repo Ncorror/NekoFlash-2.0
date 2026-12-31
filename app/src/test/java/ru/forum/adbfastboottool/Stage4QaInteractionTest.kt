@@ -329,6 +329,44 @@ class Stage4QaInteractionTest {
         } finally { Wire.rebootReply = "OKAY"; clear() }
     }
 
+    @Test fun flashOnlyConsumesReviewedInputsAfterAllRequiredFinalReceipts() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        try {
+            connect(device("17"))
+            val f = temp.newFile("recovery_a.img").apply { writeBytes(ByteArray(65536) { 0x4e }) }
+            val source = FirmwareSource.WorkspaceFile(f)
+            val proto = requireNotNull(vm.fastbootProtocol)
+            proto.dataTransportMode = FastbootProtocol.DataTransportMode.SYNC_BULK
+            val review = ReviewedFlashTargets(proto, listOf("recovery_a"))
+            vm.selectQuickFlashSource(source)
+            until("quick ready") { vm.currentQuickFlashSelection() != null }
+            val selection = requireNotNull(vm.currentQuickFlashSelection())
+            fun quick() = runThroughService {
+                vm.runFlash("recovery_a", source, expectedSizeBytes = selection.expectedSizeBytes,
+                    reviewed = review, consumeSelection = selection)
+            }
+            Wire.flashReply = "FAILoperator-refused"
+            assertFalse(quick().success)
+            assertSame(selection, vm.currentQuickFlashSelection())
+            Wire.flashReply = "OKAY"
+            assertTrue(quick().success)
+            until("consumed Quick input") { vm.quickFlashSource.value?.selection == null }
+            assertTrue(f.exists())
+
+            vm.addFlashQueueFile("recovery_a", f)
+            until("queue durable") { vm.queueSourceState.value?.saving == false }
+            val draft = vm.currentFlashOperationDraft()
+            fun mass() = runThroughService { vm.executeReviewedFlashQueue(draft, draft, review) }
+            Wire.flashReply = "FAILoperator-refused"
+            assertFalse(mass().success)
+            assertEquals(draft, vm.currentFlashOperationDraft())
+            Wire.flashReply = "OKAY"
+            assertTrue(mass().success)
+            until("consumed Mass row") { vm.currentFlashOperationDraft().isEmpty }
+            assertEquals(65536L, f.length())
+        } finally { Wire.flashReply = "OKAY"; clear() }
+    }
+
     @Test fun terminalFlashReceiptIdentifiesExactPartitionAndImageButNotTransportInternals() {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         OnboardingGate.complete()

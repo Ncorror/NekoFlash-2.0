@@ -33,9 +33,10 @@ class FirmwareSelectionLifecycleTest {
         internal var seen: QuickFlashSourceState? = null
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
-            session = DeviceSessionStore.attachUi(application)
+            session = DeviceSessionStore.attachUi(application, savedInstanceState?.getString("form"))
             session.quickFlashSource.observe(this) { seen = it }
         }
+        override fun onSaveInstanceState(out: Bundle) { out.putString("form", session.formOwner); super.onSaveInstanceState(out) }
         override fun onDestroy() { DeviceSessionStore.detachUi(); super.onDestroy() }
     }
     private fun image(name: String = "selected.img") = File(app.filesDir, name).apply { writeBytes(ByteArray(8192) { 7 }) }
@@ -76,16 +77,15 @@ class FirmwareSelectionLifecycleTest {
         vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(image()))
         finishReads(vm)
         val expected = first.get().seen!!.selection
-        first.pause().stop().destroy()
-        val next = Robolectric.buildActivity(Screen::class.java).setup()
+        first.recreate()
         try {
-            assertSame(vm, next.get().session)
-            assertEquals(expected, next.get().seen!!.selection)
-            assertTrue(next.get().seen!!.ready)
+            assertSame(vm, first.get().session)
+            assertEquals(expected, first.get().seen!!.selection)
+            assertTrue(first.get().seen!!.ready)
             assertNull(shadowOf(app).nextStartedService)
-        } finally { next.pause().stop().destroy() }
+        } finally { first.pause().stop().destroy() }
     }
-    @Test fun newProcessSessionReopensSelectionWithoutSubmittingAnOperation() {
+    @Test fun sameProcessOwnerReplacementRevalidatesWithoutSubmittingAnOperation() {
         val first = DeviceSessionStore.get(app)
         first.selectQuickFlashSource(FirmwareSource.WorkspaceFile(image()))
         finishReads(first)
@@ -107,6 +107,67 @@ class FirmwareSelectionLifecycleTest {
         assertNotNull(restored.quickFlashSource.value!!.error)
         assertNull(shadowOf(app).nextStartedService)
     }
+    @Test fun independentLaunchInSameProcessDiscardsTemporaryFormsButNeverTheSourceOrHistory() {
+        val first = Robolectric.buildActivity(Screen::class.java).setup()
+        val vm = first.get().session
+        val file = image("independent.img")
+        vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(file))
+        vm.addFlashQueueFile("boot", file)
+        finishReads(vm)
+        val store = OperationRecoveryStore(File(app.filesDir, "execution-state"))
+        val previous = PersistedOperation("previous", "flash", "finished", 123, 100, PersistedOperationPhase.SUCCESS)
+        store.writeOperation(previous)
+        first.pause().stop().destroy()
+        val next = Robolectric.buildActivity(Screen::class.java).setup()
+        try {
+            assertSame(vm, next.get().session)
+            assertNull(vm.currentQuickFlashSelection())
+            assertTrue(vm.currentFlashOperationDraft().isEmpty)
+            finishReads(vm)
+            assertNull(store.readQuickSource())
+            assertNull(store.readDraft())
+            assertEquals(previous, store.readOperation())
+            assertEquals(8192L, file.length())
+            assertNull(shadowOf(app).nextStartedService)
+        } finally { next.pause().stop().destroy() }
+    }
+
+    @Test fun savedTaskRecoversScopedMetadataAndRechecksSourceAfterActualOwnerLoss() {
+        val vm = DeviceSessionStore.get(app)
+        val file = image("saved-task.img")
+        val owner = java.util.UUID.randomUUID().toString()
+        val store = OperationRecoveryStore(File(app.filesDir, "execution-state"))
+        val selection = FirmwareSelection.from(FirmwareSource.WorkspaceFile(file)).verify()
+        val draft = FlashOperationDraft(listOf(selection.queueItem("recovery")))
+        store.writeDraft(draft, owner); store.writeQuickSource(selection, owner)
+        vm.attachForm(owner, resumeQuick = true, resumeMass = true)
+        journal(vm).barrier(); shadowOf(Looper.getMainLooper()).idle()
+        finishReads(vm)
+        assertEquals(selection, vm.currentQuickFlashSelection())
+        assertEquals(draft.items, vm.currentFlashOperationDraft().items)
+        assertFalse(vm.operationActive.value!!)
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test fun explicitClearWhileVerificationIsQueuedCannotReviveFileAndOlderTaskCannotRestoreIt() {
+        val vm = DeviceSessionStore.get(app)
+        val file = image("clear-me.img")
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        journal(vm).submit { entered.countDown(); check(release.await(10, java.util.concurrent.TimeUnit.SECONDS)) }
+        try {
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(file))
+            vm.clearQuickFlashSource()
+            assertNull(vm.quickFlashSource.value!!.selection)
+            assertFalse(vm.quickFlashSource.value!!.checking)
+        } finally { release.countDown() }
+        finishReads(vm)
+        assertNull(vm.currentQuickFlashSelection())
+        assertNull(OperationRecoveryStore(File(app.filesDir, "execution-state")).readQuickSource())
+        assertEquals(8192L, file.length())
+    }
+
     @Test fun returningSourceCanBeRevalidatedWithoutDiscardingItsMetadata() {
         val vm = DeviceSessionStore.get(app); val file = image()
         vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(file)); finishReads(vm)
