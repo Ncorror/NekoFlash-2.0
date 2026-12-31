@@ -164,8 +164,12 @@ class Stage5IndependentFormTest {
                 vm.currentFlashOperationDraft().items.singleOrNull()?.partition == "recovery" }
             screen.get().finish()
             screen.pause().stop().destroy()
-            // Deliberately keep the process alive. New launcher launches need not restart it.
+            // Deliberately keep the process alive. A newly independent launch must re-enter the
+            // mandatory Welcome gate; completing it here is only a test-fixture replacement for
+            // a real user tap. Without it Main redirects and never attaches the next UI task.
+            OnboardingGate.complete()
             screen = boot()
+            assertNotNull("new Main reached its actual UI", screen.get().findViewById<View>(R.id.tabHome))
             until("fresh task must not revive the finished task's sources") {
                 vm.quickFlashSource.value?.selection == null && vm.currentFlashOperationDraft().items.isEmpty()
             }
