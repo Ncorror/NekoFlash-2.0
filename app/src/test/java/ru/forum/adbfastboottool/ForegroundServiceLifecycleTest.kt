@@ -465,6 +465,11 @@ class ForegroundServiceLifecycleTest {
             controller.get().onStartCommand(intent(task), 0, 1)
             runBlocking { withTimeout(5_000) { while (!File(home, "script-started").exists()) delay(10) } }
             val originalTab = requireNotNull(vm.terminalRun)
+            val unrelatedImage = File(home, "offline-selected.img").apply { writeBytes(ByteArray(512)) }
+            vm.selectQuickFlashSource(FirmwareSource.WorkspaceFile(unrelatedImage))
+            vm.addFlashQueueFile("recovery", unrelatedImage)
+            assertTrue(vm.hasQuickFlashSelection())
+            assertEquals(1, vm.currentFlashOperationDraft().items.size)
             screen.pause().stop().destroy()
             destroyed = true
             assertTrue(task.job.isActive)
@@ -474,6 +479,10 @@ class ForegroundServiceLifecycleTest {
             try {
                 assertSame(vm, DeviceSessionStore.get(replacement.get().application))
                 assertSame(originalTab, vm.terminalRun)
+                assertFalse(vm.hasQuickFlashSelection())
+                assertTrue(vm.currentFlashOperationDraft().isEmpty)
+                assertTrue(unrelatedImage.isFile)
+                assertTrue(task.job.isActive)
                 vm.interruptTerminal(originalTab) // explicit Ctrl+C in the reopened tab
                 awaitFinished(task)
                 assertEquals(PersistedOperationPhase.CANCELLED, vm.lastPersistedOperation(task.id)?.phase)

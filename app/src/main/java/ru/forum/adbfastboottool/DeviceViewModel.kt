@@ -3098,7 +3098,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     /** Called on main only for the first UI client. Never resets a running service,
      * transport, operation journal, user file or an explicitly exported plan. */
     internal fun attachForm(savedOwner: String?, resumeQuick: Boolean, resumeMass: Boolean) {
-        if (activeServiceOperation != null || (savedOwner != null && savedOwner == formOwner)) {
+        // An unrelated active ADB/ROM/service operation is not evidence that a
+        // new UI belongs to its old Android task. Its immutable inputs and job
+        // live outside this form and must continue even when the form is reset.
+        if (savedOwner != null && savedOwner == formOwner) {
             formAttached = true
             return
         }
