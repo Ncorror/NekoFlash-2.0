@@ -1110,7 +1110,8 @@ class MainActivity : AppCompatActivity() {
 
         val candidates = UsbDeviceInspector.findAutoConnectCandidates(usbManager.deviceList.values)
         val candidate = candidates.singleOrNull() ?: return
-        viewModel.log(getString(R.string.notice_usb_startup, candidate.mode.label, candidate.interfaceIndex))
+        val startupModeLabel: String = candidate.mode.label
+        viewModel.log(getString(R.string.notice_usb_startup, startupModeLabel, candidate.interfaceIndex))
         requestUsbAccess(candidate, automatic = true)
     }
 
@@ -2671,7 +2672,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncMassPickerControls() {
-        if (::massQueueUi.isInitialized) massQueueUi.setPickerOutstanding(massPicker.outstanding)
+        if (::massQueueUi.isInitialized) {
+            massQueueUi.setPickerOutstanding(massPicker.outstanding)
+            renderFlashActions()
+        }
     }
 
     private fun admitMassPicker(batch: Boolean): Boolean {
@@ -2709,8 +2713,10 @@ class MainActivity : AppCompatActivity() {
         if (quickPickerOutstanding) return
         quickPickerOutstanding = true
         discardQuickPickerResult = false
+        renderFlashActions()
         runCatching { quickImageLauncher.launch(imageDocumentIntent()) }.onFailure {
             quickPickerOutstanding = false
+            renderFlashActions()
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
     }
@@ -4134,9 +4140,9 @@ class MainActivity : AppCompatActivity() {
         val rebootButtons = listOf(R.id.btnQuickReboot, R.id.btnMassReboot, R.id.btnFlashRebootMode).map { findViewById<View>(it) }
         val queueExecute = massQueueUi.execute
         var reviewing: Job? = null
-        fun canReviewQuick() = flashTransportReady() && !documentLoads.loading("quick") &&
+        fun canReviewQuick() = flashTransportReady() && !quickPickerOutstanding && !documentLoads.loading("quick") &&
             viewModel.currentQuickFlashSelection() != null && getQuickPartition() != null
-        fun canReviewMass() = flashTransportReady() && !documentLoads.loadingMass() &&
+        fun canReviewMass() = flashTransportReady() && !massPicker.outstanding && !documentLoads.loadingMass() &&
             viewModel.queueSourceState.value?.let { it.pending.isEmpty() && !it.saving && it.saveError == null } == true &&
             viewModel.currentFlashOperationDraft().items.isNotEmpty()
         fun quickSlot(partition: String) = if (confirmedAOnly() || FlashOperationDraftPolicy.isExplicitSlotTarget(partition)) null
@@ -4154,6 +4160,7 @@ class MainActivity : AppCompatActivity() {
             targetLabel.text = if (explicit) getString(R.string.quick_exact_target)
                 else getString(R.string.flash_rev7_target_unselected)
             bindFirmwarePicker(imageButton, state.selection?.displayName, R.string.flash_rev7_choose_image)
+            imageButton.isEnabled = !quickPickerOutstanding
             val selectedImage = findViewById<TextView>(R.id.tvQuickSelectedImage)
             selectedImage.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             selectedImage.setTextColor(getColor(if (state.error != null) R.color.log_error else R.color.text_secondary))
@@ -4172,7 +4179,8 @@ class MainActivity : AppCompatActivity() {
             }
             selectedImage.isVisible = selectedImage.text.isNotEmpty()
             findViewById<View>(R.id.btnQuickClearImage).apply {
-                isVisible = state.selection != null || state.checking || state.error != null || documentLoads.loading("quick")
+                isVisible = state.selection != null || state.checking || state.error != null || documentLoads.loading("quick") ||
+                    (quickPickerOutstanding && !discardQuickPickerResult)
                 isEnabled = viewModel.operationActive.value != true
             }
             quickExecute.isEnabled = canReviewQuick() && reviewing?.isActive != true

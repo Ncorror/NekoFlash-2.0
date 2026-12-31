@@ -215,7 +215,7 @@ internal class SparsePanel(
         output.error = if (valid || name.isEmpty()) null else activity.getString(if (directory) R.string.image_bad_folder else R.string.sparse_bad_name)
         val needsPermission = !PermissionGate.hasStorage(activity)
         val insufficient = tool != ImageTool.ENCODE && available?.let { it < expanded } == true
-        convert.isEnabled = expanded > 0 && valid && !insufficient && (writable || needsPermission)
+        convert.isEnabled = !fileOutstanding && !treeOutstanding && expanded > 0 && valid && !insufficient && (writable || needsPermission)
         convert.setText(when {
             needsPermission -> R.string.onboarding_storage_grant
             tool.extract -> R.string.image_extract

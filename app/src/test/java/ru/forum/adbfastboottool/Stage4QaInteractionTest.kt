@@ -332,7 +332,8 @@ class Stage4QaInteractionTest {
             assertEquals("no DATA/boot until confirmation", 0, Wire.boots)
             vm.fastbootProtocol!!.dataTransportMode = FastbootProtocol.DataTransportMode.SYNC_BULK
             val result = runThroughService {
-                requireNotNull(dialog()).getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+                assertTrue(requireNotNull(dialog()).getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick())
+                shadowOf(Looper.getMainLooper()).idle() // AlertDialog dispatches its listener on main
             }
             assertTrue("virtual DATA and boot should be accepted: $result", result.success)
             assertEquals(1, Wire.boots)

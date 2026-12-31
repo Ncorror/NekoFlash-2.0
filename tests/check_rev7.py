@@ -86,7 +86,7 @@ stage3_vm_blob = '4c9763ee60c249b51afd16167cde7ac6f8be8826'
 # Stage 4: exact reviewed snapshot retains receipt, source, queue, and lifecycle guards.
 stage4_vm_blob = '766c497d5b1ccbcc5df966990e28ddc4f5bfef1e'
 # Stage 5: exact reviewed snapshot; all Stage 4 safety assertions remain active.
-stage5_vm_blob = '45ac2cd5f19eec751b752060e8ed2ec899f3e5db'
+stage5_vm_blob = '4ad5eb5233b91d55cc6aad4c04d389c39eac3d36'
 terminal_shell_local_workspace_vm_blobs = (p1_stabilized_vm_blob, stage3_vm_blob, stage4_vm_blob, stage5_vm_blob, 'c0a2aae38657346749fd303f4652e8c98095169a', '6e882000b768dce9a2544c6565ba5b16200e0d0d', 'f5c49281e6a6a9c519a715a952e55cf228f76392',
     # Wireless error presentation and post-transfer receipts. Transport admission is unchanged.
     '28fdb36c55273d63bd1426e663e9d4f60dcd7098',
@@ -397,7 +397,7 @@ approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
 # PR 123 restyles the workflow controls without changing their IDs, initial states or order.
 converter_flash_blob = '0112a948ccba29655f907072a52385fba9dfa5f5'
 workflow_panel_flash_blob = '0b415720f6dd63304b6a736c7a39c61c75d2f9fd'
-stage5_flash_layout_blob = 'f998ea77c4ab0204a9328abed64f05c511251fda'
+stage5_flash_layout_blob = '89564195911816a5bddbb1a216b6090288b7990d'
 assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
     git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob, converter_flash_blob, stage5_flash_layout_blob, '802a673409066d2143c5b3c511a51258a000f059', '790d769e5bd32bfdbae5958a368991d560ca61a3')
 ), 'Unexpected Fastboot layout change'

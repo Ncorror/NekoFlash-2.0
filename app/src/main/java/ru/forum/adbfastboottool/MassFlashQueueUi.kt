@@ -131,14 +131,15 @@ internal class MassFlashQueueUi(
         (slotButton.parent as? View)?.takeIf { it.id == R.id.massFlashSlotSelection }?.isVisible = showSlot
         selectedSlot = draft.slot
         slotButton.text = slotLabel(selectedSlot)
-        val editEnabled = !busy && sources.pending.isEmpty()
-        if (shownItems !== draft.items || lastRowEditEnabled != editEnabled || lastRowActionsEnabled != !busy) {
+        val rowActionsEnabled = !busy && !pickerOutstanding
+        val editEnabled = rowActionsEnabled && sources.pending.isEmpty()
+        if (shownItems !== draft.items || lastRowEditEnabled != editEnabled || lastRowActionsEnabled != rowActionsEnabled) {
             lastRowEditEnabled = editEnabled
-            lastRowActionsEnabled = !busy
+            lastRowActionsEnabled = rowActionsEnabled
             shownItems = draft.items
             val reveal = pendingReveal
             rows.submitList(draft.items.mapIndexed { index, item ->
-                FlashQueueRow(item, index + 1, index == draft.items.lastIndex, editEnabled, !busy)
+                FlashQueueRow(item, index + 1, index == draft.items.lastIndex, editEnabled, rowActionsEnabled)
             }) {
                 if (reveal != null && pendingReveal == reveal) {
                     pendingReveal = null
@@ -152,7 +153,7 @@ internal class MassFlashQueueUi(
         heading.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_mass_header)
             else context.getString(R.string.flash_rev7_queue_count, draft.items.size)
         preview.isVisible = !draft.isEmpty
-        clear.isVisible = !draft.isEmpty || sources.pending.isNotEmpty()
+        clear.isVisible = !draft.isEmpty || sources.pending.isNotEmpty() || pickerOutstanding
         clear.isEnabled = !busy
         canStartPicker = !busy && sources.pending.isEmpty()
         setPickerOutstanding(pickerOutstanding)
