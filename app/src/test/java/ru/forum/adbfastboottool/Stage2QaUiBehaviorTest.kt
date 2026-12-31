@@ -41,6 +41,12 @@ class Stage2QaUiBehaviorTest {
         val cleanup = CountDownLatch(1)
         val queries = CopyOnWriteArrayList<Pair<String, Boolean>>()
         @Volatile var block = false
+        @Volatile var content: File? = null
+
+        override fun openFile(uri: Uri, mode: String): android.os.ParcelFileDescriptor {
+            require(mode == "r")
+            return android.os.ParcelFileDescriptor.open(requireNotNull(content), android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+        }
 
         override fun onCreate() = true
         override fun getType(uri: Uri): String = "application/octet-stream"
@@ -63,7 +69,7 @@ class Stage2QaUiBehaviorTest {
             }
             val names = columns?.toList() ?: listOf(OpenableColumns.SIZE, OpenableColumns.DISPLAY_NAME)
             return MatrixCursor(names.toTypedArray()).also { c ->
-                c.addRow(names.map { if (it == OpenableColumns.DISPLAY_NAME) "qa.img" else 4096L })
+                c.addRow(names.map { if (it == OpenableColumns.DISPLAY_NAME) content?.name ?: "qa.img" else content?.length() ?: 4096L })
             }
         }
     }

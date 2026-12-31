@@ -26,7 +26,7 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /** Independent acceptance fixture. Every USB call is intercepted. Writes other than
- * getvar, the simulated reboot command, and our exact in-memory flash are rejected. */
+ * getvar, our simulated reboot/temporary boot commands and our exact in-memory flash are rejected. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en", shadows = [Stage4QaInteractionTest.Manager::class, Stage4QaInteractionTest.Wire::class])
 class Stage4QaInteractionTest {
@@ -44,6 +44,7 @@ class Stage4QaInteractionTest {
     class Wire {
         companion object {
             @Volatile var rebootReply = "OKAY"
+            @Volatile var boots = 0
             @Volatile var flashReply = "OKAY"
             @Volatile var product = "qa-board"
             @Volatile var slots: Boolean? = true
@@ -77,6 +78,7 @@ class Stage4QaInteractionTest {
                     "getvar:snapshot-update-status" -> if (virtualAb) "OKAYnone" else "FAILunknown variable"
                     "getvar:max-download-size" -> "OKAY0x02000000"
                     "reboot-recovery" -> rebootReply
+                    "boot" -> { boots++; "OKAY" }
                     "download:00010000" -> { remain = 65536; "DATA00010000" }
                     "flash:recovery_a" -> flashReply
                     else -> { check(command.startsWith("getvar:")) { "unexpected virtual command: $command" }; "FAILunsupported" }
@@ -242,6 +244,55 @@ class Stage4QaInteractionTest {
             // Even another device with identical getvar:serialno/product must not inherit consent.
             connect(device("56"))
             mustNotSubmit(oldPeer)
+        } finally { screen.pause().stop().destroy(); clear() }
+    }
+
+    @Test fun temporaryBootUsesDirectSafChecksOriginalPeerAndRequiresPositiveReview() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        Wire.boots = 0
+        val authority = "qa.neko.stage5.boot"
+        val provider = Stage2QaUiBehaviorTest.Provider().also {
+            it.content = temp.newFile("qa-boot.img").apply { writeBytes(ByteArray(65536) { 0x4e }) }
+            it.attachInfo(app, android.content.pm.ProviderInfo().apply { this.authority = authority })
+        }
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(authority, provider)
+        val data = android.content.Intent().setData(android.net.Uri.parse("content://$authority/img"))
+        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val a = screen.get()
+            val boot = a.findViewById<View>(R.id.btnToolBoot)
+            assertFalse(boot.isEnabled)
+            val first = device("57"); connect(first)
+            fun open(): Int {
+                until("boot form enabled on virtual peer") { boot.isEnabled }
+                assertTrue(boot.performClick())
+                val request = requireNotNull(shadowOf(a).nextStartedActivityForResult)
+                assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, request.intent.action)
+                assertTrue(request.intent.hasCategory(android.content.Intent.CATEGORY_OPENABLE))
+                return request.requestCode
+            }
+            fun respond(code: Int, result: Int) {
+                assertTrue(a.activityResultRegistry.dispatchResult(code, result, data))
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            respond(open(), android.app.Activity.RESULT_CANCELED)
+            val stale = open()
+            detach(first); connect(device("58"))
+            respond(stale, android.app.Activity.RESULT_OK)
+            assertTrue("untrusted replacement peer cannot even open the selected URI", provider.queries.isEmpty())
+            assertEquals(0, Wire.boots)
+            fun dialog(): androidx.appcompat.app.AlertDialog? = ReflectionHelpers.getField(a, "flashConfirmationDialog")
+            respond(open(), android.app.Activity.RESULT_OK)
+            until("document metadata verified and review visible") { dialog()?.isShowing == true }
+            assertEquals("no DATA/boot until confirmation", 0, Wire.boots)
+            vm.fastbootProtocol!!.dataTransportMode = FastbootProtocol.DataTransportMode.SYNC_BULK
+            val result = runThroughService {
+                requireNotNull(dialog()).getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            }
+            assertTrue("virtual DATA and boot should be accepted: $result", result.success)
+            assertEquals(1, Wire.boots)
+            assertEquals(65536L, provider.content!!.length())
         } finally { screen.pause().stop().destroy(); clear() }
     }
 
