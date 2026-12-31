@@ -1,19 +1,11 @@
 # NekoFlash 2.0 — repository and release security
 
-## Verified on 13 November 2026
-
-- Release environment `nekoflash-release` is real and approval-gated: the alpha11 signed release remained in GitHub's waiting deployment state until the owner approved it.
-- The signed release workflow completed successfully and verified the permanent certificate before and after APK build.
-- Build/release third-party Actions are pinned to full commit SHAs.
-- Release source provenance and exact-SHA CI gates are enforced in workflow code.
-- Repository rulesets API returned **no rulesets** (`[]`) during this audit.
-- Branch-protection details could not be read by the connected GitHub App (403: integration permission), so this repository must **not** claim branch protection was independently verified by the audit.
-
 ## Current workflows and release
 
 - [Build Android APK](../.github/workflows/build.yml) runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. A manual dispatch with `sign_release` on `main` can produce a signed Actions artifact in `nekoflash-release`.
 - [Publish NekoFlash Release](../.github/workflows/release.yml) runs on a `v*` tag push or a `main` push that changes `.github/RELEASE_REQUEST`. The release-request path creates the version tag after exact-SHA main CI passes. The workflow verifies the same CI result before signing and publication.
-- On 23 November 2026, GitHub reported [v6.0.0-alpha15](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-alpha15) as the latest normal release. Its tag points to `ce33b0aba8d1810ef8cbc227e1cb106f2e146f5a`. The public rulesets endpoint returned an empty list and the branch-protection endpoint returned HTTP 403.
+- [Beta 1](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta1) ships the signed APK, SHA-256 file and both source archives. See [release evidence](STATUS.md).
+- Preserve main, the Pages publishing branch and release tags. Check ancestry and open PRs before deleting merged work. Branch protection and approval settings must be verified separately in GitHub.
 
 ## Source-enforced release gates
 
@@ -48,5 +40,3 @@ After enabling rulesets, perform a non-destructive verification with an ordinary
 ## Secrets
 
 Signing secrets belong only in `nekoflash-release`, not in ordinary CI. Never commit a JKS, Base64 keystore or passwords.
-
-The successful alpha11 release proves the configured environment had the required release values at that time; GitHub does not expose secret contents for audit.

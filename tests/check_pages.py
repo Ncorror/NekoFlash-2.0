@@ -2,6 +2,7 @@
 """Exercise Pages release substitution offline, without publishing any files."""
 from pathlib import Path
 import sys
+import re
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -26,6 +27,20 @@ class TestPages(unittest.TestCase):
             text = (pages.ROOT / f).read_text(encoding="utf-8")
             self.assertIn(pages.SITE, text)
             self.assertNotIn(pages.ORIGIN, text)
+
+    def test_gallery(self):
+        site = pages.build()
+        images = {f"assets/beta1/{name}.png" for name in
+                  ("home", "flash", "mass", "tools", "terminal", "sideload", "wifi", "unlock")}
+        for lang in ("", "ru/"):
+            html = site[lang + "index.html"].decode()
+            tabs = re.findall(r'data-image="([^"]+)"', html)
+            self.assertEqual(len(tabs), len(images))
+            self.assertEqual(set(tabs), {pages.PREFIX + path for path in images})
+            self.assertIn('01 — 08', html)
+            self.assertIn('1046', site[lang + "help/index.html"].decode())
+        for path in images:
+            self.assertEqual(site[path][1:4], b"PNG")
 
     def test_signed_downloads_in_both_languages(self):
         release = pages.release_info(fixture())

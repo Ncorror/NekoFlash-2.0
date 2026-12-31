@@ -59,12 +59,13 @@ Root на телефоне-хосте не требуется. Операции 
 ## Интерфейс
 
 <p align="center">
-  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/alpha12-quick.png" width="176" alt="Быстрая прошивка: раздел и образ"></a>
-  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/alpha12-sideload.png" width="176" alt="Sideload: выбор ZIP и отдельный запуск"></a>
-  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/alpha12-terminal.png" width="176" alt="Терминал ADB и Fastboot"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/beta1/flash.png" width="176" alt="Выбор раздела, слота и образа."></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/beta1/mass.png" width="176" alt="Проверь раздел для каждого образа перед добавлением в очередь."></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/beta1/tools.png" width="176" alt="Размер RAW и свободное место перед конвертацией."></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/ru/#inside"><img src="docs/assets/beta1/terminal.png" width="176" alt="Локальный терминал с дополнительными клавишами."></a>
 </p>
 
-Реальные снимки **alpha12 с русской локализацией**. [Открыть галерею на сайте](https://ncorror.github.io/NekoFlash-2.0/ru/#inside).
+Beta 1 · тестовая сборка на Android 14 · русский интерфейс. [Все восемь экранов](https://ncorror.github.io/NekoFlash-2.0/ru/#inside)
 
 ## Руководства
 

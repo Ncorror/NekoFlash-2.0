@@ -19,13 +19,13 @@ The public `adbkey.pub` is derived from the private identity and is not secret.
 
 ## Wireless debugging
 
-The development source can pair with the Android 11+ target at the operator-specified address using its Wireless debugging code. The connection port negotiates ADB's TLS upgrade before commands and file transfers. The daemon authenticates the paired host RSA public key. The saved dialog draft contains the address and ports.
+NekoFlash can pair with the Android 11+ target at the operator-specified address using its Wireless debugging code. The connection port negotiates ADB's TLS upgrade before commands and file transfers. The daemon authenticates the paired host RSA public key. The saved dialog draft contains the address and ports.
 
 ## Diagnostic privacy
 
 Raw logs can contain commands, serials, paths, USB metadata, Wireless debugging endpoints and operation context. Do not publish them blindly.
 
-The shareable sanitizer covers structured serial/account/device fields, sensitive properties and explicit ADB/Fastboot `-s SERIAL` selectors. The historical signed alpha11 APK predates the selector-specific hardening, so alpha11 users should still manually review sanitized material before publication.
+The shareable sanitizer covers structured serial/account/device fields, sensitive properties and explicit ADB/Fastboot `-s SERIAL` selectors. Review sanitized material before publication.
 
 In the Beta 1 branch, FileProvider exposes only the `shared-logs/` cache subdirectory. Log sharing streams a filtered copy with a temporary read grant. The filter also recognizes localized serial mismatch messages, repeated and attached `-s` options, USB bus paths, Wireless debugging endpoints and Mi identifiers in known messages. The `-S` sparse size remains visible.
 

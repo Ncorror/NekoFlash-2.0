@@ -59,12 +59,13 @@ Open multiple terminal sessions. In Mass Flash, select several images together a
 ## See the interface
 
 <p align="center">
-  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/en-home.webp" width="176" alt="Home: connected device and diagnostics"></a>
-  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/en-flash.webp" width="176" alt="Quick Flash: partition and image selection"></a>
-  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/en-sideload.webp" width="176" alt="Recovery Sideload: ZIP and separate Start action"></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/beta1/flash.png" width="176" alt="Choose a partition, slot and image."></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/beta1/mass.png" width="176" alt="Review the partition assigned to each image before adding it to the queue."></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/beta1/tools.png" width="176" alt="Preview the expanded RAW size and free space before conversion."></a>
+  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/beta1/terminal.png" width="176" alt="Local shell with an extra row of keys."></a>
 </p>
 
-Real English-language **development-build (`.dev`)** screenshots; the signed release UI may differ. [Explore all six screens on the website](https://ncorror.github.io/NekoFlash-2.0/#inside).
+Beta 1 · Android 14 test build · Russian interface. [View all eight screens](https://ncorror.github.io/NekoFlash-2.0/#inside)
 
 ## Guides
 

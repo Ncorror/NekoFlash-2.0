@@ -15,11 +15,8 @@ This directory intentionally separates **current operational documentation** fro
 
 ## Historical evidence
 
-- [AUDIT_2026-11-13.md](AUDIT_2026-11-13.md) — repository audit at the Alpha11 release, including GitHub settings observed on 13 November.
-- [evidence/](evidence/) contains older device-specific release evidence.
-- [design-approved/](design-approved/) contains historical approved mockups/decisions. They are not current implementation instructions.
-
-Old REV/refactor/source-audit snapshots were removed from the active tree after the alpha11 release. They remain available through Git history when forensic comparison is actually needed.
+- [Hardware validation](HARDWARE_VALIDATION.md) links to the original device records and test ledgers.
+- [Archived documentation](https://github.com/Ncorror/NekoFlash-2.0/tree/f299833a70f75da2b29d2a27afe06b1899b011ed/docs) preserves the Alpha11 audit, earlier UI designs, terminal prototype, screenshots and development timeline.
 
 ## Public site
 

@@ -4,7 +4,7 @@ This document describes the current NekoFlash source tree. It is not a substitut
 
 ## Local operations
 
-ADB, Fastboot, USB discovery, file transfer, flashing, Sideload, diagnostics and command execution can operate between the Android host running NekoFlash and the USB-connected target. The development source also supports ADB over Android 11+ Wireless debugging. It connects directly to the selected target using local network discovery or an address and port entered by the operator.
+ADB, Fastboot, USB discovery, file transfer, flashing, Sideload, diagnostics and command execution can operate between the Android host running NekoFlash and the USB-connected target. NekoFlash also supports ADB over Android 11+ Wireless debugging. It connects directly to the selected target using local network discovery or an address and port entered by the operator.
 
 The current source tree contains no analytics, advertising or third-party crash-reporting SDK.
 
@@ -34,13 +34,11 @@ The project intentionally preserves full raw technical evidence for professional
 
 Sanitized export is a separate copy. It masks structured device/account identifiers, sensitive device properties, known private/shared paths and explicit `adb -s SERIAL` / `fastboot -s SERIAL` selectors.
 
-In the Beta 1 development branch, the log share action grants read access to a filtered copy in the app cache. The full diagnostic ZIP still contains raw files and is saved to a destination you select. Review any copy before sending it. Arbitrary command output may contain personal data even after filtering.
+In Beta 1, the log share action grants read access to a filtered copy in the app cache. The full diagnostic ZIP still contains raw files and is saved to a destination you select. Review any copy before sending it. Arbitrary command output may contain personal data even after filtering.
 
 ## Clipboard
 
-The development build marks terminal copies and diagnostic text copied through the app’s copy controls as sensitive. The copied text remains readable when pasted and may include identifiers or secrets. NekoFlash does not schedule clipboard deletion.
-
-The signed alpha11 APK predates the post-release selector-specific sanitizer hardening; alpha11 users should manually review even sanitized output.
+NekoFlash marks terminal copies and diagnostic text copied through the app’s copy controls as sensitive. The copied text remains readable when pasted and may include identifiers or secrets. NekoFlash does not schedule clipboard deletion.
 
 ## ADB identity
 

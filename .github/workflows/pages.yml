@@ -78,7 +78,7 @@ jobs:
           ref: gh-pages
           path: _pages
 
-      - name: Publish to gh-pages without force or deletion
+      - name: Publish to gh-pages and retire obsolete gallery assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -87,6 +87,13 @@ jobs:
           gh api "$api" | jq -e '.source.branch == "gh-pages" and .source.path == "/" and (.cname == null) and .build_type == "legacy"'
           test -z "$(find _pages -type l -print -quit)"
           # Keep ownership files on the live branch. Never copy docs wholesale.
+          # Only prune generated images. Keep verification files and other branch content.
+          test -s _site/assets/beta1/home.png
+          while IFS= read -r -d '' asset; do
+            if [[ ! -f "_site/$asset" ]]; then
+              git -C _pages rm -- "$asset"
+            fi
+          done < <(git -C _pages ls-files -z -- 'assets/alpha12-*.png' 'assets/en-*.webp' 'assets/images/*.webp' 'assets/og-*.png' 'assets/nekoflash-logo.png' 'assets/beta1/*.png')
           cp -R _site/. _pages/
           source=$(git rev-parse --short HEAD)
           cd _pages
