@@ -534,7 +534,7 @@ jobs:
             adb logcat -c || true
             adb shell am instrument -w -r ${{ env.DEV_PACKAGE }}.test/ru.forum.adbfastboottool.NekoFlashAndroidTestRunner | tee android-mkfs-tests.txt
             adb logcat -d > android-instrumentation-logcat.txt 2>&1 || true
-            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (47 tests)' in s and 'FAILURES' not in s, s"
+            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (48 tests)' in s and 'FAILURES' not in s, s"
             mkdir -p android-source-ui
             adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-restored.png > android-source-ui/quick-restored.png
             adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-unavailable.png > android-source-ui/quick-unavailable.png

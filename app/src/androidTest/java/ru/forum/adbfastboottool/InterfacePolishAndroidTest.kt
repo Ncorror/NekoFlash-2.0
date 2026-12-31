@@ -523,6 +523,68 @@ class InterfacePolishAndroidTest {
         }
     }
 
+    /** Release-site images use a single presentation independent of the RU regression matrix. */
+    @Test fun englishDarkGallery() {
+        previousTheme = AppTheme.selectedMode(context)
+        prefs.edit().putString("language_tag", "en").commit()
+        instrumentation.runOnMainSync {
+            setTestLocale("en")
+            AppTheme.setMode(context, AppTheme.MODE_DARK)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun click(id: Int) = scenario.onActivity { it.findViewById<View>(id).performClick() }
+            fun save(name: String) {
+                waitUi(scenario) {
+                    val config = it.resources.configuration
+                    config.locales[0].language == "en" &&
+                        (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES &&
+                        it.findViewById<TextView>(R.id.tabHome).text.toString() == "Home"
+                }
+                AndroidUiCapture.save(scenario, "en-dark-$name.png")
+            }
+            dismissIme(scenario)
+            click(R.id.tabHome)
+            save("home")
+            click(R.id.tabAdb)
+            save("sideload")
+            click(R.id.tabUnlock)
+            save("unlock")
+            click(R.id.tabFastboot)
+            click(R.id.btnFastbootSectionQuick)
+            save("flash")
+            click(R.id.btnFastbootSectionTools)
+            val sample = File(context.cacheDir, "gallery").also { it.mkdirs() }.resolve("system.img")
+            AndroidSparseImage.Writer(sample, 4096, 131072L).use { writer ->
+                writer.fill(0x04030201, 131072L)
+                writer.finish()
+            }
+            scenario.onActivity { it.sparsePanel.select(android.net.Uri.fromFile(sample)) }
+            waitUi(scenario) { it.findViewById<View>(R.id.sparseConvert).isEnabled }
+            save("tools")
+            sample.delete()
+            openMass(scenario)
+            ScreenGallery(scenario).mapping("en-dark-mass")
+            click(R.id.tabHome)
+            lateinit var wifi: androidx.appcompat.app.AlertDialog
+            scenario.onActivity { activity ->
+                wifi = AdbWifiDialog(activity, vm(), activity.lifecycleScope, AdbWifiDialog.Draft(), {}, {}).show()
+                wifi.findViewById<View>(R.id.wifiManual)!!.performClick()
+                val root = wifi.window!!.decorView as android.view.ViewGroup
+                root.descendants.filterIsInstance<android.widget.Button>()
+                    .first { it.text == activity.getString(R.string.adb_wifi_use_pairing) }.performClick()
+            }
+            save("wifi")
+            scenario.onActivity { wifi.dismiss() }
+            waitUi(scenario) { it.hasWindowFocus() }
+            click(R.id.btnTerminalOpen)
+            waitUi(scenario) {
+                com.google.android.material.bottomsheet.BottomSheetBehavior.from(it.findViewById<View>(R.id.consolePanel)).state ==
+                    com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            }
+            save("terminal")
+        }
+    }
+
     @Test fun allFiveTabsAndFastbootSectionsRenderInRussian() {
         // Cover both palettes across the emulator matrix without duplicating the captures.
         previousTheme = AppTheme.selectedMode(context)

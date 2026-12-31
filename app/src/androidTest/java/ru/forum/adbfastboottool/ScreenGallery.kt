@@ -93,9 +93,7 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
         }
     }
 
-    fun navigation() {
-        systemPicker("mass-source", R.id.btnMassSelectImage)
-        panel("mass-slot") { click(R.id.btnMassSlot) }
+    fun mapping(name: String) {
         lateinit var mapping: MassFlashImageMappingDialog
         scenario.onActivity { activity ->
             mapping = MassFlashImageMappingDialog.create(
@@ -108,8 +106,14 @@ internal class ScreenGallery(private val scenario: ActivityScenario<MainActivity
             val root = mapping.dialog?.window?.decorView as? ViewGroup
             root?.descendants?.filterIsInstance<android.widget.EditText>()?.count() == 2
         }
-        capture("mass-mapping")
+        capture(name)
         scenario.onActivity { mapping.dismissNow() }
+    }
+
+    fun navigation() {
+        systemPicker("mass-source", R.id.btnMassSelectImage)
+        panel("mass-slot") { click(R.id.btnMassSlot) }
+        mapping("mass-mapping")
         click(R.id.btnFastbootSectionQuick)
         systemPicker("quick-source", R.id.btnQuickSelectImage)
         panel("quick-slots") { click(R.id.btnQuickSlot) }

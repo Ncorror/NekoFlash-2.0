@@ -30,6 +30,8 @@ names += [
     'before-recents', 'system-recents', 'after-recents',
 ]
 names += ['tools-replace-source', 'tools-super-parts', 'tools-img2simg', 'tools-lpunpack', 'tools-payload-dumper']
+names += ['en-dark-' + screen for screen in
+          ('home', 'flash', 'mass', 'tools', 'terminal', 'wifi', 'sideload', 'unlock')]
 missing = []
 for name in names:
     result = subprocess.run([
