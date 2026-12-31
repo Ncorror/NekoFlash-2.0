@@ -25,3 +25,9 @@ Release CI passed 851 JVM tests and 47 installed tests on each of API 26 and 34.
 ## Maintenance
 
 Keep main for source and gh-pages for the public site. The two terminal branches, stabilization and theme gallery had no commits outside main at f299833. [Archived reports and prototype material](https://github.com/Ncorror/NekoFlash-2.0/tree/f299833a70f75da2b29d2a27afe06b1899b011ed/docs) remain in Git. [Hardware evidence](HARDWARE_VALIDATION.md) is scoped to the builds named there.
+
+### Repository review · 1 January 2027
+
+[Cleanup bd57cd6](https://github.com/Ncorror/NekoFlash-2.0/commit/bd57cd68dddecfb29c36af4e37b0f964f220153b) left the application tree identical to the release. All four merged branches were removed. The [published site](https://ncorror.github.io/NekoFlash-2.0/) matched all 37 generated files, with Google verification retained separately. The [device ledger](HARDWARE_VALIDATION.md) distinguishes completed transfers from cancellations.
+
+The main maintenance risk is concentration of UI, lifecycle and protocol logic. MainActivity (6,259 lines), DeviceViewModel (4,492), AdbProtocol (4,143) and FastbootProtocol (2,547) together account for 45% of the Kotlin lines in the main package directory. Preserve the existing regression checks when moving responsibilities out of these files. The optional Gradle preview identities remain available for isolated local builds. No branch-specific routing remains in CI.
