@@ -147,6 +147,20 @@ User and Reina report the following, scoped to Engine 1039 only. The supplied di
 
 Retest the specific changed ADB Pull path on USB and Wi-Fi with cancellation/resume and independent SHA-256 including a full 5 GiB USB Pull. Record comparable throughput and diagnostic measurements, excluding initial/final hashing and distinguishing total elapsed. Recheck generic/real USB recognition, accepted reboot versus actual loss or FAIL, and confirm actual Recovery boot separately. Validate A-only and A/B/Virtual A/B UI, offline/connected button states, long filenames and rotation, RU/EN and light/dark progress, notifications and menu on target hardware. Physical destructive operations require separate authorization; no new destructive tests executed during development. Previous faulty cable detach is hardware evidence, not an established application defect. Earlier untested hardware combinations remain open.
 
+## Beta 1 stabilization stage 5 · 31 December 2026
+
+[Engine 1042](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/52869094913), HEAD `31112251fff1d1457b5525aaf6b016ad3cba40f4`, completed all four CI jobs: 807 JVM tests, 43 installed-app tests on each API 26 and 34, eight independent filesystem round-trips and zero Lint findings. Its APK SHA-256 is `9ee155db0b4678ad3ff1acc5c0f5895a2e6f5e7f1d4d20eb9210d3081c0c2cde`. Preserve this commit as the rollback boundary. Continue only [Draft #126](https://github.com/Ncorror/NekoFlash-2.0/pull/126); main, control branch and #125 remain unchanged.
+
+### Hardware observations in 1042
+
+The tester's video shows the Mass Flash mapping editor does not summon the keyboard for unknown image names, the queue/Plan/actions compete for available height (especially landscape), Quick retains a previously selected image with no clear control, source choice adds an unnecessary intermediate panel, and Sideload accepts a debug APK as a selected ZIP candidate. The second phone is not presently available: only offline UI/selection findings are confirmed; the Stage 4 full USB Pull / Recovery boot / transport performance gate remains open.
+
+### Stage 5 acceptance
+
+All source-input entry points should go directly to Android SAF; local workspace remains available for output, reports, diagnostics and the terminal. The temporary form must survive backgrounding, configuration change and returning from SAF, never silently reappear on a new independent task or from legacy 1042 metadata. Success may clear exactly the used selection; error, cancellation and pending/unverified recovery verdict must preserve the retry source. Never erase the input file, replay an operation or retarget a reviewed source to a different USB session. Mass one/multiple mapping, duplicate consent and clear-all must retain ordering and existing slot-aware admission. Sideload validates a non-APK structurally valid update ZIP, including supported legacy and modern layouts, on IO and rechecks the exact stream before sending; Recovery retains final signature and compatibility authority. Native tool and source-guard CI remain mandatory.
+
+Hardware tests still required: offline selection/mapping/IME/cancellation, clear/re-pick/recreation/new launch and RU/EN theme/font/orientation; Sideload valid/invalid packages without sending; targeted Stage 4 hardware transport checks when the second phone is available. The standalone `scripts/nf-stage5-offline.sh` prepares safe synthetic fixtures and native self-tests, never flashes, erases or needs a second phone.
+
 ## Development snapshot
 
 ### DEV 968 and main · 20 December 2026
