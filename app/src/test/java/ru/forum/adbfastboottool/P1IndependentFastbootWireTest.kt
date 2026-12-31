@@ -672,7 +672,9 @@ class P1IndependentFastbootWireTest {
         // A confirmed packet survives queue finalization, not merely in a debug log.
         assertEquals(1, steps[1].confirmedParts)
         assertTrue(steps[1].totalParts >= 2)
-
+        // Partial success is evidence for the user, never authority to consume the draft.
+        assertEquals(listOf("boot_b", "vendor_b", "dtbo_b"),
+            vm.currentFlashOperationDraft().items.map { it.partition })
     }
 
 

@@ -172,14 +172,17 @@ class ForegroundServiceLifecycleTest {
         assertTrue(session.logSnapshot().any { it.contains(rejected) })
     }
 
-    @Test fun realViewModelRecreationRestoresDraftWithoutSubmittingWork() {
+    @Test fun sameTaskViewModelRecreationRestoresDraftWithoutSubmittingWork() {
         val first = DeviceSessionStore.get(app)
+        first.attachForm(null, resumeQuick = false, resumeMass = false)
+        val savedOwner = first.formOwner
         val image = File(app.filesDir, "queue image.img").apply { writeText("test image") }
         first.addFlashQueueFile("boot_b", image)
         first.addFlashQueueFile("boot_a", image)
         DeviceSessionStore.viewModelStore.clear()
         val restored = DeviceSessionStore.get(app)
         assertNotSame(first, restored)
+        restored.attachForm(savedOwner, resumeQuick = false, resumeMass = true)
         assertEquals(listOf("boot_b", "boot_a"), restored.currentFlashOperationDraft().items.map { it.partition })
         assertNull(shadowOf(app).nextStartedService)
         assertFalse(restored.operationActive.value!!)
