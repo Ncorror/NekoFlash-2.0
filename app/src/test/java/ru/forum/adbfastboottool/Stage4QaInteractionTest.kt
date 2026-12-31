@@ -251,13 +251,13 @@ class Stage4QaInteractionTest {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         OnboardingGate.complete()
         Wire.boots = 0
-        val authority = "qa.neko.stage5.boot"
+        val auth = "qa.neko.stage5.boot"
         val provider = Stage2QaUiBehaviorTest.Provider().also {
             it.content = temp.newFile("qa-boot.img").apply { writeBytes(ByteArray(65536) { 0x4e }) }
-            it.attachInfo(app, android.content.pm.ProviderInfo().apply { this.authority = authority })
+            it.attachInfo(app, android.content.pm.ProviderInfo().apply { authority = auth })
         }
-        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(authority, provider)
-        val data = android.content.Intent().setData(android.net.Uri.parse("content://$authority/img"))
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(auth, provider)
+        val data = android.content.Intent().setData(android.net.Uri.parse("content://$auth/img"))
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
             val a = screen.get()
@@ -283,6 +283,15 @@ class Stage4QaInteractionTest {
             assertTrue("untrusted replacement peer cannot even open the selected URI", provider.queries.isEmpty())
             assertEquals(0, Wire.boots)
             fun dialog(): androidx.appcompat.app.AlertDialog? = ReflectionHelpers.getField(a, "flashConfirmationDialog")
+            // If access expires after the picker, an error must not strand the next request.
+            val file = requireNotNull(provider.content)
+            provider.content = null
+            respond(open(), android.app.Activity.RESULT_OK)
+            val state = androidx.lifecycle.ViewModelProvider(a)[OneShotImageReview::class.java]
+            until("failed SAF read clears the one-shot request") { state.pending == null }
+            assertEquals(0, Wire.boots)
+            assertNull(dialog())
+            provider.content = file
             respond(open(), android.app.Activity.RESULT_OK)
             until("document metadata verified and review visible") { dialog()?.isShowing == true }
             assertEquals("no DATA/boot until confirmation", 0, Wire.boots)
