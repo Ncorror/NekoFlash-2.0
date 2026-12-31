@@ -74,7 +74,7 @@
     <string name="adb_wifi_restart_transport">Restart NekoFlash to finish closing the previous transport before connecting.</string>
     <string name="adb_wifi_endpoint">ADB over Wi-Fi · %1$s</string>
     <string name="dialog_usb_choose_title">Choose USB device</string>
-    <string name="dialog_file_choose_title">Choose file</string>
+
     <string name="dialog_battery_title">Battery optimization</string>
     <string name="share_file_chooser">Send file</string>
     <string name="share_file_text">File: %1$s</string>
@@ -293,9 +293,7 @@
     <string name="image_raw_block">Select a nonempty RAW image aligned to 4096 bytes.</string>
     <string name="image_sparse_input">This image is already sparse.</string>
     <string name="image_super_bad">Select a complete super.img in RAW or Sparse format.</string>
-    <string name="sideload_source_title">ZIP source</string>
-    <string name="sideload_source_one">Select a ZIP without importing it</string>
-    <string name="sideload_no_workspace_zip">No readable ZIP files in Download/NekoFlash</string>
+
     <string name="super_local_tree">Choose the folder containing the split super image in internal shared storage.</string>
     <string name="super_choose_dir">Choose folder with parts</string>
     <string name="super_no_access">Cannot access adjacent parts. Select the folder containing all super.img parts.</string>
@@ -742,8 +740,7 @@ This cannot be undone.</string>
     <string name="rev11_workspace_permission_needed">File access is needed for workspace import. Grant it in Permissions.</string>
     <string name="rev11_workspace_create_failed">Could not create workspace folder: %1$s.</string>
     <string name="rev11_workspace_location">Workspace: %1$s.</string>
-    <string name="rev11_workspace_select_unavailable">Workspace is not ready for file selection. Check file access.</string>
-    <string name="rev11_workspace_no_files">No readable files in %1$s. Use Import to choose a file.</string>
+
     <string name="rev11_usb_missing_from_system">Android did not provide the USB device.</string>
     <string name="rev11_usb_access_granted">USB access granted. Checking interfaces…</string>
     <string name="rev11_usb_disconnected_unknown">An unknown USB device was disconnected.</string>
@@ -771,9 +768,7 @@ This cannot be undone.</string>
     <string name="rev13_picker_no_document">Android did not return a selected image.</string>
     <string name="rev13_unnamed_image">selected-image.img</string>
     <string name="rev13_image_selected">Fastboot image selected: %1$s (direct Android document source).</string>
-    <string name="rev13_image_source_title">Choose image source</string>
-    <string name="rev13_image_source_android">Android files</string>
-    <string name="rev13_image_source_workspace">NekoFlash folder</string>
+
     <string name="rev15_shell_not_open">Interactive ADB shell is not open.</string>
     <string name="rev15_shell_already_closed">Interactive ADB shell is already closed.</string>
 
@@ -904,9 +899,7 @@ This cannot be undone.</string>
     <string name="panel_warning">Last warning</string>
     <string name="panel_error">Last error</string>
     <string name="panel_export_warning">Private information</string>
-    <string name="panel_source_one">Select one image without importing it</string>
-    <string name="panel_source_workspace">Use a file in Download/NekoFlash</string>
-    <string name="panel_source_many">Choose files and assign partitions</string>
+
     <string name="panel_log_tools">Actions</string>
     <string name="panel_transfer">Save the original logs to a folder you choose. This leaves the files on this phone unchanged.</string>
     <string name="panel_battery_button">Battery settings</string>

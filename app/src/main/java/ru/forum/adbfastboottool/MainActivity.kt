@@ -2636,20 +2636,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun chooseImageSource(document: () -> Unit, workspace: () -> Unit, multipleDocuments: (() -> Unit)? = null, sideload: Boolean = false) {
-        AppPanel(this, if (sideload) R.string.sideload_source_title else R.string.rev13_image_source_title, R.drawable.ic_device_folder).apply {
-            row(getString(R.string.rev13_image_source_android), R.drawable.ic_device_file,
-                getString(if (sideload) R.string.sideload_source_one else R.string.panel_source_one), click = document)
-            row(getString(R.string.rev13_image_source_workspace), R.drawable.ic_device_folder,
-                getString(R.string.panel_source_workspace), click = workspace)
-            if (multipleDocuments != null) {
-                row(getString(R.string.mass_flash_pick_multiple), R.drawable.ic_panel_layers,
-                    getString(R.string.panel_source_many), click = multipleDocuments)
-            }
-        }.show()
-    }
-
-
     internal lateinit var sparsePanel: SparsePanel
         private set
 
@@ -3021,30 +3007,6 @@ class MainActivity : AppCompatActivity() {
     /** Человекочитаемый путь рабочей папки для логов и диалогов. */
     @Suppress("SdCardPath")
     private fun workspaceDisplayPath(): String = "/sdcard/Download/$folderName"
-
-    private fun showFileSelector(zipOnly: Boolean = false, onFileSelected: (File) -> Unit) {
-        val directory = if (::workspacePath.isInitialized) workspacePath else null
-        lifecycleScope.launch {
-            val files = withContext(Dispatchers.IO) {
-                if (directory == null || !directory.isDirectory) return@withContext null
-                directory.listFiles().orEmpty().asSequence()
-                    .filter { it.isFile && it.canRead() && it.length() > 0L && !it.name.startsWith(".nekoflash-") &&
-                        (!zipOnly || it.name.endsWith(".zip", true)) }
-                    .map { it to it.lastModified() }.sortedByDescending { it.second }.map { it.first }.toList()
-            }
-            if (isFinishing || isDestroyed) return@launch
-            if (files == null) {
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_workspace_select_unavailable))
-                showPermissionsDialog()
-            } else if (files.isEmpty()) {
-                if (zipOnly) Toast.makeText(this@MainActivity, R.string.sideload_no_workspace_zip, Toast.LENGTH_LONG).show()
-                viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_workspace_no_files, folderName))
-            } else ConnectionUi(this@MainActivity).dialog()
-                .setItems(files.map { it.name }.toTypedArray()) { _, which -> onFileSelected(files[which]) }
-                .showPanel(getString(R.string.dialog_file_choose_title), R.drawable.ic_device_folder)
-        }
-    }
-
 
     /**
      * A one-time operator review for destructive GUI actions. This never

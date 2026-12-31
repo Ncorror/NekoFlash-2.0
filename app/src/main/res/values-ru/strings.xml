@@ -74,7 +74,7 @@
     <string name="adb_wifi_restart_transport">Перезапустите NekoFlash, чтобы завершить закрытие предыдущего сеанса перед подключением.</string>
     <string name="adb_wifi_endpoint">ADB по Wi-Fi · %1$s</string>
     <string name="dialog_usb_choose_title">Выберите USB-устройство</string>
-    <string name="dialog_file_choose_title">Выберите файл</string>
+
     <string name="dialog_battery_title">Оптимизация батареи</string>
     <string name="share_file_chooser">Отправить файл</string>
     <string name="share_file_text">Файл: %1$s</string>
@@ -293,9 +293,7 @@
     <string name="image_raw_block">Нужен непустой RAW-образ с размером, кратным 4096 байтам.</string>
     <string name="image_sparse_input">Этот образ уже в формате Sparse.</string>
     <string name="image_super_bad">Выбери полный super.img в формате RAW или Sparse.</string>
-    <string name="sideload_source_title">Источник ZIP</string>
-    <string name="sideload_source_one">Выбери ZIP без импорта</string>
-    <string name="sideload_no_workspace_zip">В Download/NekoFlash нет доступных ZIP-файлов</string>
+
     <string name="super_local_tree">Выбери папку с частями super.img во внутренней общей памяти.</string>
     <string name="super_choose_dir">Выбрать папку с частями</string>
     <string name="super_no_access">Нет доступа к соседним частям. Укажи папку, где лежат все файлы super.img.</string>
@@ -746,8 +744,7 @@
     <string name="rev11_workspace_permission_needed">Для импорта в рабочую папку нужен доступ к файлам. Выдай его в разделе разрешений.</string>
     <string name="rev11_workspace_create_failed">Не удалось создать рабочую папку: %1$s.</string>
     <string name="rev11_workspace_location">Рабочая папка: %1$s.</string>
-    <string name="rev11_workspace_select_unavailable">Рабочая папка недоступна для выбора файлов. Проверь доступ к памяти.</string>
-    <string name="rev11_workspace_no_files">В папке %1$s нет доступных файлов. Нажми «Импорт», чтобы выбрать файл.</string>
+
     <string name="rev11_usb_missing_from_system">Android не передал сведения об USB-устройстве.</string>
     <string name="rev11_usb_access_granted">Доступ к USB разрешён. Проверка интерфейсов…</string>
     <string name="rev11_usb_disconnected_unknown">Неизвестное USB-устройство отключено.</string>
@@ -775,9 +772,7 @@
     <string name="rev13_picker_no_document">Android не вернул выбранный образ.</string>
     <string name="rev13_unnamed_image">selected-image.img</string>
     <string name="rev13_image_selected">Выбран образ Fastboot: %1$s (напрямую из документов Android).</string>
-    <string name="rev13_image_source_title">Источник образа</string>
-    <string name="rev13_image_source_android">Файлы Android</string>
-    <string name="rev13_image_source_workspace">Рабочая папка NekoFlash</string>
+
     <string name="rev15_shell_not_open">Интерактивный ADB shell не открыт.</string>
     <string name="rev15_shell_already_closed">Интерактивный ADB shell уже закрыт.</string>
 
@@ -910,9 +905,7 @@
     <string name="panel_warning">Последнее предупреждение</string>
     <string name="panel_error">Последняя ошибка</string>
     <string name="panel_export_warning">Личные данные</string>
-    <string name="panel_source_one">Выбери один образ без импорта</string>
-    <string name="panel_source_workspace">Из папки Download/NekoFlash</string>
-    <string name="panel_source_many">Назначь раздел для каждого файла</string>
+
     <string name="panel_log_tools">Действия</string>
     <string name="panel_transfer">Выбери, куда сохранить архив журналов. Исходные файлы останутся на этом телефоне.</string>
     <string name="panel_battery_button">Настройки батареи</string>
