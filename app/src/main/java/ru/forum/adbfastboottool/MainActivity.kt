@@ -396,7 +396,9 @@ class MainActivity : AppCompatActivity() {
         operationStripProgressBar = findViewById(R.id.operationStripProgressBar)
         btnOperationStripDismiss = findViewById(R.id.btnOperationStripDismiss)
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
-        viewModel = DeviceSessionStore.attachUi(application)
+        viewModel = DeviceSessionStore.attachUi(application, savedInstanceState?.getString(STATE_FORM_OWNER),
+            savedInstanceState?.getBoolean(STATE_FORM_HAS_QUICK) == true,
+            savedInstanceState?.getBoolean(STATE_FORM_HAS_MASS) == true)
         viewModelReady = true
         if (savedInstanceState == null) restoreTerminalDraft()
         findViewById<TextView>(R.id.btnTerminalSessions).apply {
@@ -588,7 +590,8 @@ class MainActivity : AppCompatActivity() {
         unlockOptionsExpanded = savedInstanceState?.getBoolean(STATE_UNLOCK_OPTIONS) == true
         setupButtons()
         setupFastbootWorkflowUi()
-        restorePendingFirmwareMetadata(savedInstanceState?.getBundle("flash_picker_metadata"))
+        if (savedInstanceState?.getString(STATE_FORM_OWNER) == viewModel.formOwner)
+            restorePendingFirmwareMetadata(savedInstanceState?.getBundle("flash_picker_metadata"))
         initializeOperationCenterDialog()
         if (sameOperationSession && savedInstanceState?.getBoolean(STATE_OPERATION_CENTER_OPEN) == true) {
             cardOperationStrip.post { openOperationCenter() }
@@ -668,6 +671,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (viewModelReady) {
+            outState.putString(STATE_FORM_OWNER, viewModel.formOwner)
+            outState.putBoolean(STATE_FORM_HAS_QUICK, viewModel.hasQuickFlashSelection())
+            outState.putBoolean(STATE_FORM_HAS_MASS, !viewModel.currentFlashOperationDraft().isEmpty || viewModel.currentFlashOperationDraft().slot != null)
+        }
         outState.putInt("fastboot_section", selectedFastbootSection)
         if (::sparsePanel.isInitialized) sparsePanel.save(outState)
         outState.putString("mass_picker_partition", pendingMassPartition)
@@ -4102,7 +4110,7 @@ class MainActivity : AppCompatActivity() {
             }
             val chosenSlot = quickSlot(partition)
             fun sameChoice() = canReviewQuick() && activeFlashSession() === proto &&
-                viewModel.currentQuickFlashSelection() == selection && getQuickPartition() == partition &&
+                viewModel.currentQuickFlashSelection() === selection && getQuickPartition() == partition &&
                 quickSlot(partition) == chosenSlot
             if (!sameChoice()) return@setOnClickListener
             review {
@@ -4121,7 +4129,7 @@ class MainActivity : AppCompatActivity() {
                 reviewProfessionalOperation(ProfessionalOperationReviewPolicy.Action.QUICK_FLASH, summary) {
                     if (!sameChoice()) changed() else {
                         autoShowGuiOperation = true
-                        viewModel.runFlash(partition, reviewedSource, chosenSlot, expectedSizeBytes = selection.expectedSizeBytes, reviewed = receipt)
+                        viewModel.runFlash(partition, reviewedSource, chosenSlot, expectedSizeBytes = selection.expectedSizeBytes, reviewed = receipt, consumeSelection = selection)
                     }
                 }
             }
@@ -5978,6 +5986,9 @@ class MainActivity : AppCompatActivity() {
         private const val SIDELOAD_SELECTED_SIZE = "size"
         private const val STATE_SIDELOAD_URI = "sideload_source_uri"
         private const val STATE_SIDELOAD_RESELECT = "sideload_reselect"
+        private const val STATE_FORM_OWNER = "stage5.form.owner"
+        private const val STATE_FORM_HAS_QUICK = "stage5.form.quick"
+        private const val STATE_FORM_HAS_MASS = "stage5.form.mass"
         private const val STATE_SIDELOAD_NAME = "sideload_source_name"
         private const val STATE_SIDELOAD_SIZE = "sideload_source_size"
         private const val STATE_HOME_DETAILS_EXPANDED = "home_details_expanded"

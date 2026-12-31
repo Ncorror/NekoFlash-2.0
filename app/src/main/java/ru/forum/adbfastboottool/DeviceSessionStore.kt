@@ -48,7 +48,12 @@ internal object DeviceSessionStore : ViewModelStoreOwner {
         return session
     }
 
-    @Synchronized fun attachUi(application: Application): DeviceViewModel = get(application).also { uiClients++ }
+    @Synchronized fun attachUi(application: Application, savedOwner: String? = null,
+                               resumeQuick: Boolean = true, resumeMass: Boolean = true): DeviceViewModel =
+        get(application).also {
+            if (uiClients == 0) it.attachForm(savedOwner, resumeQuick, resumeMass)
+            uiClients++
+        }
     /** True when the last screen detaches; the service is not a UI client. */
     @Synchronized fun detachUi(): Boolean {
         if (uiClients == 0) return false

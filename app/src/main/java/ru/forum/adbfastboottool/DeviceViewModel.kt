@@ -253,8 +253,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val miUnlockRejection: LiveData<MiUnlockRejection?> = _miUnlockRejection
 
     private val flashDraftLock = Any()
-    private var flashDraftSnapshot: FlashOperationDraft =
-        runCatching { recoveryStore.readDraft() }.getOrNull() ?: FlashOperationDraft()
+    // Bound to the UI task, not the USB session nor the process-wide service.
+    internal var formOwner = UUID.randomUUID().toString()
+        private set
+    private var formAttached = false
+    private var flashDraftSnapshot = FlashOperationDraft()
     private val _flashOperationDraft = MutableLiveData(flashDraftSnapshot)
     val flashOperationDraft: LiveData<FlashOperationDraft> = _flashOperationDraft
 
@@ -553,9 +556,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         refreshLocalTerminalHome()
         DiagnosticCrashMarker.install(File(application.filesDir, "diagnostics"), BuildConfig.BUILD_ID)
         restoreOperationState()
-        runCatching { recoveryStore.readQuickSource() }
-            .onSuccess { it?.let(::checkQuickFlashSource) }
-            .onFailure { log(text(R.string.rev24_source_save_failed, it.message ?: it.javaClass.simpleName)) }
     }
 
     internal fun isLiveProgressFor(id: String, progress: OperationProgress): Boolean =
@@ -2914,7 +2914,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         runFlash(partition, FirmwareSource.WorkspaceFile(file), slot, expectedSerial)
 
     internal fun runFlash(partition: String, source: FirmwareSource, slot: String? = null,
-        expectedSerial: String? = null, expectedSizeBytes: Long? = null, reviewed: ReviewedFlashTargets? = null) {
+        expectedSerial: String? = null, expectedSizeBytes: Long? = null, reviewed: ReviewedFlashTargets? = null,
+        consumeSelection: FirmwareSelection? = null) {
+        val selectedEpoch = synchronized(quickSourceLock) {
+            quickSourceGeneration.takeIf { reviewed != null && consumeSelection != null &&
+                quickSourceSnapshot.ready && quickSourceSnapshot.selection === consumeSelection }
+        }
         val label = reviewed?.targets?.joinToString(", ") ?: (partition + slot?.let { " --slot=$it" }.orEmpty())
         startOperation(
             text(R.string.op_flash_target, label),
@@ -2961,6 +2966,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 check(targets.isNotEmpty())
                 confirmSuccess(getApplication<Application>().withAppLanguage().flashReceipt(
                     targets, source.displayName, prepared.sizeBytes, dataBytes, dataNs))
+                // Match the exact reviewed generation; a late receipt cannot erase a new choice.
+                if (selectedEpoch != null) mainHandler.post {
+                    if (synchronized(quickSourceLock) { quickSourceGeneration == selectedEpoch } && !viewModelCleared.get())
+                        clearQuickFlashSource()
+                }
             }
         }
     }
@@ -3067,21 +3077,87 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         flashDraftSnapshot
     }
 
-    /** Same-process VM handoff only. The new owner must not display an older disk
-     * snapshot if the latest edit is still queued; it re-acknowledges that immutable
-     * draft on the shared FIFO. No USB/session state or command is ever copied. On
-     * real process death this RAM state is absent: only the last durable edit restores. */
+    /** Called on main only for the first UI client. Never resets a running service,
+     * transport, operation journal, user file or an explicitly exported plan. */
+    internal fun attachForm(savedOwner: String?, resumeQuick: Boolean, resumeMass: Boolean) {
+        if (activeServiceOperation != null || (savedOwner != null && savedOwner == formOwner)) {
+            formAttached = true
+            return
+        }
+        val restoring = !formAttached && savedOwner != null &&
+            runCatching { UUID.fromString(savedOwner).toString() == savedOwner }.getOrDefault(false)
+        formAttached = true
+        formOwner = if (restoring) requireNotNull(savedOwner) else UUID.randomUUID().toString()
+        val owner = formOwner
+        val quickEpoch = synchronized(quickSourceLock) {
+            quickSourceSnapshot = QuickFlashSourceState()
+            ++quickSourceGeneration
+        }
+        _quickFlashSource.value = quickSourceSnapshot
+        val draftEpoch = synchronized(flashDraftLock) {
+            pendingQueueSources.clear()
+            queueSourceGeneration++
+            draftWriteSequence++
+            draftSaving = false
+            draftSaveError = null
+            draftWrite = null
+            flashDraftSnapshot = FlashOperationDraft()
+            queueSourceGeneration to draftWriteSequence
+        }
+        _flashOperationDraft.value = flashDraftSnapshot
+        publishQueueSourceState()
+        checkpointWriter.submit {
+            if (!restoring) {
+                // Invalidate all #1042 legacy records and any older task, after its queued writes.
+                runCatching { recoveryStore.forgetTemporaryForms() }.onFailure { logFileOnly("Clear form journal: ${it.message}") }
+            } else {
+                val quick = if (resumeQuick) runCatching { recoveryStore.readQuickSource(owner) }
+                    .onFailure { log(text(R.string.rev24_source_save_failed, it.message ?: it.javaClass.simpleName)) }.getOrNull() else null
+                val draft = if (resumeMass) runCatching { recoveryStore.readDraft(owner) }
+                    .onFailure { log(text(R.string.rev20_draft_save_failed, it.message ?: it.javaClass.simpleName)) }.getOrNull() else null
+                mainHandler.post {
+                    if (viewModelCleared.get() || formOwner != owner) return@post
+                    if (quick != null && synchronized(quickSourceLock) { quickSourceGeneration == quickEpoch }) {
+                        checkQuickFlashSource(quick)
+                    }
+                    if (draft != null && synchronized(flashDraftLock) {
+                            queueSourceGeneration == draftEpoch.first && draftWriteSequence == draftEpoch.second
+                        }) publishFlashOperationDraft(draft, persist = false)
+                }
+            }
+        }
+    }
+
+    /** Same-process owner handoff of the form only. A truly new task still resets it on attach. */
     internal fun inheritPendingFormSelections(previous: DeviceViewModel) {
         if (!previous.viewModelCleared.get() || getApplication<Application>() !== previous.getApplication<Application>()) return
-        val draft = synchronized(previous.flashDraftLock) {
-            previous.flashDraftSnapshot.takeIf { previous.draftSaving || previous.draftSaveError != null }
+        formOwner = previous.formOwner
+        formAttached = previous.formAttached
+        val (draft, pending) = synchronized(previous.flashDraftLock) {
+            previous.flashDraftSnapshot to (previous.draftSaving || previous.draftSaveError != null)
         }
-        draft?.let { publishFlashOperationDraft(it, persist = true) }
-        val selection = synchronized(previous.quickSourceLock) {
-            previous.quickSourceSnapshot.takeIf { it.checking }?.selection
-        }
-        selection?.let(::checkQuickFlashSource)
+        publishFlashOperationDraft(draft, persist = pending)
+        synchronized(previous.quickSourceLock) { previous.quickSourceSnapshot.selection }?.let(::checkQuickFlashSource)
     }
+
+    /** Forget metadata only. Invalidate previous checks before queueing removal on the shared FIFO. */
+    internal fun clearQuickFlashSource() {
+        val cleared = synchronized(quickSourceLock) {
+            if (viewModelCleared.get()) return
+            quickSourceGeneration++
+            QuickFlashSourceState().also {
+                quickSourceSnapshot = it
+                checkpointWriter.submit {
+                    runCatching { recoveryStore.forgetQuickSource() }.onFailure { error ->
+                        log(text(R.string.rev24_source_save_failed, error.message ?: error.javaClass.simpleName))
+                    }
+                }
+            }
+        }
+        _quickFlashSource.value = cleared
+    }
+
+    internal fun hasQuickFlashSelection() = quickSourceSnapshot.selection != null
 
     internal fun currentQuickFlashSelection(): FirmwareSelection? =
         quickSourceSnapshot.takeIf { it.ready }?.selection
@@ -3118,7 +3194,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         // or rendering thread ever needs the worker's monitor. Only IO callers persist.
         val write = synchronized(quickSourceLock) {
             if (generation != quickSourceGeneration || viewModelCleared.get()) return
-            if (persist) checkpointWriter.submit { recoveryStore.writeQuickSource(requireNotNull(state.selection)) } else null
+            val owner = formOwner
+            if (persist) checkpointWriter.submit { recoveryStore.writeQuickSource(requireNotNull(state.selection), owner) } else null
         }
         val published = try {
             write?.get()
@@ -3319,9 +3396,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val sequence = ++draftWriteSequence
                 draftSaving = true
                 draftSaveError = null
+                val owner = formOwner
                 draftWrite = checkpointWriter.submit {
                     var failure: String? = null
-                    try { recoveryStore.writeDraft(draft) }
+                    try { recoveryStore.writeDraft(draft, owner) }
                     catch (error: Exception) {
                         val message = text(R.string.rev20_draft_save_failed, error.message ?: error.javaClass.simpleName)
                         failure = message
@@ -3499,6 +3577,18 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 val summary = completeFlashQueueSteps(R.string.mass_flash_step_not_run)
                 log("✅ $summary")
                 confirmSuccess(summary)
+                val consumed = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<FlashQueueDraftItem, Boolean>())
+                consumed.addAll(ordered)
+                mainHandler.post {
+                    // Preserve replacements/new rows. Data-class equality alone is insufficient:
+                    // a user can remove and re-add the same image within one millisecond.
+                    if (!viewModelCleared.get()) {
+                        val current = currentFlashOperationDraft()
+                        val remaining = current.items.filterNot(consumed::contains)
+                        if (remaining.size != current.items.size)
+                            publishFlashOperationDraft(current.copy(items = remaining, revision = current.revision + 1), persist = true)
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 log(completeFlashQueueSteps(R.string.mass_flash_step_not_run))
                 throw cancelled
