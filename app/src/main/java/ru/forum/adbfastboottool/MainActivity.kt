@@ -2307,7 +2307,10 @@ class MainActivity : AppCompatActivity() {
         discardOutstandingSideloadResult = false
         updateSideloadSelectionUi()
         if (ignore || resultCode != Activity.RESULT_OK) return // cancellation keeps prior choice
-        if (uri == null) {
+        if (uri?.scheme != android.content.ContentResolver.SCHEME_CONTENT) {
+            discardSideloadSelection()
+            sideloadProblem = SideloadPackage.Problem.UNREADABLE
+            updateSideloadSelectionUi()
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev12_sideload_no_uri))
         } else readSideloadChoice(uri)
     }
