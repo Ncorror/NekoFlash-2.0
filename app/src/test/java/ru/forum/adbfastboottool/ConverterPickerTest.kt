@@ -38,12 +38,12 @@ class ConverterPickerTest {
         OnboardingGate.complete()
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = screen.get()
-        val authority = "qa.neko.converter.pending"
+        val providerAuthority = "qa.neko.converter.pending"
         val provider = Stage2QaUiBehaviorTest.Provider().apply {
             block = true
-            attachInfo(activity, ProviderInfo().apply { this.authority = authority })
+            attachInfo(activity, ProviderInfo().apply { authority = providerAuthority })
         }
-        ShadowContentResolver.registerProviderInternal(authority, provider)
+        ShadowContentResolver.registerProviderInternal(providerAuthority, provider)
         try {
             fun selectedUri() = Bundle().also(activity.sparsePanel::save).getString("sparse.uri")
             val source = activity.findViewById<View>(R.id.sparseSource)
@@ -57,11 +57,11 @@ class ConverterPickerTest {
             assertNull(selectedUri())
             assertTrue(source.isEnabled)
 
-            activity.sparsePanel.select(Uri.parse("content://$authority/current.img"))
+            activity.sparsePanel.select(Uri.parse("content://$providerAuthority/current.img"))
             assertTrue(source.performClick())
             val replace = requireNotNull(shadowOf(activity).nextStartedActivityForResult)
             assertTrue(activity.activityResultRegistry.dispatchResult(replace.requestCode, Activity.RESULT_CANCELED, null))
-            assertEquals("content://$authority/current.img", selectedUri())
+            assertEquals("content://$providerAuthority/current.img", selectedUri())
         } finally {
             provider.cleanup.countDown()
             screen.pause().stop().destroy()

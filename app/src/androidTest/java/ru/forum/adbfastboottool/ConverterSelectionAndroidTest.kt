@@ -1,9 +1,14 @@
 package ru.forum.adbfastboottool
 
+import android.graphics.Rect
 import android.net.Uri
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,12 +23,17 @@ class ConverterSelectionAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     private fun until(scenario: ActivityScenario<MainActivity>, condition: (MainActivity) -> Boolean) {
-        val deadline = System.nanoTime() + 10_000_000_000L
-        while (true) {
+        awaitCondition {
             var ready = false
             scenario.onActivity { ready = condition(it) }
-            if (ready) return
-            check(System.nanoTime() < deadline) { "converter preview did not settle" }
+            ready
+        }
+    }
+
+    private fun awaitCondition(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "converter UI or provider did not settle" }
             Thread.sleep(25)
         }
     }
@@ -63,7 +73,24 @@ class ConverterSelectionAndroidTest {
                             it.findViewById<View>(R.id.btnClearConverterSelection).isShown
                     }
                     if (mode == ImageTool.ENCODE) {
-                        scenario.onActivity { it.findViewById<EditText>(R.id.sparseOutput).setText("edited-name.img") }
+                        scenario.onActivity { activity ->
+                            val editor = activity.findViewById<EditText>(R.id.sparseOutput)
+                            assertTrue(editor.requestFocus())
+                            WindowInsetsControllerCompat(activity.window, editor).show(WindowInsetsCompat.Type.ime())
+                        }
+                        until(scenario) { activity ->
+                            val editor = activity.findViewById<EditText>(R.id.sparseOutput)
+                            val visible = Rect()
+                            ViewCompat.getRootWindowInsets(editor)?.isVisible(WindowInsetsCompat.Type.ime()) == true &&
+                                editor.hasFocus() && editor.getGlobalVisibleRect(visible) && visible.height() > 0
+                        }
+                        scenario.onActivity { activity ->
+                            val editor = activity.findViewById<EditText>(R.id.sparseOutput)
+                            editor.selectAll()
+                            assertTrue(requireNotNull(editor.onCreateInputConnection(EditorInfo())).commitText("edited-name.img", 1))
+                            assertEquals("edited-name.img", editor.text.toString())
+                            WindowInsetsControllerCompat(activity.window, editor).hide(WindowInsetsCompat.Type.ime())
+                        }
                         scenario.recreate()
                         until(scenario) { it.findViewById<EditText>(R.id.sparseOutput).text.toString() == "edited-name.img" }
                     }
@@ -87,13 +114,13 @@ class ConverterSelectionAndroidTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { it.sparsePanel.select(Uri.withAppendedPath(provider, "query-wait")) }
-                until(scenario) { resolver.call(provider, "stats", null, null)!!.getInt("queryWaits") == 1 }
+                awaitCondition { resolver.call(provider, "stats", null, null)!!.getInt("queryWaits") == 1 }
                 scenario.onActivity {
                     assertEquals(View.VISIBLE, it.findViewById<View>(R.id.btnClearConverterSelection).visibility)
                     assertTrue(it.findViewById<View>(R.id.btnClearConverterSelection).performClick())
                     expectEmpty(it)
                 }
-                until(scenario) { resolver.call(provider, "stats", null, null)!!.getInt("queryCancels") == 1 }
+                awaitCondition { resolver.call(provider, "stats", null, null)!!.getInt("queryCancels") == 1 }
                 resolver.call(provider, "release", null, null)
                 scenario.recreate()
                 scenario.onActivity { expectEmpty(it) }
