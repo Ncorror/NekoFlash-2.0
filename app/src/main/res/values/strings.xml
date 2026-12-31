@@ -666,6 +666,7 @@ This cannot be undone.</string>
     <string name="flash_rev7_flash">Flash</string>
     <string name="flash_rev7_reboot">Reboot device</string>
     <string name="flash_rev7_add_image">One image</string>
+    <string name="stage5_mass_read_error">Could not read the selected files. Cancel and select them again.</string>
     <string name="stage5_mass_edit">Edit partition</string>
     <string name="stage5_mass_targets">Choose partition</string>
     <string name="stage5_mass_duplicate">Two images have the same target. Choose a different partition.</string>
@@ -694,7 +695,6 @@ This cannot be undone.</string>
     <string name="mass_flash_parts_confirmed">Packets confirmed: %1$d/%2$d</string>
     <string name="mass_flash_interrupted">Interrupted, write not confirmed. Packets confirmed: %1$d/%2$d</string>
     <string name="mass_flash_result">Flash queue · written %1$d · failed %2$d · skipped %3$d · unconfirmed %4$d</string>
-    <string name="flash_rev7_queue_empty">Queue is empty</string>
     <string name="flash_rev7_flash_queue">Flash queue</string>
     <string name="flash_rev7_info">Information / getvar</string>
     <string name="flash_rev7_parts">Partitions and images</string>
@@ -715,7 +715,7 @@ This cannot be undone.</string>
     <string name="flash_rev7_slot_b">B</string>
     <string name="flash_rev7_slot_all">All slots</string>
     <string name="flash_rev7_file_chosen">Image: %1$s</string>
-    <string name="flash_rev7_queue_count">Queue · %1$d</string>
+    <string name="flash_rev7_queue_count">Flash queue · %1$d</string>
     <string name="flash_rev7_row_up">Up</string>
     <string name="flash_rev7_row_down">Down</string>
     <string name="flash_rev7_row_remove">Remove</string>
@@ -800,7 +800,6 @@ This cannot be undone.</string>
     <string name="rev24_source_save_failed">Could not save or restore the selected image: %1$s</string>
     <string name="rev24_queue_checking">Checking queue sources: %1$s</string>
     <string name="rev24_queue_add_failed">Could not add %1$s to the queue: %2$s. Select a readable image or import it into the workspace.</string>
-    <string name="rev24_picker_target_missing">The partition for this selection was lost. Select the partition and image again.</string>
     <string name="rev25_queue_empty_hint">Add an image to start the queue.</string>
     <string name="rev25_queue_target">%1$d · %2$s</string>
     <plurals name="rev25_flash_queue">

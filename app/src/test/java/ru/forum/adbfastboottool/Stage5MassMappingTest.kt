@@ -48,6 +48,67 @@ class Stage5MassMappingTest {
             change(old, "boot", true))
     }
 
+    @Test fun stalePickerCannotBeReboundAfterClearOrRecreation() {
+        var gate = MassPickerGate.restore(null)
+        assertTrue(gate.issue(batch = false))
+        assertFalse(gate.issue(batch = true))
+        gate.invalidate()
+        gate = MassPickerGate.restore(Bundle().also(gate::save))
+        assertTrue(gate.outstanding)
+        assertNull(gate.drain(batch = true)) // unsolicited callback must not consume the old request
+        assertFalse(gate.issue(batch = false))
+        assertNull(gate.drain(batch = false)) // actual previous result, invalidated by Clear All
+        assertTrue(gate.issue(batch = true))
+        assertEquals(1L, gate.drain(batch = true))
+        val legacy = MassPickerGate.restore(Bundle().apply { putString("mass_picker_partition", "boot") })
+        assertTrue(legacy.outstanding)
+        assertEquals(0L, legacy.drain(batch = false))
+    }
+
+    @Test @Config(sdk = [34])
+    fun replacingExistingPartitionRequiresConfirmationAndPreservesTheEditedImage() {
+        RobolectricStorageFixture.installPrimaryExternalDirectory()
+        OnboardingGate.complete()
+        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val ctx = ctl.get()
+        val vm = DeviceSessionStore.get(ctx.application)
+        try {
+            fun row(target: String) {
+                val source = java.io.File(ctx.cacheDir, "$target.img").apply { writeBytes(ByteArray(512)) }
+                vm.addFlashQueueFile(target, source)
+            }
+            row("boot"); row("recovery")
+            val original = vm.currentFlashOperationDraft()
+            val old = original.items.single { it.partition == "recovery" }
+            val dialog = MassFlashImageMappingDialog.edit(old, listOf("boot", "recovery"), 0L)
+            dialog.showNow(ctx.supportFragmentManager, MassFlashImageMappingDialog.RESULT_KEY)
+            shadowOf(Looper.getMainLooper()).idle()
+            val form = dialog.requireDialog() as AlertDialog
+            val add = form.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            val field = (form.window!!.decorView as ViewGroup).descendants.filterIsInstance<EditText>().single()
+            field.setText("boot")
+            assertTrue(add.performClick())
+            fun confirmation() = (org.robolectric.shadows.ShadowDialog.getLatestDialog() as AlertDialog)
+                .also { assertNotSame(form, it); assertTrue(it.isShowing) }
+            val first = confirmation()
+            val details = first.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString()
+            assertTrue(details.contains("recovery.img") && details.contains("boot.img"))
+            assertTrue(first.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick())
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(original, vm.currentFlashOperationDraft()); assertTrue(form.isShowing)
+            assertTrue(add.performClick())
+            assertTrue(confirmation().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick())
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf(old.copy(partition = "boot")), vm.currentFlashOperationDraft().items)
+            assertFalse(vm.operationActive.value == true)
+        } finally {
+            ctl.pause().stop().destroy()
+            DeviceSessionStore.viewModelStore.clear()
+            DeviceSessionStore.checkpointWriter.barrier()
+            OnboardingGate.endSession()
+        }
+    }
+
     @Test fun automaticTargetRequiresExactKnownNameOrLiteralSlotSuffix() {
         val options = listOf("boot", "recovery", "deviceSpecific")
         fun guess(s: String) = MassFlashImageMappingDialog.suggest(s, options)

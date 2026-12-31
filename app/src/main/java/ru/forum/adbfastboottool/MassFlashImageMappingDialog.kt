@@ -121,8 +121,19 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
                             WorkspaceImportNaming.sanitizeImportedFileName(name) to grant
                         }
                     }
-                } catch (error: android.os.OperationCanceledException) {
-                    if (cancellation.isCanceled) return@launch else throw error
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (cancellation.isCanceled || signal !== cancellation || this@MassFlashImageMappingDialog.dialog !== dialog)
+                        return@launch
+                    // No partial mapping on an unexpected provider failure. Cancel remains available.
+                    android.util.Log.w("MassFlash", "Mapping metadata unavailable", error)
+                    content.removeAllViews()
+                    content.addView(TextView(ctx).apply {
+                        setText(R.string.stage5_mass_read_error)
+                        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                    })
+                    return@launch
                 }
                 val names = metadata.map { it.first }
                 if (this@MassFlashImageMappingDialog.dialog !== dialog || signal !== cancellation) return@launch

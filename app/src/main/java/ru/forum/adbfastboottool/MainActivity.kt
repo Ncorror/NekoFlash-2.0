@@ -172,8 +172,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var massImageLauncher: ActivityResultLauncher<Intent>
     private lateinit var massBatchImageLauncher: ActivityResultLauncher<Array<String>>
     private lateinit var adbPushDocumentLauncher: ActivityResultLauncher<Array<String>>
-    private var massEpoch = 0L
-    private var massPickerEpoch = -1L
+    private var massPicker = MassPickerGate.restore(null)
+    private var massMappingEnqueued = false
     private lateinit var miLoginLauncher: ActivityResultLauncher<Intent>
     private lateinit var diagnosticZipLauncher: ActivityResultLauncher<Intent>
     private var miAuth: MiAccountClient.AuthResult? = null
@@ -281,8 +281,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         quickSlotIndex = savedInstanceState?.getInt("quick_slot") ?: 0
         selectedFastbootSection = savedInstanceState?.getInt("fastboot_section", 0) ?: 0
-        massEpoch = savedInstanceState?.getLong("mass_epoch", 0L) ?: 0L
-        massPickerEpoch = savedInstanceState?.getLong("mass_picker_epoch", -1L) ?: -1L
+        massPicker = MassPickerGate.restore(savedInstanceState)
         restoredMassQueueState = savedInstanceState?.getBundle("mass_queue_ui")
         adbWifiDraft = AdbWifiDialog.Draft.fromBundle(savedInstanceState?.getBundle(STATE_ADB_WIFI_DRAFT))
 
@@ -701,8 +700,7 @@ class MainActivity : AppCompatActivity() {
         }
         outState.putInt("fastboot_section", selectedFastbootSection)
         if (::sparsePanel.isInitialized) sparsePanel.save(outState)
-        outState.putLong("mass_epoch", massEpoch)
-        outState.putLong("mass_picker_epoch", massPickerEpoch)
+        massPicker.save(outState)
         if (::massQueueUi.isInitialized) outState.putBundle("flash_picker_metadata", Bundle().apply {
             documentLoads.snapshotPending().forEach { (key, uri) -> putString(key, uri.toString()) }
         })
@@ -2574,13 +2572,13 @@ class MainActivity : AppCompatActivity() {
     private fun registerMassImageLauncher() {
         massImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val uris = if (result.resultCode == Activity.RESULT_OK) listOfNotNull(result.data?.data) else emptyList()
-            onMassPickerResult(uris)
+            onMassPickerResult(uris, batch = false)
         }
     }
 
     private fun registerMassBatchImageLauncher() {
         supportFragmentManager.setFragmentResultListener(MassFlashImageMappingDialog.RESULT_KEY, this) { _, result ->
-            if (MassFlashImageMappingDialog.epoch(result) != massEpoch || viewModel.operationActive.value == true)
+            if (MassFlashImageMappingDialog.epoch(result) != massPicker.generation || viewModel.operationActive.value == true)
                 return@setFragmentResultListener
             val old = MassFlashImageMappingDialog.editing(result)
             val mapped = MassFlashImageMappingDialog.readResult(result)
@@ -2608,7 +2606,7 @@ class MainActivity : AppCompatActivity() {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         massBatchImageLauncher = registerForActivityResult(multipleDocuments) { uris ->
-            onMassPickerResult(uris)
+            onMassPickerResult(uris, batch = true)
         }
     }
 
@@ -2617,20 +2615,42 @@ class MainActivity : AppCompatActivity() {
     private fun massPartitionChoices() =
         (FLASH_PRESET_PARTITIONS + viewModel.currentFastbootPartitionInventory()?.entries.orEmpty().map { it.name }).distinct()
 
-    private fun onMassPickerResult(uris: List<Uri>) {
-        val epoch = massPickerEpoch
-        massPickerEpoch = -1L
-        if (epoch != massEpoch || uris.isEmpty() || viewModel.operationActive.value == true) return
+    private fun canOpenMassForm(): Boolean = !isFinishing && !isDestroyed &&
+        !supportFragmentManager.isStateSaved && !massMappingEnqueued &&
+        supportFragmentManager.findFragmentByTag(MassFlashImageMappingDialog.RESULT_KEY) == null
+
+    private fun showMassMapping(form: MassFlashImageMappingDialog) {
+        if (!canOpenMassForm()) return
+        massMappingEnqueued = true
+        form.show(supportFragmentManager.beginTransaction().runOnCommit { massMappingEnqueued = false },
+            MassFlashImageMappingDialog.RESULT_KEY)
+    }
+
+    private fun syncMassPickerControls() {
+        if (::massQueueUi.isInitialized) massQueueUi.setPickerOutstanding(massPicker.outstanding)
+    }
+
+    private fun admitMassPicker(batch: Boolean): Boolean {
+        if (!canOpenMassForm() || viewModel.operationActive.value == true ||
+            viewModel.queueSourceState.value?.pending.orEmpty().isNotEmpty() || !massPicker.issue(batch)) return false
+        syncMassPickerControls()
+        return true
+    }
+
+    private fun onMassPickerResult(uris: List<Uri>, batch: Boolean) {
+        val epoch = massPicker.drain(batch)
+        syncMassPickerControls()
+        if (epoch == null || uris.isEmpty() || viewModel.operationActive.value == true) return
         val documents = uris.distinct().filter { it.scheme == "content" }
         if (documents.isEmpty()) return
-        MassFlashImageMappingDialog.create(documents, massPartitionChoices(), epoch)
-            .show(supportFragmentManager, MassFlashImageMappingDialog.RESULT_KEY)
+        showMassMapping(MassFlashImageMappingDialog.create(documents, massPartitionChoices(), epoch))
     }
 
     private fun startMassBatchImagePicker() {
-        massPickerEpoch = massEpoch
+        if (!admitMassPicker(batch = true)) return
         runCatching { massBatchImageLauncher.launch(arrayOf("*/*")) }.onFailure {
-            massPickerEpoch = -1L
+            massPicker.drain(batch = true)
+            syncMassPickerControls()
             viewModel.log(getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
     }
@@ -2652,9 +2672,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startMassImageDocumentPicker() {
-        massPickerEpoch = massEpoch
+        if (!admitMassPicker(batch = false)) return
         runCatching { massImageLauncher.launch(imageDocumentIntent()) }.onFailure {
-            massPickerEpoch = -1L
+            massPicker.drain(batch = false)
+            syncMassPickerControls()
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
     }
@@ -4043,11 +4064,11 @@ class MainActivity : AppCompatActivity() {
             this, viewModel::moveFlashQueueDraftItem, viewModel::removeFlashQueueDraftItem,
             viewModel::setFlashQueueSlot,
             onEdit = { item ->
-                if (viewModel.operationActive.value != true && viewModel.queueSourceState.value?.pending.orEmpty().isEmpty())
-                    MassFlashImageMappingDialog.edit(item, massPartitionChoices(), massEpoch)
-                        .show(supportFragmentManager, MassFlashImageMappingDialog.RESULT_KEY)
+                if (!massPicker.outstanding && viewModel.operationActive.value != true && viewModel.queueSourceState.value?.pending.orEmpty().isEmpty())
+                    showMassMapping(MassFlashImageMappingDialog.edit(item, massPartitionChoices(), massPicker.generation))
             }
         )
+        syncMassPickerControls()
         massQueueUi.restoreFormState(restoredMassQueueState)
         restoredMassQueueState = null
         val slotButton = findViewById<MaterialButton>(R.id.btnQuickSlot)
@@ -4202,8 +4223,8 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton(R.string.cancel_upper, null)
                 .setPositiveButton(R.string.stage5_mass_clear) { _, _ ->
                     if (viewModel.operationActive.value != true) {
-                        ++massEpoch
-                        massPickerEpoch = -1L
+                        massPicker.invalidate()
+                        syncMassPickerControls()
                         documentLoads.snapshotPending().keys.filter { it.startsWith("mass:") }.forEach(documentLoads::cancel)
                         viewModel.clearFlashQueueDraft()
                     }

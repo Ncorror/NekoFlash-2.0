@@ -32,8 +32,8 @@ internal class MassFlashQueueUi(
     }
     val header: View = activity.layoutInflater.inflate(R.layout.view_mass_flash_header, list, false)
     val execute: MaterialButton = activity.findViewById(R.id.btnMassExecute)
-    val clear: MaterialButton = header.findViewById(R.id.btnMassClearQueue)
-    val preview: MaterialButton = header.findViewById(R.id.btnMassPreview)
+    val clear: MaterialButton = activity.findViewById(R.id.btnMassClearQueue)
+    val preview: MaterialButton = activity.findViewById(R.id.btnMassPreview)
     private val slotButton: MaterialButton = activity.findViewById(R.id.btnMassSlot)
     private val slotChoices = listOf(
         null to R.string.mass_flash_slot_as_listed,
@@ -42,7 +42,9 @@ internal class MassFlashQueueUi(
         "all" to R.string.flash_rev7_slot_all
     )
     private var selectedSlot: String? = null
-    private val heading: TextView = header.findViewById(R.id.tvMassQueueTitle)
+    private val heading: TextView = activity.findViewById(R.id.tvMassHeading)
+    private var canStartPicker = true
+    private var pickerOutstanding = false
     private val empty: View = header.findViewById(R.id.tvMassQueueEmpty)
     private val sourcesText: TextView = header.findViewById(R.id.tvMassSourceStatus)
     private var moveGeneration = 0L
@@ -61,6 +63,9 @@ internal class MassFlashQueueUi(
         // Reuse the same slot button in the compact landscape footer, rather than
         // clipping the queue or hiding the target selection entirely.
         if (activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            val titleBar = activity.findViewById<View>(R.id.massQueueTitleBar)
+            (titleBar.parent as ViewGroup).removeView(titleBar)
+            (header as ViewGroup).addView(titleBar, 0)
             val slotSection = activity.findViewById<LinearLayout>(R.id.massFlashSlotSelection)
             val footer = activity.findViewById<LinearLayout>(R.id.massFlashFooter)
             slotSection.removeView(slotButton)
@@ -144,15 +149,13 @@ internal class MassFlashQueueUi(
             }
         }
         val context = heading.context
-        heading.isVisible = !draft.isEmpty
-        heading.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_queue_empty)
+        heading.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_mass_header)
             else context.getString(R.string.flash_rev7_queue_count, draft.items.size)
         preview.isVisible = !draft.isEmpty
         clear.isVisible = !draft.isEmpty || sources.pending.isNotEmpty()
         clear.isEnabled = !busy
-        val canAdd = !busy && sources.pending.isEmpty()
-        header.findViewById<View>(R.id.btnMassSelectImage).isEnabled = canAdd
-        header.findViewById<View>(R.id.btnMassSelectMultiple).isEnabled = canAdd
+        canStartPicker = !busy && sources.pending.isEmpty()
+        setPickerOutstanding(pickerOutstanding)
         empty.isVisible = draft.isEmpty && sources.pending.isEmpty()
         sourcesText.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         sourcesText.setTextColor(context.getColor(
@@ -167,6 +170,13 @@ internal class MassFlashQueueUi(
         execute.isEnabled = draft.items.isNotEmpty() && sources.pending.isEmpty() && !sources.saving && sources.saveError == null && canExecute
         execute.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_flash_queue)
             else context.resources.getQuantityString(R.plurals.rev25_flash_queue, draft.items.size, draft.items.size)
+    }
+
+    fun setPickerOutstanding(outstanding: Boolean) {
+        pickerOutstanding = outstanding
+        val enabled = canStartPicker && !outstanding
+        header.findViewById<View>(R.id.btnMassSelectImage).isEnabled = enabled
+        header.findViewById<View>(R.id.btnMassSelectMultiple).isEnabled = enabled
     }
 
     fun slotLabel(slot: String?): String {

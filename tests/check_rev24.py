@@ -21,10 +21,12 @@ assert 'descriptor' not in store and 'takePersistableUriPermission' not in store
 assert 'registerMassImageLauncher()' in main
 # Stage 5 selects the target AFTER either picker returns. Both paths use the
 # same mapping dialog; only results belonging to the current form may publish.
-assert 'outState.putLong("mass_picker_epoch", massPickerEpoch)' in main
-assert 'onMassPickerResult(uris)' in main and main.count('onMassPickerResult(uris)') == 2
-assert 'if (epoch != massEpoch || uris.isEmpty()' in main
-assert 'MassFlashImageMappingDialog.epoch(result) != massEpoch' in main
+gate = (java / 'MassPickerGate.kt').read_text()
+assert 'massPicker.save(outState)' in main and 'massPicker = MassPickerGate.restore(savedInstanceState)' in main
+assert 'onMassPickerResult(uris, batch = false)' in main and 'onMassPickerResult(uris, batch = true)' in main
+assert 'val epoch = massPicker.drain(batch)' in main and 'massPicker.invalidate()' in main
+assert 'if (!outstanding || batch != multiple) return null' in gate and 'ticket.takeIf { it == generation }' in gate
+assert 'MassFlashImageMappingDialog.epoch(result) != massPicker.generation' in main
 assert 'viewModel.retargetFlashQueueItem(old, destination, allowReplace = collisions.isNotEmpty())' in main
 assert 'pendingQueueSources[target] != generation' in vm
 assert 'generation != quickSourceGeneration' in vm
