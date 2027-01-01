@@ -1,0 +1,21 @@
+package ru.forum.adbfastboottool
+
+import android.util.Base64
+import java.io.File
+import java.util.zip.GZIPInputStream
+
+/** Compressed synthetic fixtures built by tests/check_image_tools.py, no vendor data. */
+internal object ImageFixtures {
+    private fun write(path: File, data: String): File {
+        GZIPInputStream(Base64.decode(data, Base64.DEFAULT).inputStream()).use { input ->
+            path.outputStream().use { output -> input.copyTo(output) }
+        }
+        return path
+    }
+
+    fun superImage(dir: File) = write(File(dir, "super.img"),
+        "H4sIAAAAAAACA+3adzRWcRzH8UcoaT0NlTYNaQ+kjR40hcqKpDx5KiuPkaZoE00toT2UpgbaSSntlIa006BNmldH56jT+lN6v8753t/33Ht/53c/99y/7vmJRAAAAAAAoKRzkbg66QijnjglyTg1Ny5ter6zqZd6hkaIJPZlhHFCVnCqiZEkX1MkFolKFUwQ884AAAAAAAAAAAAAAChu2pj3NVQVxgChgiK17azbGaWbWQVbJ9qGKycn6JaLizeLCQ10CbeQGMn0FUSiiZkyy+yQnDCbKFsdtQlLdTNnOPhHR9n7aTVeZKCvr/t1i0DBoWBPgUwoJaFqCnVCKIWC9YTKK+wNhJL7y72lbo5Ov3tGhcJRsXD0lbo7e3j9eY5ikbkqRa7JivQqP6wh+sn95r84b1Okd5aOcPJx9f7r927wrRF/n1Lu4yn14rMEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgOJHoZSiknLpMiplVcuVr1CxkrhylarV1KrXqKleq3aduvXqN9DQbNiocROtptrNmrdo2ap1m7bt2uvo6nXQ79ipc5eu3bobGBr1kBibmPbs1btP335m/c0tLAcMHGRlbWNrN9jeYYjjUKdhw52lI1xkI0eNdnVz9/Ac4yX39vH1G+s/bvyEiZMmB0wJDJo6bfqMmbNmB4fMCQ2bO2/+goWLwhcvWbpsecSKyKjolatWr1m7bv2GjZtiNm+J3bpt+46du+J279m7Lz4hcf+Bg4cOHzl6LOl48omTKadOp545e+78hYuXLqdduZp+7fqNmxm3Mm/fuXvv/oOHj7IeP3n6LDvn+YuXr16/eZub9y7//YePnz6Tn/zkJz/5yU9+8pOf/OQnP/nJ/z/k9wUAAAAAACUeGyAAAAAAACj55AAAAAAAoMTjDwgAAAAAAAAAAAAAAP++Lxut9msAAAEA")
+
+    fun payload(dir: File) = write(File(dir, "payload.bin"),
+        "H4sIAAAAAAACA+3Y+VtUVRgH8DPDnZUZZhi2QbbLNsgmCCIKCJxzUSQgFyRkEUYWWYWLYApKTEqGSooiSUo5BgoqqCiWKQXplIRopGSYmGMORAp0DTAUkOaJ3/EP6L4/nPOc53m/5z2fXw+xCUaCmWLObAyBdsGkCjzjBIOPJebk5PvIuAoFQ4IPX3FqHCnqvw39TY4N3goZc8trTe3csDVa2BFcx7aIi0FuXCAG2iTC28e6Flisub+qzswgO9tpsilcf6hkd91ZScb+YeGLwecVHpi2lYG8uFyxApemIby824F7xLhTR/Cwp86ylfR3vVFQ+ron0+NVPdUe23+YqQ3oiBnalamNCbls8QAuBdojQ8zISOBjyfmJOT72XAUueeNo5K4NadMHWAgvFp68ydTf12CzK1z2KGpjIRneVnnuhGW75PEp05TYg9Uzz8xLT80GDKYOxmJzuDy+rkCoJxLrSwwMjYxNpKZzzMwtLK1waxtbO3uZw1xHJ2cX13lu7vM9PBd4LfRetNjH12+Jf0AgRETQ0mXBy0PeCg0Lf3vFylWrI9ZEvhO1NjomNm5dfIJ8fWJScsqG1LT0jMysjdk5ZO6mvPzN727ZWlC4bXvRe8WK93fsLPlg14elu/fsLfto3/7yAwcrDlV+fLjqkyNHqz/97Jjy+Oc1tSdO1tWfOn2mofHsufNNFy42X/riy8tfXbna8vU3rW3fXruu+u77G+0/dNzsvHX7x66f7tzt/vneLz33f33Q+/C3R+rHvz/R9PX/MfDn02eDQ8N/Uc//Hhkde/HP+MtXE5NTr6dpP+2n/bSf9tN+2k/7aT/tp/20n/bT/v+Df8q7cG0MAFj/veZlTGDNMAYA5Lv11aitpsHcdcA6Z6L1dU1TfN94wIXTssjxNBKSRnprljfmaiqdpi5tHn1CjD69JwJgSHTnTLzTfVfACFIEau/g5mcXNalSJ/77fMGiY1BM2uL5MFoWEd3xsssRAM70G6tLJ16btWtjuAMDMEtJ5KAK8BSzdPDcQRjA2mbpwKqADDDls42JjAwMm/UOAEQDgQgTu+/ADAPUOzFzawaPuxJdk1qNE8hcTJViQTbQgKtcilz0yTIs2RaacdXByE+fKsdK7KAtDw9BYRLyEFZrD5158lAUJ6GqMJUMevKU4SjLgKzGNA7Ql6degbYbUEoWNhcSfHwVKjMka1l2jjCUL49A1YZUPSvICUbwlZGowYhsYCU7w1i+Ogq1GFHnWSUuMEkXj0adxmQzq9YVZurKY1GvMXWZpZoH83SV69CgCdnC0rjBbbrqBDRpQrWxMXe4U4CvJwRSUsW2mw/3CuRJhLmUamcHecAKgTKFcDElO9nJnvCoQJ1K+JlSXeySBbBGiKcTYXPIbnatFzwjlGcScXOoHrZqIbwoVG4ksszIXrbGG14VqnOI7WaUmoMtgtf18FyizJzUcOwWw5t68jyi2pwa4AT5wLt6ys1EgwU5yEn2hQ/01FuIFguK4pT4wScivIDotCRHObVL4DORfBvRa0mNc1T+cESkLCIGrchJjiYATojUxcTkPM0e8rh15Yhy9b+I5mphIRQAAA==")
+}

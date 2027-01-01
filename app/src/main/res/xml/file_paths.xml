@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only filtered, temporary copies are eligible for ACTION_SEND. -->
+    <cache-path
+        name="nekoflash_sanitized_shares"
+        path="shared-logs/" />
+</paths>

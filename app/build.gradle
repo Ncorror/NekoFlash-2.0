@@ -1,0 +1,246 @@
+plugins {
+    id('com.android.application')
+    id('org.jetbrains.kotlin.android')
+}
+
+def releaseKeystorePath = System.getenv("NEKOFLASH_RELEASE_STORE_FILE") ?: System.getenv("NEKOFLASH_KEYSTORE_PATH")
+def releaseStorePassword = System.getenv("NEKOFLASH_RELEASE_STORE_PASSWORD") ?: System.getenv("NEKOFLASH_STORE_PASSWORD")
+def releaseKeyAlias = System.getenv("NEKOFLASH_RELEASE_KEY_ALIAS") ?: System.getenv("NEKOFLASH_KEY_ALIAS")
+def releaseKeyPassword = System.getenv("NEKOFLASH_RELEASE_KEY_PASSWORD") ?: System.getenv("NEKOFLASH_KEY_PASSWORD")
+def releaseSigningReady = [
+        releaseKeystorePath,
+        releaseStorePassword,
+        releaseKeyAlias,
+        releaseKeyPassword
+].every { value -> value != null && !value.trim().isEmpty() } &&
+        file(releaseKeystorePath ?: "__missing_keystore__").isFile()
+
+// Number DEV builds within the build workflow, independently of signed releases.
+// A retry has a distinct label, but still represents the same source revision.
+def devNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: System.getenv('NEKOFLASH_BUILD_NUMBER') ?: '').trim()
+def devAttempt = (System.getenv('GITHUB_RUN_ATTEMPT') ?: '1').trim()
+if (devNumber && (!(devNumber ==~ /[1-9][0-9]*/) || !(devAttempt ==~ /[1-9][0-9]*/) ||
+        devNumber.toBigInteger() > 2099000000)) {
+    throw new GradleException('Invalid DEV build number or attempt')
+}
+
+// Only debug builds of the inline-terminal experiment get the isolated identity.
+def enginePreview = System.getenv('NEKOFLASH_ENGINE_PREVIEW') == 'true' ||
+        providers.gradleProperty('enginePreview').orNull == 'true'
+def terminalPreview = System.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' ||
+        providers.gradleProperty('terminalPreview').orNull == 'true'
+
+android {
+    namespace = 'ru.forum.adbfastboottool'
+    compileSdk = 36
+    ndkVersion = '27.2.12479018'
+
+    if (enginePreview) sourceSets.debug.res.srcDir('src/enginePreview/res')
+    else if (terminalPreview) sourceSets.debug.res.srcDir('src/terminalPreview/res')
+    sourceSets.main.jniLibs.srcDir(rootProject.file('build/filesystem-tools/jniLibs'))
+    sourceSets.main.assets.srcDir(rootProject.file('build/filesystem-tools/assets'))
+    sourceSets.main.jniLibs.srcDir(rootProject.file('build/terminal-tools/jniLibs'))
+    sourceSets.main.assets.srcDir(rootProject.file('build/terminal-tools/assets'))
+    packaging {
+        resources {
+            // Bouncy Castle modules include byte-identical copies of this license.
+            pickFirsts.add('META-INF/LICENSE.md')
+        }
+        jniLibs {
+            // PIE generators must be executable from PackageManager's read-only nativeLibraryDir.
+            useLegacyPackaging = true
+        }
+    }
+
+    // AGP 8.x по умолчанию НЕ генерирует BuildConfig — включаем явно,
+    // т.к. код использует BuildConfig.VERSION_NAME / VERSION_CODE / DEBUG.
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            // Record the executing test before a fatal background-worker exit.
+            // This changes reporting only; all test tasks remain mandatory.
+            testLogging {
+                events 'started', 'failed', 'skipped'
+                exceptionFormat 'full'
+                showStandardStreams = true
+            }
+            // Robolectric downloads instrumented Android SDK jars at test runtime.
+            // Use Google's Maven Central mirror to avoid HTTP 429 responses from
+            // repo.maven.apache.org on shared CI runners.
+            systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2/'
+            systemProperty 'robolectric.dependency.repo.id', 'google-maven-central'
+            jvmArgs += [
+                '--add-opens=java.base/java.lang=ALL-UNNAMED',
+                '--add-opens=java.base/java.util=ALL-UNNAMED',
+                '--add-opens=java.base/java.io=ALL-UNNAMED',
+                '--add-opens=java.base/java.net=ALL-UNNAMED',
+                '--add-opens=java.base/java.security=ALL-UNNAMED',
+                '--add-opens=java.base/java.text=ALL-UNNAMED',
+                '--add-opens=java.base/jdk.internal.access=ALL-UNNAMED',
+                '--add-opens=java.desktop/java.awt.font=ALL-UNNAMED',
+                '--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED'
+            ]
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    defaultConfig {
+        applicationId = "ru.forum.adbfastboottool"
+        minSdk = 26
+        targetSdk = 34
+        testInstrumentationRunner = 'ru.forum.adbfastboottool.NekoFlashAndroidTestRunner'
+        versionCode = 240
+        versionName = "6.0.0-beta2"
+        def buildCommit = (System.getenv("GITHUB_SHA") ?: System.getenv("NEKOFLASH_BUILD_COMMIT") ?: "local").trim()
+        def buildRunId = (System.getenv("GITHUB_RUN_ID") ?: System.getenv("NEKOFLASH_BUILD_RUN_ID") ?: "local").trim()
+        buildConfigField("String", "BUILD_COMMIT", "\"${buildCommit.replace('\\', '_').replace('\"', '_')}\"")
+        buildConfigField("String", "BUILD_RUN_ID", "\"${buildRunId.replace('\\', '_').replace('\"', '_')}\"")
+        // androidTest also inherits this field, but its own BuildConfig has no VERSION_NAME.
+        buildConfigField("String", "BUILD_ID", "ru.forum.adbfastboottool.BuildConfig.VERSION_NAME + \"+${buildCommit.take(12)}.${buildRunId}\"")
+        externalNativeBuild {
+            cmake {
+                cppFlags("-std=c++17 -Wall -Wextra -Werror")
+            }
+        }
+    }
+
+    signingConfigs {
+        if (releaseSigningReady) {
+            release {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Production release signing requires all four NEKOFLASH_* variables.
+            // Unsigned release packaging is blocked below before task execution.
+            if (releaseSigningReady) {
+                signingConfig = signingConfigs.release
+            }
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles(getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro')
+        }
+        debug {
+            // DEV builds coexist with the original signed NekoFlash package.
+            // Never require uninstalling the user's proven release version for UI smoke tests.
+            applicationIdSuffix = ".dev" + (enginePreview ? ".engine" : terminalPreview ? ".terminal" : "")
+            if (devNumber) {
+                def retry = devAttempt == '1' ? '' : "-r${devAttempt}"
+                versionNameSuffix = ".${devNumber}${retry}-dev"
+            } else {
+                versionNameSuffix = "-dev"
+            }
+            minifyEnabled = false
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // targetSdk 35/36 changes window/insets and other runtime behavior. Keep the
+    // proven API 34 behavior until a dedicated device-validation migration.
+    lint {
+        lintConfig = file("../lint.xml")
+        disable('OldTargetApi')
+    }
+}
+
+apply from: 'launcher-palette.gradle'
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        if (devNumber) {
+            variant.outputs.each { output ->
+                output.versionCode.set(1000000 + devNumber.toInteger())
+            }
+        }
+    }
+    onVariants(selector().all()) { variant ->
+        variant.sources.res.addGeneratedSourceDirectory(launcherPaletteTask, { it.outputDirectory })
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget("17")
+    }
+}
+
+dependencies {
+    androidTestImplementation('androidx.test:runner:1.6.2')
+    androidTestImplementation('androidx.test.ext:junit:1.2.1')
+    testImplementation('junit:junit:4.13.2')
+    testImplementation('org.robolectric:robolectric:4.17')
+    implementation('androidx.core:core-ktx:1.17.0')
+    implementation('androidx.appcompat:appcompat:1.7.1')
+    implementation('androidx.activity:activity-ktx:1.13.0')
+    implementation('androidx.recyclerview:recyclerview:1.4.0')
+    implementation('com.google.android.material:material:1.14.0')
+    implementation('com.github.rhythmcache:adb-kt:1.0.13')
+
+    // Keep the four wireless ADB runtime components on the same patched release.
+    constraints {
+        ['bcprov', 'bcpkix', 'bcutil', 'bctls'].each { module ->
+            implementation("org.bouncycastle:${module}-jdk18on:1.87")
+        }
+    }
+
+    // ViewModel + LiveData
+    implementation('androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0')
+    implementation('androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.0')
+    implementation('androidx.lifecycle:lifecycle-livedata-ktx:2.11.0')
+    implementation('androidx.lifecycle:lifecycle-runtime-ktx:2.11.0')
+
+    // Корутины
+    implementation('org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0')
+
+    // Palette API — динамическое извлечение цветов из bg_welcome.jpg
+    implementation('androidx.palette:palette-ktx:1.0.0')
+}
+
+def buildFilesystemTools = tasks.register('buildFilesystemTools', Exec) {
+    workingDir(rootProject.projectDir)
+    commandLine('python3', rootProject.file('scripts/build_filesystem_tools.py'),
+        '--ndk', new File(android.sdkDirectory, "ndk/${android.ndkVersion}"))
+}
+def buildTerminalTools = tasks.register('buildTerminalTools', Exec) {
+    workingDir(rootProject.projectDir)
+    commandLine('python3', rootProject.file('scripts/build_terminal_tools.py'))
+}
+tasks.named('preBuild').configure { dependsOn(buildFilesystemTools) }
+tasks.named('preBuild').configure { dependsOn(buildTerminalTools) }
+
+
+// Production invariant: a release package must never be emitted unsigned.
+// Debug/lint tasks remain usable without the release key.
+gradle.taskGraph.whenReady { graph ->
+    def releasePackagingRequested =
+            graph.hasTask("${project.path}:assembleRelease") ||
+            graph.hasTask("${project.path}:packageRelease") ||
+            graph.hasTask("${project.path}:bundleRelease")
+
+    if (releasePackagingRequested && !releaseSigningReady) {
+        throw new GradleException(
+                "Release packaging requires the permanent NekoFlash signing key. " +
+                "Set NEKOFLASH_RELEASE_STORE_FILE, NEKOFLASH_RELEASE_STORE_PASSWORD, " +
+                "NEKOFLASH_RELEASE_KEY_ALIAS and NEKOFLASH_RELEASE_KEY_PASSWORD. " +
+                "Unsigned production artifacts are forbidden."
+        )
+    }
+}

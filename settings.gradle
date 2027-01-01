@@ -1,0 +1,35 @@
+pluginManagement {
+    buildscript {
+        repositories {
+            google()
+        }
+        dependencies {
+            // The Wireless debugging dependency was compiled with Kotlin 2.4.
+            classpath('com.android.tools:r8:9.1.31')
+        }
+    }
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        // Resolve only the two wireless ADB modules here, regardless of repository order.
+        exclusiveContent {
+            forRepository {
+                maven { url = uri('https://jitpack.io') }
+            }
+            filter {
+                includeModule('com.github.rhythmcache', 'adb-kt')
+                includeModule('com.github.rhythmcache', 'spake2-kt')
+            }
+        }
+    }
+}
+rootProject.name = "NekoFlash"
+include(':app')

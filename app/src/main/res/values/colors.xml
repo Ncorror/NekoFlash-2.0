@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#080D13</color>
+
+    <!-- NekoFlash V6 — restrained cyber-dark palette -->
+    <color name="bg_base">#080D13</color>
+    <color name="bg_card">#121A24</color>
+    <color name="bg_elevated">#192431</color>
+    <color name="bg_console">#080D13</color>
+    <color name="bg_header">#0D141D</color>
+
+    <color name="stroke">#324052</color>
+    <color name="text_primary">#F3F6FA</color>
+    <color name="text_secondary">#AEB8C5</color>
+    <color name="text_muted">#94A1B3</color>
+
+    <color name="accent">#E9782B</color>
+    <color name="accent_pressed">#CC5D18</color>
+    <color name="accent_soft">#F1A56D</color>
+    <color name="on_accent">#0A0D12</color>
+    <color name="log_success">#68C979</color>
+    <color name="log_warning">#DCAA58</color>
+    <color name="log_error">#E06C75</color>
+    <color name="log_hint">#F2B766</color>
+    <color name="log_command">#E98B49</color>
+    <color name="log_system">#98A8BD</color>
+    <color name="log_info">#9FAAB6</color>
+    <color name="log_local_output">#82CAD5</color>
+    <color name="log_transport">#72C8D8</color>
+    <color name="log_fastboot">#BBA5E8</color>
+    <color name="log_file">#8FD2AD</color>
+    <color name="log_data">#8DB9ED</color>
+    <color name="log_operation">#C9A6DF</color>
+    <color name="log_inventory">#79CFC1</color>
+
+    <color name="welcome_text_primary">#F3F6FA</color>
+    <color name="welcome_text_secondary">#AEB8C5</color>
+    <color name="error_action_background">#32171A</color>
+    <color name="recovery_action_background">#263A20</color>
+    <color name="recovery_action_stroke">#4E7A43</color>
+    <color name="manual_target_background">#2A2115</color>
+    <color name="manual_target_stroke">#6C522C</color>
+    <color name="manual_target_text">#F2C98B</color>
+    <color name="reboot_mode_background">#2A1C10</color>
+    <color name="reboot_mode_stroke">#5A3A1E</color>
+    <color name="reboot_mode_text">#F97316</color>
+    <color name="welcome_button_ink">#211309</color>
+</resources>
