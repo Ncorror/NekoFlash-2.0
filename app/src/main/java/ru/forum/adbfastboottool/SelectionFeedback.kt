@@ -19,7 +19,7 @@ internal fun TextView.selectionFeedback(
     group.visibility = block
     visibility = block
     heading.visibility = if (problem) View.VISIBLE else View.GONE
-    if (text.toString() != detail.orEmpty().toString()) text = detail
+    if (text.toString() != detail?.toString().orEmpty()) text = detail
     if (problem) {
         val label = context.getString(requireNotNull(title))
         val caption = if (rejectedName == null) label else context.getString(R.string.selection_named, label, rejectedName)

@@ -216,7 +216,6 @@ internal class SparsePanel(
         val directory = tool.extract && chosen.size > 1
         val valid = (if (directory) name.isNotEmpty() && !name.startsWith('.') else name.length > 4 && name.endsWith(".img", true)) &&
             name == WorkspaceImportNaming.sanitizeImportedFileName(name)
-        output.error = if (valid || name.isEmpty()) null else activity.getString(if (directory) R.string.image_bad_folder else R.string.sparse_bad_name)
         val needsPermission = !PermissionGate.hasStorage(activity)
         val insufficient = tool != ImageTool.ENCODE && available?.let { it < expanded } == true
         convert.isEnabled = !fileOutstanding && !treeOutstanding && expanded > 0 && valid && !insufficient && (writable || needsPermission)
@@ -227,6 +226,8 @@ internal class SparsePanel(
         })
         convert.alpha = if (convert.isEnabled) 1f else 0.55f
         val issue = when {
+            !hasResult -> null
+            !valid -> if (directory) R.string.image_bad_folder else R.string.sparse_bad_name
             insufficient -> if (tool.extract) R.string.image_space else R.string.sparse_space
             !needsPermission && !writable && spaceChecked -> R.string.sparse_folder_error
             else -> null

@@ -156,7 +156,7 @@ internal class MassFlashQueueUi(
         heading.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_mass_header)
             else context.getString(R.string.flash_rev7_queue_count, draft.items.size)
         preview.isVisible = !draft.isEmpty
-        clear.isVisible = !draft.isEmpty || sources.pending.isNotEmpty() || pickerOutstanding
+        clear.isVisible = !draft.isEmpty || sources.pending.isNotEmpty() || pickerOutstanding || sources.error != null
         clear.isEnabled = !busy
         canStartPicker = !busy && sources.pending.isEmpty()
         setPickerOutstanding(pickerOutstanding)
