@@ -545,6 +545,7 @@ class ForegroundServiceLifecycleTest {
     @Test fun serviceDestructionDefersActualDisconnectUntilBridgeCallbackReturns() {
         val session = DeviceSessionStore.get(app)
         val protocol = installSyntheticFastboot(session)
+        val owner = ReflectionHelpers.getField<ru.forum.adbfastboottool.device.DeviceSessionOwner<FastbootProtocol, AdbProtocol>>(session, "deviceSessions")
         val entered = CountDownLatch(1)
         val closing = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -580,7 +581,10 @@ class ForegroundServiceLifecycleTest {
                 assertTrue(task.serviceLost)
                 assertTrue(task.job.isCancelled)
                 assertFalse(task.finished.isCompleted)
-                assertSame(protocol, session.fastbootProtocol)
+                // Invalidated admission must not expose the old transport, but the owner
+                // must retain the physical handle until the blocked callback has drained.
+                assertNull(session.fastbootProtocol)
+                assertSame(protocol, owner.heldResources().fastboot)
                 assertTrue(protocol.isConnected)
                 val disconnect = requireNotNull(ReflectionHelpers.getField<Job?>(session, "connectionJob"))
                 assertFalse(disconnect.isCompleted)
@@ -589,6 +593,7 @@ class ForegroundServiceLifecycleTest {
                 runBlocking { withTimeout(5_000) { disconnect.join() } }
                 assertFalse(protocol.isConnected)
                 assertNull(session.fastbootProtocol)
+                assertNull(owner.heldResources().fastboot)
             }
         } finally {
             release.countDown()
