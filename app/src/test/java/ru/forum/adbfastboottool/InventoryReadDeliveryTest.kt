@@ -73,7 +73,11 @@ class InventoryReadDeliveryTest {
                     throw failure
                 }
             } catch (e: IllegalStateException) {
-                assertSame(failure, e)
+                // Coroutine debug stacktrace recovery may wrap the original in a copy.
+                // Verify both semantic identity and provenance without requiring
+                // the same outer Throwable object in all runtime modes.
+                assertEquals(failure.message, e.message)
+                assertTrue(generateSequence<Throwable>(e) { it.cause }.take(8).any { it === failure })
             }
         }
         service.join()
