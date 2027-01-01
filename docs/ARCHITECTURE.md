@@ -13,7 +13,7 @@ Status: experimental baseline, not a released architecture. 1 January 2027.
 
 ## Current ownership and dependency map
 
-The current single Android module contains all these components.
+The baseline Android module contains the physical adapters, UI and service. The inventory engine and the session/inventory device slice are separated as described below.
 
 | Area | Entry / dependencies | State owner and invariant |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ The corresponding existing tests and their strict CI checks are retained.
 | Settings, RU/EN, themes, accessibility, operation center, diagnostics | InterfacePolishAndroidTest, OperationCenterAndroidTest, OperationResultRestoreAndroidTest, check_i18n.py, check_docs.py | Keep UI/progress understandable and history/recovery safe; main thread free of heavy I/O. |
 | Native binaries and distribution | Pinned build scripts, host filesystem and TLS checks, installed tests, APK verification | Preserve four ABIs, notices and two corresponding-source archives with distributed APK; release path remains separately controlled. |
 
-## Target component boundaries (proposed, not yet implemented)
+## Component boundaries (incremental implementation)
 
 ```
 :app  ->  :engine, :device, :firmware
@@ -61,14 +61,17 @@ The corresponding existing tests and their strict CI checks are retained.
 
 ### First read-only pilot: shared inventory use case
 
-Pilot implementation: `:app -> :engine` only; no `:device` or `:firmware` module until a real slice justifies it. The existing source package is retained for compatibility while the Kotlin/JVM module owns `FastbootGetVarAllParser`, `FastbootPartitionInventory`, `FastbootPartitionProbePlanner`, `FastbootInventoryCollection` and `FastbootPartitionSizeCodec`. The transport adapter resolves typed read-only probe fields under the existing transaction lock. No transport, Android state, journal, storage or mutation executor is imported into this module. The partition-size codec replaces the existing identical hex parsing implementation; `max-download-size` / `max-fetch-size` are intentionally unchanged.
+First pilot (`8aed628f`): `:app -> :engine`, with inventory modeling/planning and the field-specific hex partition-size codec in pure Kotlin/JVM. The first pilot was accepted by [Experimental CI #3](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53190835224). No change to max-download-size/max-fetch-size, raw terminal Fastboot, transfer algorithms, or device-write paths.
 
-The explicit app terminal command `:inventory` reads the latest session-scoped manual GUI inventory only; it never sends a query, changes a device or replaces any raw Fastboot command. Unknown, incomplete, disconnected and cancelled outcomes are not positive authorization for any mutation. Existing source guards remain active; the preview workflow requires independent engine JUnit XML and the full app test suite, Lint, installed API26/API34 tests and package identity verification.
+Stage 2.2 implements a real third module; `:firmware` remains deferred until a separate working slice. The actual dependency DAG is `:app -> :engine`, `:app -> :device`, `:device -> :engine`. Both libraries are pure Kotlin/JVM: no Android SDK, native library, SAF, interface claim, or service lifetime is silently moved. Physical USB/OTG, Wi-Fi, JNI, ADB single-reader and Fastboot's transaction lock remain in the existing Android adapter, with the established draining protocol intact. This is a staged migration, not full transport extraction.
 
+The `DeviceSessionOwner` is the authoritative published transport slot. A binding has an opaque identity and a process-local generation; advance invalidates old admissions immediately while retaining old resources so the physical adapter can finish cancellation/JNI/worker drain. A new binding cannot replace a held resource. Exact bound identity is required for release; a delayed callback may not clear a replacement. Owner mutations and service launch use the same admission monitor. Wire-lock callbacks may read the immutable volatile state without acquiring that monitor. No I/O is added to the owner. Activity/UI state is a projection, not a second owner. The process-owned `DeviceSessionStore` still provides the same ViewModel to the Activity and service.
 
-Current GUI path: MainActivity (inventory action) → DeviceViewModel.refreshFastbootDiagnostics → FastbootProtocol.collectPartitionInventory → FastbootGetVarAllParser, FastbootPartitionProbePlanner, FastbootPartitionInventory. The explicit refresh uses `getvar:all` and at most 24 targeted probes within inventory, not as the total diagnostics transaction budget. No automatic inventory request on connect, rotate or re-enter.
+The GUI refresh and explicit local terminal `:inventory refresh` share the existing `DeviceViewModel.refreshFastbootDiagnostics`/service admission and `FastbootInventoryReader`, whose port exposes only diagnostics, inventory and local transport health. There is one service operation and one attempt per admitted refresh; competing refreshes are rejected as busy, not queued or replayed. Each read is pinned to the same lease and service Job, checked before and after I/O and at Main publication. `:inventory` only presents current cached evidence, no query; the raw Fastboot terminal route is unchanged. The explicit refresh uses `getvar:all` and at most 24 targeted probes within inventory, not as the total diagnostics transaction budget. No automatic inventory request on connect, rotate or re-enter. A wire OKAY does not prove complete device metadata or permission to write; partial/unavailable and transport loss are distinct from a completed read, and previous-session evidence is not current authorization.
 
-Existing terminal raw getvar is a different contract; it must not be silently replaced by the inventory path. A separate explicit read-only presentation of the shared snapshot can reuse the same use case without changing old raw output/exit behavior. Keep the field-specific `partitionBytes` codec distinct from transfer-capacity semantics; do not bring mutating command models into a read-only module.
+G2 contract boundary: use the existing service operation UUID for each admitted inventory attempt, retain the exact session lease and Job, and keep the service-owned completion, cancellation and ordered journal. The existing journal/recovery marks interrupted work as evidence; it does not automatically replay it. A future general coordinator must distinguish admission, running, cancellation requested, physical drain, device acknowledgement/rejection, verified postcondition, and unknown. Operation identity may span separately identified attempts only once durable per-attempt receipts and resume policy are defined. A command acknowledgement is not proof of write effect; unknown write outcomes must never automatically retry. No new journal, second coordinator or unused write interface is introduced in this read-only slice.
+
+The council compared a thin wrapper without ownership (rejected as no architectural improvement), the three-module read-only slice (chosen), and immediate wholesale transport/JNI/Android extraction (deferred due to tightly coupled locks, ABI packaging and parity risks). Future extraction should follow small, reversible vertical scenarios with one owner, not file-count targets.
 
 Gate before new operation work:
 
