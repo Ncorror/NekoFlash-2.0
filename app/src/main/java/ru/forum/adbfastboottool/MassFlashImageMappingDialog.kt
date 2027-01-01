@@ -144,7 +144,7 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
                     android.util.Log.w("MassFlash", "Mapping metadata unavailable", error)
                     content.removeAllViews()
                     content.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                    android.view.LayoutInflater.from(ctx).inflate(R.layout.selection_heading, content, true)
+                    layoutInflater.inflate(R.layout.selection_heading, content, true)
                     val detail = TextView(ctx)
                     content.addView(detail)
                     detail.selectionFeedback(getString(R.string.stage5_mass_read_error), R.string.selection_queue)

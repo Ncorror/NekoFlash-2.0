@@ -4307,7 +4307,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun beginOneShotImagePicker(request: OneShotImageReview.Request) {
         if (oneShotReview.pending != null || !flashTransportReady() || activeFlashSession() !== request.session) return
-        findViewById<TextView>(R.id.toolImageProblem).selectionFeedback(null)
         oneShotReview.pending = request
         runCatching { oneShotImageLauncher.launch(imageDocumentIntent()) }.onFailure {
             oneShotReview.reset()
@@ -4329,16 +4328,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showToolImageError(request: OneShotImageReview.Request, detail: String) {
-        if (request.partition == null) {
-            findViewById<TextView>(R.id.toolImageProblem).apply {
-                selectionFeedback(detail, R.string.selection_problem)
-                post { requestRectangleOnScreen(android.graphics.Rect(0, 0, width, height)) }
-            }
-        } else {
-            ConnectionUi(this).dialog().setMessage(detail).setPositiveButton(android.R.string.ok, null)
-                .showPanel(getString(R.string.selection_problem), R.drawable.ic_panel_warning)
-        }
+    private fun showToolImageError(detail: String) {
+        ConnectionUi(this).dialog().setMessage(detail).setPositiveButton(android.R.string.ok, null)
+            .showPanel(getString(R.string.selection_problem), R.drawable.ic_panel_warning)
     }
 
     private fun readOneShotImage(request: OneShotImageReview.Request, uri: Uri) {
@@ -4353,7 +4345,7 @@ class MainActivity : AppCompatActivity() {
             if (oneShotReview.pending === request) {
                 oneShotReview.reset()
                 viewModel.logFileOnly("SAF image metadata failed: ${error.javaClass.simpleName}")
-                showToolImageError(request, getString(R.string.saf_image_read_failed))
+                showToolImageError(getString(R.string.saf_image_read_failed))
             }
         }) { metadata, _ ->
             val name = WorkspaceImportNaming.sourceDisplayName(metadata.name ?: getString(R.string.rev13_unnamed_image))
@@ -4403,7 +4395,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     viewModel.logFileOnly("SAF image review: ${error.javaClass.simpleName}: ${error.message}")
-                    if (oneShotReview.pending === request && stillCurrent()) showToolImageError(request,
+                    if (oneShotReview.pending === request && stillCurrent()) showToolImageError(
                         getString(R.string.rev24_source_unavailable, name,
                             error.localizedMessage ?: error.javaClass.simpleName))
                 } finally {

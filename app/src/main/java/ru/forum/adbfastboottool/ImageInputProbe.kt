@@ -49,7 +49,7 @@ internal object ImageInputProbe {
             val aligned = bytes != null && bytes > 0 && bytes % 4096L == 0L
             val boot = have(8) && String(prefix, 0, 8, Charsets.US_ASCII) in listOf("ANDROID!", "VNDRBOOT")
             if (aligned && boot) throw Mismatch(R.string.selection_raw, ImageTool.ENCODE)
-            if (aligned && bytes != null && bytes >= 4100 && have(4100) && data.getInt(4096) == 0x616c4467)
+            if (aligned && bytes >= 4100 && have(4100) && data.getInt(4096) == 0x616c4467)
                 throw Mismatch(R.string.selection_super, ImageTool.SUPER)
             if (aligned) have(1082)
             val ext = used >= 1082 && (data.getShort(1080).toInt() and 0xffff) == 0xef53 &&
