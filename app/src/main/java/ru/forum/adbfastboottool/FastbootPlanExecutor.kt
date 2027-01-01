@@ -7,6 +7,7 @@ internal interface FastbootPlanPort {
     fun getVar(name: String): String?
     fun downloadLimitBytes(): Long? = FastbootGetVarAllParser.parseSizeValue(getVar("max-download-size"))
     fun targets(partition: String, slot: String?): List<String>
+    fun destructiveTargets(partition: String, slot: String?): List<String>
     fun command(command: String): Boolean
     fun flash(partition: String, source: PreparedFlashSource)
     fun download(file: File, command: String)
@@ -96,6 +97,11 @@ internal class FastbootPlanExecutor(
         require(it.isNotEmpty()) { "No target for $partition" }
     }
 
+    private fun destructiveTargets(partition: String, slot: String?) =
+        port.destructiveTargets(partition, slot ?: plannedActive).also {
+            require(it.isNotEmpty()) { "Unconfirmed target for $partition" }
+        }
+
     private fun prepare(step: FastbootExecutionStep): List<Prepared> = when (step) {
         is FastbootExecutionStep.Raw -> listOf(command(step.command))
         is FastbootExecutionStep.SetActive -> {
@@ -142,7 +148,11 @@ internal class FastbootPlanExecutor(
             }
         }
         is FastbootExecutionStep.Flash -> targets(step.partition, step.slot).map { flash(it, step.file) }
-        is FastbootExecutionStep.PartitionCommand -> targets(step.partition, step.slot).map { command("${step.prefix}:$it") }
+        is FastbootExecutionStep.PartitionCommand -> {
+            val names = if (step.prefix == "erase") destructiveTargets(step.partition, step.slot)
+                else targets(step.partition, step.slot)
+            names.map { command("${step.prefix}:$it") }
+        }
         is FastbootExecutionStep.Download -> listOf(Prepared(step.command, step.file) { port.download(step.file, step.command) })
         is FastbootExecutionStep.Fetch -> {
             val target = targets(step.partition, step.slot).singleOrNull()
@@ -150,7 +160,7 @@ internal class FastbootPlanExecutor(
             listOf(Prepared("fetch $target") { port.fetch(target, step.file) })
         }
         is FastbootExecutionStep.Inspect -> listOf(Prepared("inspect ${step.partition}") { port.inspect(step.partition) })
-        is FastbootExecutionStep.Format -> targets(step.partition, step.slot).map { target ->
+        is FastbootExecutionStep.Format -> destructiveTargets(step.partition, step.slot).map { target ->
             if (target == "userdata") {
                 log(
                     "ℹ️ format userdata recreates only /data. It does not reset separate /metadata " +

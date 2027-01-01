@@ -4040,6 +4040,9 @@ class MainActivity : AppCompatActivity() {
             }
             quickExecute.isEnabled = canReviewQuick() && reviewing?.isActive != true
             findViewById<View>(R.id.btnToolBoot).isEnabled = flashTransportReady()
+            val toolsReady = flashTransportReady() && reviewing?.isActive != true
+            findViewById<View>(R.id.btnToolErase).isEnabled = toolsReady
+            findViewById<View>(R.id.btnToolFormat).isEnabled = toolsReady
 
             rebootButtons.forEach { button ->
                 button.isEnabled = flashTransportReady() && reviewing?.isActive != true
@@ -4203,27 +4206,42 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnToolInventory).setOnClickListener {
             viewModel.refreshFastbootDiagnostics()
         }
-        findViewById<View>(R.id.btnToolErase).setOnClickListener {
-            toolPartition(R.id.edToolPartition)?.let { partition ->
-                reviewProfessionalOperation(
-                    ProfessionalOperationReviewPolicy.Action.ERASE,
-                    partition,
-                ) {
-                    autoShowGuiOperation = true
-                    viewModel.runFastbootPartitionCommand("erase", partition)
+        fun reviewTool(action: ProfessionalOperationReviewPolicy.Action) {
+            val partition = toolPartition(R.id.edToolPartition) ?: return
+            val proto = activeFlashSession() ?: return changed()
+            fun current() = !isFinishing && !isDestroyed && flashTransportReady() &&
+                activeFlashSession() === proto &&
+                findViewById<EditText>(R.id.edToolPartition).text.toString().trim() == partition
+            review {
+                val receipt = viewModel.previewToolTargets(proto, partition)
+                if (!current()) return@review changed()
+                if (receipt == null) {
+                    Toast.makeText(this@MainActivity, R.string.flash_target_unconfirmed, Toast.LENGTH_LONG).show()
+                    return@review
+                }
+                reviewProfessionalOperation(action, receipt.targets.joinToString(", ")) {
+                    if (!current()) changed() else review confirm@{
+                        val fresh = viewModel.previewToolTargets(proto, partition)
+                        if (!current() || fresh == null || !receipt.matches(proto, fresh.targets)) {
+                            changed()
+                            return@confirm
+                        }
+                        val step = when (action) {
+                            ProfessionalOperationReviewPolicy.Action.ERASE -> FastbootExecutionStep.PartitionCommand("erase", partition, null)
+                            ProfessionalOperationReviewPolicy.Action.FORMAT -> FastbootExecutionStep.Format(partition)
+                            else -> error("Unsupported tool action")
+                        }
+                        autoShowGuiOperation = true
+                        viewModel.runFastbootTerminalPlan(listOf(step), reviewed = receipt)
+                    }
                 }
             }
         }
+        findViewById<View>(R.id.btnToolErase).setOnClickListener {
+            reviewTool(ProfessionalOperationReviewPolicy.Action.ERASE)
+        }
         findViewById<View>(R.id.btnToolFormat).setOnClickListener {
-            toolPartition(R.id.edToolPartition)?.let { partition ->
-                reviewProfessionalOperation(
-                    ProfessionalOperationReviewPolicy.Action.FORMAT,
-                    partition,
-                ) {
-                    autoShowGuiOperation = true
-                    viewModel.runFastbootTerminalPlan(listOf(FastbootExecutionStep.Format(partition)))
-                }
-            }
+            reviewTool(ProfessionalOperationReviewPolicy.Action.FORMAT)
         }
         findViewById<View>(R.id.btnToolBoot).setOnClickListener {
             activeFlashSession()?.let { beginOneShotImagePicker(OneShotImageReview.Request(it, null, null)) }
@@ -5093,7 +5111,7 @@ class MainActivity : AppCompatActivity() {
 
         hideRestoredTerminalResultOnColdLaunch = false
         // Show a newly detected interruption once, without replay or reopening a dialog.
-        if (progress != null && viewModel.takeRestartNotice(progress)) return
+        if (progress == null || !viewModel.wasRestored(progress) || viewModel.takeRestartNotice(progress)) return
 
         // Hide the old on-screen result only. DeviceViewModel retains the exact
         // persisted VERIFY_PENDING/SUCCESS/FAILURE and unmodified diagnostic logs.

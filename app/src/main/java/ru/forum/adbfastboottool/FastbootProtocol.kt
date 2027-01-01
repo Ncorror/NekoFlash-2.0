@@ -857,7 +857,7 @@ class FastbootProtocol(
         }
     }
 
-    internal fun resolveScriptEraseTargets(partition: String, slot: String?): List<String>? =
+    internal fun resolveDestructiveTargets(partition: String, slot: String?): List<String>? =
         resolveSlotPartitionTargets(partition, slot, erase = true)
 
     fun resolveSlotPartitionTargets(partition: String, slotOverride: String? = null): List<String>? =
