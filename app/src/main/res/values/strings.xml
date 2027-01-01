@@ -360,7 +360,7 @@
     </string-array>
     <string name="terminal_inventory_incomplete">The partition list is incomplete or contains inconsistent values. Inspect the cached entries and warnings before choosing a target.</string>
     <string name="terminal_inventory_stale">The previous inventory is not valid for this connection. Run :inventory refresh to read it again.</string>
-    <string name="terminal_inventory_refreshed">Inventory received: %1$d partitions. Run :inventory to view it.</string>
+    <string name="terminal_inventory_refreshed">Inventory received. Partition count: %1$d. Run :inventory to view it.</string>
     <string name="terminal_inventory_more">Not shown: %1$d</string>
     <string name="terminal_inventory_offline">No connected Fastboot session. The inventory was not queried.</string>
     <string name="terminal_inventory_not_read">No cached inventory for this session. Use Refresh inventory or run :inventory refresh.</string>
