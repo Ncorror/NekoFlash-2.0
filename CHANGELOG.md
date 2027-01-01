@@ -6,6 +6,13 @@
 
 </div>
 
+## 6.0.0-beta2 — 1 January 2027
+
+- Fastboot now reads partition sizes consistently in device information and backups, including hexadecimal values without a `0x` prefix.
+- Erase and format show the target partition and stop if the connection or slot changes after confirmation.
+- OTA extraction checks both operation data and the final partition when their SHA-256 hashes are provided. Listing a payload reads metadata only.
+- Startup recovery reads the operation journal in the background and keeps newer errors visible.
+
 ## 6.0.0-beta1 — 31 December 2026
 
 - Run independent terminal sessions and resume eligible ADB downloads from a saved checkpoint.
