@@ -1,0 +1,366 @@
+# Generated from build.yml by tests/check_experimental_ci.py --write
+# Preview-only CI. No release credentials, tags, publishing or deployment.
+name: Experimental Android CI
+
+on:
+  push:
+    branches: [ "experimental/gldpsnfci11503" ]
+
+concurrency:
+  group: experimental-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEV_PACKAGE: ru.forum.adbfastboottool.dev.engine
+  NEKOFLASH_ENGINE_PREVIEW: 'true'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Verify Gradle Wrapper checkout
+        run: |
+          set -euo pipefail
+          test -s gradle/wrapper/gradle-wrapper.jar
+          test -s gradle/wrapper/gradle-wrapper.properties
+          git ls-files --error-unmatch gradle/wrapper/gradle-wrapper.jar >/dev/null
+          echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check -
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+
+      - name: Make scripts executable
+        run: |
+          chmod +x gradlew
+          chmod +x scripts/*.sh 2>/dev/null || true
+
+      - name: Print Gradle version
+        run: ./gradlew --version
+
+      - name: Verify repository security gates
+        run: |
+          python3 tests/check_repository_security.py
+          python3 tests/check_branch_cleanup.py
+          python3 tests/check_experimental_ci.py
+
+      - name: REV27 structural and source-guard tests
+        run: |
+          python3 tests/check_rev27.py
+          python3 tests/check_stage5_forms.py
+          python3 tests/check_terminal_welcome.py
+          python3 tests/check_i18n.py
+          python3 tests/check_docs.py
+          python3 tests/check_tester_kit.py
+          python3 tests/check_diagnostic_zip_verifier.py
+
+      - name: Record resolved release dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="nekoflash-release-dependencies.txt"
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain | tee "$report"
+          if grep -Eq ' FAILED[[:space:]]*$' "$report"; then
+            echo "::error::Release runtime graph has unresolved dependencies"
+            exit 1
+          fi
+
+      - name: Native transfer deadline regression tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined tests/native_transfer_deadline_test.cpp -o /tmp/native-deadline-test
+          /tmp/native-deadline-test
+
+      - name: Install filesystem integration-test tools
+        run: |
+          bash scripts/ci-install-filesystem-deps.sh e2fsprogs f2fs-tools autoconf automake libtool pkg-config
+
+      - name: Build pinned Android filesystem generators
+        timeout-minutes: 20
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          python3 scripts/build_filesystem_tools.py --ndk "$ANDROID_HOME/ndk/27.2.12479018"
+
+      - name: Build and verify pinned terminal tools on all ABIs
+        timeout-minutes: 35
+        run: python3 scripts/build_terminal_tools.py
+
+      - name: Independent P1 verification on host
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/check_p1_qa_lpunpack.py
+          python3 tests/check_p1_qa_release.py
+          QA_BIN="$(mktemp -d)"
+          trap 'rm -rf "$QA_BIN"' EXIT
+          ln -s "$PWD/build/terminal-tools/jniLibs/x86_64/libneko_busybox.so" "$QA_BIN/busybox"
+          python3 tests/check_p1_qa_wget.py --trust-env NEKO_TLS_CA_FILE -- "$QA_BIN/busybox" wget
+
+      - name: Kotlin JVM queue and diagnostic regression tests
+        timeout-minutes: 15
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
+
+      - name: Android lint
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          ./gradlew :app:lintDebug \
+            --no-daemon \
+            --stacktrace \
+            --warning-mode all \
+            --console=plain 2>&1 | tee lint_log.txt
+
+      - name: Build Debug APK
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            --warning-mode all \
+            --console=plain 2>&1 | tee debug_build_log.txt
+
+      - name: Verify APK filesystem executables and build instrumentation APK
+        run: |
+          python3 tests/check_filesystem_apk.py app/build/outputs/apk/debug/app-debug.apk
+          ./gradlew :app:assembleDebugAndroidTest --no-daemon --console=plain
+          python3 tests/check_experimental_apk_identity.py app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+      - name: Upload instrumentation APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NekoFlash-${{ github.sha }}-android-test
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summarize test and lint reports
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from collections import Counter
+          from xml.etree import ElementTree as ET
+          results = list(Path('app/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          assert results, 'JUnit reports missing'
+          totals = Counter()
+          for report in results:
+              suite = ET.parse(report).getroot()
+              totals.update({key: int(suite.get(key, '0')) for key in ('tests', 'failures', 'errors', 'skipped')})
+          print('JUnit summary:', dict(totals))
+          lint = ET.parse('app/build/reports/lint-results-debug.xml').getroot()
+          print('Lint severities:', dict(Counter(issue.get('severity') for issue in lint.findall('issue'))))
+          print('Lint issue types:', dict(Counter(issue.get('id') for issue in lint.findall('issue'))))
+          for issue in lint.findall('issue'):
+              if issue.get('severity') not in ('Warning', 'Error', 'Fatal'):
+                  continue
+              locations = issue.findall('location')
+              loc = locations[0] if locations else None
+              path = loc.get('file', '?') if loc is not None else '?'
+              line = loc.get('line', '?') if loc is not None else '?'
+              print(f"LINT DETAIL: {issue.get('severity')} {issue.get('id')} "
+                    f"{path}:{line} — {issue.get('message')}")
+          findings = [issue for issue in lint.findall('issue')
+                      if issue.get('severity') in ('Warning', 'Error', 'Fatal')]
+          assert not findings, f"Android Lint must be warning-free: {len(findings)} findings"
+          PY
+
+      - name: Upload inspectable lint and JVM reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NekoFlash-lint-and-unit-${{ github.sha }}
+          path: |
+            app/build/reports/lint-results-debug.xml
+            nekoflash-release-dependencies.txt
+            app/build/reports/lint-results-debug.html
+            app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Prepare Debug artifact
+        run: |
+          set -euo pipefail
+
+          mkdir -p artifacts/debug
+          python3 scripts/stage_debug_apk.py app/build/outputs/apk/debug artifacts/debug
+
+          cp build/filesystem-tools/filesystem-tools-source.tar.gz artifacts/debug/
+          cp build/terminal-tools/terminal-tools-source.tar.gz artifacts/debug/
+          cp build/filesystem-tools/build-info.json artifacts/debug/filesystem-tools-build-info.json
+
+          cd artifacts/debug
+          sha256sum *.apk > checksums-sha256.txt
+
+          ls -lh
+          cat checksums-sha256.txt
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NekoFlash-${{ github.sha }}-debug
+          path: artifacts/debug/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Show build errors if failed
+        if: failure()
+        run: |
+          echo "==================== BUILD ERRORS ===================="
+
+          for log in \
+            lint_log.txt \
+            debug_build_log.txt
+          do
+            if [ -f "$log" ]; then
+              echo "---- $log ----"
+
+              grep -E \
+                "^e: |error:|FAILED|What went wrong|Unresolved|Caused by|resource .* not found|OutOfMemoryError|certificate|signature" \
+                "$log" |
+                head -160 || true
+            fi
+          done
+
+          echo "======================================================"
+
+      - name: Upload build and lint reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NekoFlash-${{ github.sha }}-reports
+          path: |
+            lint_log.txt
+            debug_build_log.txt
+            build/filesystem-tools/*.log
+            build/filesystem-tools/build-info.json
+            app/build/reports/lint-results-*.html
+            app/build/reports/lint-results-*.xml
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  android-filesystems:
+    name: Installed mkfs on Android API ${{ matrix.api }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 34]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: NekoFlash-${{ github.sha }}-debug
+          path: emulator-apk
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: NekoFlash-${{ github.sha }}-android-test
+          path: emulator-test-apk
+      - name: Prepare emulator access and independent fsck tools
+        run: |
+          sudo chmod 666 /dev/kvm
+          bash scripts/ci-install-filesystem-deps.sh e2fsprogs f2fs-tools
+      - name: Run installed-app filesystem and interface tests without root
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install emulator-apk/NekoFlash-*-debug.apk
+            adb install emulator-test-apk/app-debug-androidTest.apk
+            adb logcat -c || true
+            adb shell am instrument -w -r ${{ env.DEV_PACKAGE }}.test/ru.forum.adbfastboottool.NekoFlashAndroidTestRunner | tee android-mkfs-tests.txt
+            adb logcat -d > android-instrumentation-logcat.txt 2>&1 || true
+            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (49 tests)' in s and 'FAILURES' not in s, s"
+            mkdir -p android-source-ui
+            adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-restored.png > android-source-ui/quick-restored.png
+            adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-unavailable.png > android-source-ui/quick-unavailable.png
+            adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-partition-menu.png > android-source-ui/quick-partition-menu.png
+            adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/mass-saf-queue.png > android-source-ui/mass-saf-queue.png
+            python3 -c "from pathlib import Path; p=Path('android-source-ui'); assert all((p/n).stat().st_size > 0 for n in ('quick-restored.png', 'quick-unavailable.png', 'quick-partition-menu.png', 'mass-saf-queue.png'))"
+            python3 tests/collect_android_ui.py --output android-interface-ui
+            python3 tests/verify_android_filesystems.py --output android-mkfs-images
+      # The filesystem regression creates thousands of 16 KiB parts.
+      # Uploading them individually can hit artifact-service timeouts.
+      # Keep the complete evidence, including partially produced failure logs,
+      # in one lossless archive with a separate SHA-256 checksum.
+      - name: Bundle Android filesystem evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          paths=()
+          for path in android-mkfs-tests.txt android-instrumentation-logcat.txt android-mkfs-images android-source-ui android-interface-ui; do
+            if [[ -e "$path" ]]; then paths+=("$path"); fi
+          done
+          if (( ${#paths[@]} == 0 )); then
+            echo "::error::No Android filesystem evidence produced"
+            exit 1
+          fi
+          archive="android-filesystem-evidence-api${{ matrix.api }}.tar.gz"
+          tar -cf - "${paths[@]}" | gzip -1 > "$archive"
+          sha256sum "$archive" > "${archive}.sha256"
+          ls -lh "$archive" "${archive}.sha256"
+      - name: Upload Android filesystem evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NekoFlash-${{ github.sha }}-mkfs-api${{ matrix.api }}
+          path: |
+            android-filesystem-evidence-api${{ matrix.api }}.tar.gz
+            android-filesystem-evidence-api${{ matrix.api }}.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+
+  tester-kit:
+    name: Package verified tester APK
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    needs: [build, android-filesystems]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: NekoFlash-${{ github.sha }}-debug
+          path: kit-input
+      - name: Stage and verify APK-only kit
+        run: |
+          python3 scripts/package_tester_kit.py kit-input tester-kit --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID"
+          python3 scripts/verify_tester_kit.py tester-kit --source-artifact kit-input --commit "$GITHUB_SHA"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: upload
+        with:
+          name: NekoFlash-Engine-Tester-Kit
+          path: tester-kit/
+          if-no-files-found: error
+          retention-days: 90
