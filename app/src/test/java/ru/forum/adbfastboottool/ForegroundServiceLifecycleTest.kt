@@ -274,6 +274,10 @@ class ForegroundServiceLifecycleTest {
             System.currentTimeMillis(), -1, PersistedOperationPhase.FAILED)
         journal.writeOperation(final)
         val session = DeviceSessionStore.get(app)
+        // A cold session now reads on the checkpoint FIFO, then publishes on Main.
+        // Settle both before injecting a simulated task with that same restored ID.
+        DeviceSessionStore.checkpointWriter.barrier()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(final, session.lastPersistedOperation(id))
         val task = operation(body = {}, id = id)
         FlashOperationService.submit(app, task)
