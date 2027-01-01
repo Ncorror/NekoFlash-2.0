@@ -56,18 +56,11 @@ internal object FastbootHostSyntax {
     }
 
     // Empty logical partitions can appear in inventory but cannot be fetched.
-    fun partitionBytes(raw: String?): Long? = raw?.let { parsePartitionHex(it) }
+    fun partitionBytes(raw: String?): Long? = FastbootPartitionSizeCodec.partitionBytes(raw)
 
     /** Fastboot partition sizes are hexadecimal, also when the 0x prefix is absent. */
     fun hexSize(raw: String): Long =
-        requireNotNull(parsePartitionHex(raw)?.takeIf { it > 0 }) { "Invalid hexadecimal Fastboot size: $raw" }
-
-    private fun parsePartitionHex(raw: String): Long? {
-        val token = raw.trim()
-        val value = if (token.startsWith("0x", ignoreCase = true)) token.substring(2) else token
-        if (value.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
-        return value.toLongOrNull(16)
-    }
+        requireNotNull(partitionBytes(raw)?.takeIf { it > 0 }) { "Invalid hexadecimal Fastboot size: $raw" }
 
     fun filesystemOptions(raw: String): Set<String> = raw.split(',').toSet().also { options ->
         require(options.all { it in setOf("projid", "casefold", "compress") }) {

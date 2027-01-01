@@ -5,6 +5,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TerminalCommandRoutingPolicyTest {
+    @Test fun cachedInventoryIsOnlyAnExactLocalAppInquiry() {
+        fun route(line: String, interactive: Boolean = false) =
+            TerminalCommandRoutingPolicy.resolve(line, "fastboot", interactive)
+        assertEquals(TerminalCommandRoutingPolicy.Route.CachedInventory, route(":inventory"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Local(":inventory extra"), route(":inventory extra"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Local(":inventory"), route("local :inventory"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Adb("shell :inventory"), route("adb shell :inventory"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.InteractiveAdb(":inventory", "fastboot", ":inventory"),
+            route(":inventory", interactive = true))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Fastboot("getvar all"), route("fastboot getvar all"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Fastboot("inventory"), route("fastboot inventory"))
+    }
+
     @Test fun bareHostCommandsWinOverTheSelectedAdbOrFastbootTab() {
         assertEquals(
             TerminalCommandRoutingPolicy.Route.Local("ls"),

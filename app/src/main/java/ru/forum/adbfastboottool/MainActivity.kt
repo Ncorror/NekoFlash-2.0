@@ -1281,6 +1281,7 @@ class MainActivity : AppCompatActivity() {
             acceptTerminalLine(raw)
         }
         when (route) {
+            TerminalCommandRoutingPolicy.Route.CachedInventory -> showCachedInventory()
             is TerminalCommandRoutingPolicy.Route.Local -> runLocalTerminal(raw, route.command)
             is TerminalCommandRoutingPolicy.Route.Adb -> handleAdbTerminalCommand(route.command)
             is TerminalCommandRoutingPolicy.Route.Fastboot -> handleFastbootTerminalCommand(route.command)
@@ -1450,6 +1451,49 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderTerminalInput() {
         if (::terminalControls.isInitialized) terminalControls.render()
+    }
+
+    private fun showCachedInventory() {
+        viewModel.log("> :inventory")
+        val snapshot = viewModel.currentFastbootPartitionInventory()
+        if (snapshot == null) {
+            val message = viewModel.cachedInventoryNotice() ?: R.string.terminal_inventory_not_read
+            viewModel.appendLocalTerminalOutput(getString(message))
+            return
+        }
+        viewModel.appendLocalTerminalOutput(getString(R.string.terminal_inventory_cached,
+            snapshot.finalStatus, snapshot.warnings.size))
+        viewModel.appendLocalTerminalOutput(inventorySummary(snapshot).trim().removePrefix("|").trimStart())
+        // Show only concrete entries from this snapshot, not slot-family guesses or preset targets.
+        val rows = snapshot.entries.take(12)
+        rows.forEach { entry ->
+            val safeName = entry.name.filterNot(Char::isISOControl).let {
+                if (it.length <= 96) it else it.take(95) + "…"
+            }
+            viewModel.appendLocalTerminalOutput("$safeName · ${entry.sizeBytes?.let(::formatFileSize) ?: "—"}")
+        }
+        if (snapshot.entries.size > rows.size) {
+            viewModel.appendLocalTerminalOutput(getString(R.string.terminal_inventory_more, snapshot.entries.size - rows.size))
+        }
+    }
+
+    private fun inventorySummary(snapshot: FastbootPartitionInventory.Snapshot): String {
+        val normal = snapshot.entries.count { it.risk == FastbootPartitionInventory.RiskTier.NORMAL }
+        val advanced = snapshot.entries.count { it.risk == FastbootPartitionInventory.RiskTier.ADVANCED }
+        val critical = snapshot.entries.count { it.risk == FastbootPartitionInventory.RiskTier.CRITICAL }
+        val logical = snapshot.entries.count { it.storage == FastbootPartitionInventory.StorageKind.LOGICAL }
+        val physical = snapshot.entries.count { it.storage == FastbootPartitionInventory.StorageKind.PHYSICAL }
+        val incomplete = snapshot.entries.count { it.missingFields.isNotEmpty() }
+        return getString(
+            R.string.device_inventory_summary,
+            snapshot.entries.size,
+            normal,
+            advanced,
+            critical,
+            physical,
+            logical,
+            incomplete
+        )
     }
 
     private fun handleFastbootTerminalCommand(cmd: String) {
@@ -4983,24 +5027,7 @@ class MainActivity : AppCompatActivity() {
         val superPart = diagnostics?.superPartitionName?.let {
             getString(R.string.device_extra_super, it)
         } ?: ""
-        val inventoryPart = inventory?.let { snapshot ->
-            val normal = snapshot.entries.count { it.risk == FastbootPartitionInventory.RiskTier.NORMAL }
-            val advanced = snapshot.entries.count { it.risk == FastbootPartitionInventory.RiskTier.ADVANCED }
-            val critical = snapshot.entries.count { it.risk == FastbootPartitionInventory.RiskTier.CRITICAL }
-            val logical = snapshot.entries.count { it.storage == FastbootPartitionInventory.StorageKind.LOGICAL }
-            val physical = snapshot.entries.count { it.storage == FastbootPartitionInventory.StorageKind.PHYSICAL }
-            val incomplete = snapshot.entries.count { it.missingFields.isNotEmpty() }
-            getString(
-                R.string.device_inventory_summary,
-                snapshot.entries.size,
-                normal,
-                advanced,
-                critical,
-                physical,
-                logical,
-                incomplete
-            )
-        } ?: ""
+        val inventoryPart = inventory?.let(::inventorySummary).orEmpty()
         findViewById<TextView>(R.id.tvDeviceMaxDownloadValue).text = getString(
             R.string.device_max_download_value,
             maxDownload,

@@ -358,7 +358,13 @@
         <item>ПиБ</item>
         <item>ЭиБ</item>
     </string-array>
+    <string name="terminal_inventory_incomplete">Получены частичные сведения. Загрузчик не завершил выдачу списка разделов.</string>
+    <string name="terminal_inventory_more">Не показано: %1$d</string>
+    <string name="terminal_inventory_offline">Нет подключённого устройства в режиме Fastboot. Список разделов не запрашивался.</string>
+    <string name="terminal_inventory_not_read">Для этой сессии список разделов ещё не получен. Нажми «Обновить сведения», чтобы запросить его у устройства.</string>
+    <string name="terminal_inventory_cached">Сохранённый список (без запроса к устройству). getvar:all: %1$s · предупреждений: %2$d</string>
     <string-array name="local_terminal_help">
+        <item>:inventory показывает последний список разделов Fastboot без обращения к устройству.</item>
         <item>simg2img input.img output.img</item>
         <item>img2simg raw.img sparse.img</item>
         <item>lpunpack -l super.img</item>

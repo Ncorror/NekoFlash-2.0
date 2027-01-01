@@ -358,7 +358,13 @@
         <item>PiB</item>
         <item>EiB</item>
     </string-array>
+    <string name="terminal_inventory_incomplete">Some partition information was received, but the bootloader did not finish listing partitions.</string>
+    <string name="terminal_inventory_more">Not shown: %1$d</string>
+    <string name="terminal_inventory_offline">No connected Fastboot session. The inventory was not queried.</string>
+    <string name="terminal_inventory_not_read">No cached inventory for this session. Use Refresh inventory to query the device.</string>
+    <string name="terminal_inventory_cached">Cached inventory (no device query). getvar:all: %1$s · warnings: %2$d</string>
     <string-array name="local_terminal_help">
+        <item>:inventory shows the last manual Fastboot inventory without querying the device.</item>
         <item>simg2img input.img output.img</item>
         <item>img2simg raw.img sparse.img</item>
         <item>lpunpack -l super.img</item>

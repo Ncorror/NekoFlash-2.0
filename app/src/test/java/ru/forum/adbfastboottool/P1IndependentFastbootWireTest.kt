@@ -51,6 +51,8 @@ class P1IndependentFastbootWireTest {
         var liveReplyOverride: String? = null
         var nextReadException: RuntimeException? = null
         val variables = mutableMapOf<String, String>()
+        // Null for every existing test. When enabled ONLY the listed getvars are accepted.
+        var inventoryReplies: Map<String, List<String>>? = null
         var maxDownload = 8192
         val transfers = mutableListOf<ByteArray>()
         private var remaining = 0
@@ -61,6 +63,11 @@ class P1IndependentFastbootWireTest {
         private fun write(cmd: String) {
             commands += cmd
             onCommand(cmd)
+            inventoryReplies?.let { script ->
+                check(cmd.startsWith("getvar:") && cmd in script) { "Unexpected inventory wire request: $cmd" }
+                script.getValue(cmd).forEach(::text)
+                return
+            }
             when {
                 cmd == "getvar:partition-size:boot" -> text("OKAY" + size)
                 cmd.startsWith("download:") -> {
@@ -153,6 +160,48 @@ class P1IndependentFastbootWireTest {
             currentSlot="a", slotCount="2", isUserspace="yes", unlocked="yes", maxFetchSizeBytes=512))
         p.dataTransportMode = FastbootProtocol.DataTransportMode.SYNC_BULK
         return p to Shadow.extract<Peer>(c)
+    }
+
+    @Test fun partialGetvarAllRetainsItsWireFailureAfterAReadOnlyBackfill() {
+        val (p, peer) = fixture()
+        peer.inventoryReplies = mapOf(
+            "getvar:all" to listOf("INFOpartition-type:boot: raw", "TEXTis-logical:boot: no",
+                "INFOhas-slot:boot: no", "FAILnot all variables are available"),
+            "getvar:partition-size:boot" to listOf("OKAY100000000")
+        )
+        val inventory = requireNotNull(p.collectPartitionInventory(FastbootProtocol.DeviceDiagnostics()))
+        assertFalse(inventory.complete)
+        assertEquals("FAIL", inventory.finalStatus)
+        assertEquals("not all variables are available", inventory.finalMessage)
+        assertEquals(4294967296L, inventory.partition("boot")?.sizeBytes)
+        assertEquals(1, inventory.pointQueryCount)
+        assertEquals(listOf("getvar:all", "getvar:partition-size:boot"), peer.commands)
+    }
+
+    @Test fun outrightGetvarAllFailureDoesNotStartFallbackDiscovery() {
+        val (p, peer) = fixture()
+        peer.inventoryReplies = mapOf("getvar:all" to listOf("FAILunknown variable"))
+        assertNull(p.collectPartitionInventory(FastbootProtocol.DeviceDiagnostics()))
+        assertEquals(listOf("getvar:all"), peer.commands)
+        assertFalse("a bootloader FAIL is not a broken transport", p.isSessionBroken)
+    }
+
+    @Test fun cancellingAnInflightInventoryProbeNeverSendsTheNextProbeOrReturnsASnapshot() {
+        val (p, peer) = fixture()
+        peer.inventoryReplies = mapOf(
+            "getvar:all" to listOf("INFOpartition-type:boot: raw", "OKAY"),
+            "getvar:partition-size:boot" to listOf("OKAY100000000")
+        )
+        var cancelledDuringRead = false
+        peer.onResponseRead = {
+            if (peer.commands.last() == "getvar:partition-size:boot") {
+                cancelledDuringRead = true
+                p.cancel()
+            }
+        }
+        assertNull(p.collectPartitionInventory(FastbootProtocol.DeviceDiagnostics()))
+        assertTrue("fixture must cancel while the first point query is in flight", cancelledDuringRead)
+        assertEquals(listOf("getvar:all", "getvar:partition-size:boot"), peer.commands)
     }
 
     @Test fun onlyConfirmedRebootIsAnExpectedDetachForRawAndTerminalPaths() {

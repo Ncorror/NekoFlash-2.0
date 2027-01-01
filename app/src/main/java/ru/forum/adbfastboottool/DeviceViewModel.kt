@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.map
 import androidx.lifecycle.MutableLiveData
 import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
@@ -76,7 +77,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private class OperationAbort(val outcome: OperationOutcome, val evidence: TransportFailureNotices.Evidence? = null) :
         RuntimeException(null, null, false, false)
 
-    private class OperationContext(val admittedAdb: AdbProtocol?, val action: TransportFailureNotices.Action,
+    private class OperationContext(val serviceJob: Job, val admittedAdb: AdbProtocol?, val action: TransportFailureNotices.Action,
                                    private val recordConfirmedSuccess: (String) -> Unit) {
         fun confirmSuccess(message: String) = recordConfirmedSuccess(message)
 
@@ -232,8 +233,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val _fastbootDiagnostics = MutableLiveData<FastbootProtocol.DeviceDiagnostics?>(null)
     val fastbootDiagnostics: LiveData<FastbootProtocol.DeviceDiagnostics?> = _fastbootDiagnostics
 
-    private val _fastbootPartitionInventory = MutableLiveData<FastbootPartitionInventory.Snapshot?>(null)
-    val fastbootPartitionInventory: LiveData<FastbootPartitionInventory.Snapshot?> = _fastbootPartitionInventory
+    private data class InventoryRead(
+        val delivery: InventoryReadDelivery, val snapshot: FastbootPartitionInventory.Snapshot?
+    )
+    private val _fastbootPartitionInventory = MutableLiveData<InventoryRead?>(null)
+    val fastbootPartitionInventory: LiveData<FastbootPartitionInventory.Snapshot?> =
+        _fastbootPartitionInventory.map { currentFastbootPartitionInventory() }
 
     private val _adbPeerMode = MutableLiveData<AdbProtocol.PeerMode?>(null)
     val adbPeerMode: LiveData<AdbProtocol.PeerMode?> = _adbPeerMode
@@ -890,7 +895,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             pendingUsbTargetKey = candidate.stableKey
             _adbAndroidRelease.postValue(null)
             _fastbootDiagnostics.postValue(null)
-            _fastbootPartitionInventory.postValue(null)
+            invalidateInventoryIfStale()
             _adbPeerMode.postValue(null)
             _connectionState.postValue(ConnectionState.CONNECTING)
 
@@ -914,7 +919,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     captureUsbSession(candidate, usbManager)
                     _connectionInfo.postValue(connectedDeviceInfo)
                     _fastbootDiagnostics.postValue(null)
-                    _fastbootPartitionInventory.postValue(null)
+                    invalidateInventoryIfStale()
                     _adbPeerMode.postValue(null)
                     _connectionState.postValue(ConnectionState.CONNECTING)
                     connectCandidateLocked(usbManager, candidate, generation)
@@ -969,7 +974,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             pendingUsbTargetKey = null
             _adbAndroidRelease.postValue(null)
             _fastbootDiagnostics.postValue(null)
-            _fastbootPartitionInventory.postValue(null)
+            invalidateInventoryIfStale()
             _adbPeerMode.postValue(null)
             _connectionState.postValue(ConnectionState.CONNECTING)
 
@@ -1310,7 +1315,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 adbProtocol = proto
                 published = true
                 _fastbootDiagnostics.postValue(null)
-                _fastbootPartitionInventory.postValue(null)
+                invalidateInventoryIfStale()
                 _adbPeerMode.postValue(proto.peerMode)
                 _adbAndroidRelease.postValue(release)
                 diagnosticSessionTracker.recordConnection("ADB", connectedDeviceInfo)
@@ -1430,7 +1435,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         _connectionInfo.postValue(null)
         _adbAndroidRelease.postValue(null)
         _fastbootDiagnostics.postValue(null)
-        _fastbootPartitionInventory.postValue(null)
+        invalidateInventoryIfStale()
         _adbPeerMode.postValue(null)
         _connectionState.postValue(ConnectionState.NONE)
         diagnosticSessionTracker.recordConnection("NONE", reason)
@@ -1532,63 +1537,94 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun currentConnectionInfo(): String? = connectedDeviceInfo
     fun currentFastbootDiagnostics(): FastbootProtocol.DeviceDiagnostics? = fastbootProtocol?.currentDiagnostics()
-    fun currentFastbootPartitionInventory(): FastbootPartitionInventory.Snapshot? =
-        _fastbootPartitionInventory.value
+    private fun currentInventoryRead(): InventoryRead? = _fastbootPartitionInventory.value?.takeIf {
+        it.delivery.readable() && fastbootProtocol?.let { proto -> proto.isConnected && !proto.isSessionBroken } == true
+    }
+
+    /** A delayed transition must not erase a newer session's already published read. */
+    private fun invalidateInventoryIfStale() {
+        mainHandler.post {
+            if (_fastbootPartitionInventory.value != null && currentInventoryRead() == null) {
+                _fastbootPartitionInventory.value = null
+            }
+        }
+    }
+
+    fun currentFastbootPartitionInventory(): FastbootPartitionInventory.Snapshot? = currentInventoryRead()?.snapshot
+
+    /** A null observation means no refresh for THIS session; a completed read can return no list. */
+    internal fun cachedInventoryNotice(): Int? = when {
+        fastbootProtocol?.isSessionBroken == true -> R.string.notice_fastboot_lost
+        fastbootProtocol?.isConnected != true || connectionGeneration.get() != qualifiedFastbootGeneration ->
+            R.string.terminal_inventory_offline
+        currentInventoryRead() == null -> R.string.terminal_inventory_not_read
+        currentFastbootPartitionInventory() == null -> R.string.notice_inventory_partial
+        else -> null
+    }
     fun currentAdbDiagnostics(): AdbProtocol.DeviceDiagnostics? = adbProtocol?.currentDiagnostics()
     fun currentTransportSessionId(): String? = activeTransportSessionId
     fun currentBuildId(): String = BuildConfig.BUILD_ID
 
     fun refreshFastbootDiagnostics() {
-        startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
-            val proto = fastbootProtocol
-            if (proto?.isConnected == true) {
-                val diagnostics = proto.refreshDiagnostics(force = true)
-                _fastbootDiagnostics.postValue(diagnostics)
-
-                // getvar:all is intentionally tied to a manual refresh only. It is
-                // not executed during initial connection because some bootloaders
-                // (notably onyx) have an unstable first Fastboot response over OTG.
-                val inventoryStartedNs = System.nanoTime()
-                val inventory = if (!proto.isSessionBroken) {
-                    proto.collectPartitionInventory(diagnostics)
-                } else {
-                    null
-                }
-                diagnosticSessionTracker.recordMilestone(
-                    "fastboot.partition-inventory",
-                    (System.nanoTime() - inventoryStartedNs) / 1_000_000L
-                )
-                if (inventory != null) {
-                    _fastbootPartitionInventory.postValue(inventory)
-                    val topology = when (inventory.topology) {
-                        FastbootPartitionInventory.SlotTopology.LEGACY_A_ONLY -> "legacy A-only (without A/B)"
-                        FastbootPartitionInventory.SlotTopology.A_B -> "A/B"
-                        FastbootPartitionInventory.SlotTopology.UNKNOWN -> "unknown"
-                    }
-                    val incomplete = inventory.entries.count { it.missingFields.isNotEmpty() }
-                    log(
-                        "ℹ️ Partition inventory: ${inventory.entries.size}, " +
-                            "topology=$topology, incomplete=$incomplete, " +
-                            "point-queries=${inventory.pointQueryCount}, status=${inventory.finalStatus}"
-                    )
-                    // All non-informational warnings must be retained in diagnostics.
-                    inventory.warnings
-                        .filter { it.severity != FastbootPartitionInventory.WarningSeverity.INFO }
-                        .forEach { warning -> log("⚠️ Inventory ${warning.code}: ${warning.message}") }
-                } else {
-                    _fastbootPartitionInventory.postValue(null)
-                    if (!proto.isSessionBroken) {
-                        log(text(R.string.notice_inventory_partial))
-                    }
-                }
-
-                if (proto.isSessionBroken) {
-                    _connectionState.postValue(ConnectionState.ERROR)
-                    failFastbootResult(proto, text(R.string.notice_fastboot_lost))
-                }
-            } else {
-                failOperation(text(R.string.error_no_fastboot))
+        val (generation, proto) = synchronized(operationLaunchLock) {
+            val current = fastbootProtocol
+            if (current == null || !current.isConnected || qualifiedFastbootGeneration != connectionGeneration.get()) {
+                log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected, text(R.string.error_no_fastboot).trimEnd('.')))
+                return
             }
+            qualifiedFastbootGeneration to current
+        }
+        // startOperation rechecks the exact non-null protocol under its admission lock.
+        startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false,
+            expectedProtocol = proto, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+            val delivery = InventoryReadDelivery(serviceJob) {
+                !viewModelCleared.get() && connectionGeneration.get() == generation &&
+                    qualifiedFastbootGeneration == generation && fastbootProtocol === proto
+            }
+            delivery.requireCurrent()
+            val diagnostics = proto.refreshDiagnostics(force = true)
+            delivery.requireCurrent()
+            // Explicit refresh only: connecting, rotating and reading the cached
+            // terminal view never issue getvar:all or targeted partition queries.
+            val inventoryStartedNs = System.nanoTime()
+            val inventory = if (!proto.isSessionBroken) proto.collectPartitionInventory(diagnostics) else null
+            val collectionMs = (System.nanoTime() - inventoryStartedNs) / 1_000_000L
+            // Check after the blocking call and again at delivery. The cancellation
+            // or reconnect that won while Main was busy drops the entire old result.
+            delivery.publishOn(Dispatchers.Main.immediate) {
+                // Deliver synchronously, not via a second queued post. UI observers
+                // run outside the transport lock and may reenter, so check the owner
+                // again before each subsequent update. All cache readers check the stamp.
+                _fastbootPartitionInventory.value = InventoryRead(delivery, inventory)
+                delivery.requireCurrent()
+                _fastbootDiagnostics.value = diagnostics
+                delivery.requireCurrent()
+                if (proto.isSessionBroken) _connectionState.value = ConnectionState.ERROR
+            }
+            delivery.requireCurrent()
+            diagnosticSessionTracker.recordMilestone("fastboot.partition-inventory", collectionMs)
+            if (inventory != null) {
+                val topology = when (inventory.topology) {
+                    FastbootPartitionInventory.SlotTopology.LEGACY_A_ONLY -> "legacy A-only (without A/B)"
+                    FastbootPartitionInventory.SlotTopology.A_B -> "A/B"
+                    FastbootPartitionInventory.SlotTopology.UNKNOWN -> "unknown"
+                }
+                val incomplete = inventory.entries.count { it.missingFields.isNotEmpty() }
+                log(
+                    "ℹ️ Partition inventory: ${inventory.entries.size}, " +
+                        "topology=$topology, incomplete=$incomplete, " +
+                        "point-queries=${inventory.pointQueryCount}, status=${inventory.finalStatus}"
+                )
+                // All non-informational warnings must be retained in diagnostics.
+                inventory.warnings
+                    .filter { it.severity != FastbootPartitionInventory.WarningSeverity.INFO }
+                    .forEach { warning -> log("⚠️ Inventory ${warning.code}: ${warning.message}") }
+            }
+            if (proto.isSessionBroken || !proto.isConnected || proto.currentSessionState == FastbootProtocol.SessionState.CLOSED) {
+                failFastbootResult(proto, text(R.string.notice_fastboot_lost))
+            }
+            if (inventory == null) failOperation(text(R.string.notice_inventory_partial))
+            if (!inventory.complete) failOperation(text(R.string.terminal_inventory_incomplete))
         }
     }
 
@@ -4209,7 +4245,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 finishDispatcher = Dispatchers.IO
             ) {
-                val context = OperationContext(admittedAdb, failureAction) { message -> confirmOperationSuccess(task, message) }
+                val context = OperationContext(task.job, admittedAdb, failureAction) { message -> confirmOperationSuccess(task, message) }
                 try {
                     // This body can start only after the service acknowledges startForeground.
                     preparation.get()

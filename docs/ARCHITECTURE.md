@@ -61,6 +61,11 @@ The corresponding existing tests and their strict CI checks are retained.
 
 ### First read-only pilot: shared inventory use case
 
+Pilot implementation: `:app -> :engine` only; no `:device` or `:firmware` module until a real slice justifies it. The existing source package is retained for compatibility while the Kotlin/JVM module owns `FastbootGetVarAllParser`, `FastbootPartitionInventory`, `FastbootPartitionProbePlanner`, `FastbootInventoryCollection` and `FastbootPartitionSizeCodec`. The transport adapter resolves typed read-only probe fields under the existing transaction lock. No transport, Android state, journal, storage or mutation executor is imported into this module. The partition-size codec replaces the existing identical hex parsing implementation; `max-download-size` / `max-fetch-size` are intentionally unchanged.
+
+The explicit app terminal command `:inventory` reads the latest session-scoped manual GUI inventory only; it never sends a query, changes a device or replaces any raw Fastboot command. Unknown, incomplete, disconnected and cancelled outcomes are not positive authorization for any mutation. Existing source guards remain active; the preview workflow requires independent engine JUnit XML and the full app test suite, Lint, installed API26/API34 tests and package identity verification.
+
+
 Current GUI path: MainActivity (inventory action) → DeviceViewModel.refreshFastbootDiagnostics → FastbootProtocol.collectPartitionInventory → FastbootGetVarAllParser, FastbootPartitionProbePlanner, FastbootPartitionInventory. The explicit refresh uses `getvar:all` and at most 24 targeted probes within inventory, not as the total diagnostics transaction budget. No automatic inventory request on connect, rotate or re-enter.
 
 Existing terminal raw getvar is a different contract; it must not be silently replaced by the inventory path. A separate explicit read-only presentation of the shared snapshot can reuse the same use case without changing old raw output/exit behavior. Keep the field-specific `partitionBytes` codec distinct from transfer-capacity semantics; do not bring mutating command models into a read-only module.

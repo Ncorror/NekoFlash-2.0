@@ -111,7 +111,7 @@ jobs:
 
       - name: Kotlin JVM queue and diagnostic regression tests
         timeout-minutes: 15
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
+        run: ./gradlew :engine:test :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
 
       - name: Android lint
         timeout-minutes: 15
@@ -160,6 +160,14 @@ jobs:
               suite = ET.parse(report).getroot()
               totals.update({key: int(suite.get(key, '0')) for key in ('tests', 'failures', 'errors', 'skipped')})
           print('JUnit summary:', dict(totals))
+          engine_results = list(Path('engine/build/test-results/test').glob('TEST-*.xml'))
+          assert engine_results, 'Engine JUnit reports missing'
+          engine_totals = Counter()
+          for report in engine_results:
+              suite = ET.parse(report).getroot()
+              engine_totals.update({key: int(suite.get(key, '0')) for key in ('tests', 'failures', 'errors', 'skipped')})
+          assert engine_totals['tests'] > 0 and not any(engine_totals[k] for k in ('failures', 'errors', 'skipped')), engine_totals
+          print('Engine JUnit summary:', dict(engine_totals))
           lint = ET.parse('app/build/reports/lint-results-debug.xml').getroot()
           print('Lint severities:', dict(Counter(issue.get('severity') for issue in lint.findall('issue'))))
           print('Lint issue types:', dict(Counter(issue.get('id') for issue in lint.findall('issue'))))
@@ -187,6 +195,7 @@ jobs:
             nekoflash-release-dependencies.txt
             app/build/reports/lint-results-debug.html
             app/build/test-results/testDebugUnitTest/*.xml
+            engine/build/test-results/test/*.xml
           if-no-files-found: warn
           retention-days: 30
 
@@ -249,7 +258,9 @@ jobs:
             app/build/reports/lint-results-*.html
             app/build/reports/lint-results-*.xml
             app/build/reports/tests/testDebugUnitTest/
+            engine/build/reports/tests/test/
             app/build/test-results/testDebugUnitTest/
+            engine/build/test-results/test/
           if-no-files-found: ignore
           retention-days: 30
 
@@ -295,7 +306,7 @@ jobs:
             adb logcat -c || true
             adb shell am instrument -w -r ${{ env.DEV_PACKAGE }}.test/ru.forum.adbfastboottool.NekoFlashAndroidTestRunner | tee android-mkfs-tests.txt
             adb logcat -d > android-instrumentation-logcat.txt 2>&1 || true
-            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (49 tests)' in s and 'FAILURES' not in s, s"
+            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (50 tests)' in s and 'FAILURES' not in s, s"
             mkdir -p android-source-ui
             adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-restored.png > android-source-ui/quick-restored.png
             adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-unavailable.png > android-source-ui/quick-unavailable.png

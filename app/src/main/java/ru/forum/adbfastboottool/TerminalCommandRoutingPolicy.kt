@@ -7,6 +7,7 @@ package ru.forum.adbfastboottool
  */
 internal object TerminalCommandRoutingPolicy {
     sealed interface Route {
+        data object CachedInventory : Route
         data class Local(val command: String) : Route
         data class Adb(val command: String) : Route
         data class Fastboot(val command: String) : Route
@@ -76,6 +77,7 @@ internal object TerminalCommandRoutingPolicy {
             return Route.InteractiveAdb(clean, explicitType, explicitCommand)
         }
 
+        if (clean == ":inventory") return Route.CachedInventory
         return Route.Local(clean)
     }
 

@@ -97,7 +97,7 @@ object FastbootGetVarAllParser {
             .map { name ->
                 Partition(
                     name = name,
-                    sizeBytes = FastbootHostSyntax.partitionBytes(variables["partition-size:$name"]),
+                    sizeBytes = FastbootPartitionSizeCodec.partitionBytes(variables["partition-size:$name"]),
                     type = variables["partition-type:$name"]?.takeIf { it.isNotBlank() },
                     logical = parseBooleanValue(variables["is-logical:$name"]),
                     hasSlot = parseBooleanValue(variables["has-slot:$name"]),

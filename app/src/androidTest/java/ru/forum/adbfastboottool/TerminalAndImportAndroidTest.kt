@@ -131,6 +131,23 @@ class TerminalAndImportAndroidTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().use { reader -> reader.readText().trim() }
     }
 
+    @Test fun cachedInventoryWithoutADeviceDoesNotStartATransportOperation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
+            waitUi(scenario, "inventory terminal open") { expanded(it) }
+            scenario.onActivity { activity ->
+                val expected = activity.getString(R.string.terminal_inventory_offline)
+                val before = vm().terminalSnapshot().count { it == expected }
+                val lastOperation = vm().currentDiagnosticSessionSummary().lastOperation
+                repeat(2) { command(activity, ":inventory") }
+                assertEquals(before + 2, vm().terminalSnapshot().count { it == expected })
+                assertNull(vm().currentFastbootPartitionInventory())
+                assertNotEquals(true, vm().operationActive.value)
+                assertEquals(lastOperation, vm().currentDiagnosticSessionSummary().lastOperation)
+            }
+        }
+    }
+
     @Test fun runningCommandKeepsDraftAndAcceptsCtrlCFromTheCompactRow() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }

@@ -38,7 +38,9 @@ app_build = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
 assert "implementation('com.github.rhythmcache:adb-kt:1.0.13')" in app_build, (
     "Review wireless TLS usage and lint.xml before changing adb-kt"
 )
-for source in (ROOT / "app/src/main").rglob("*"):
+# Retain the same caller review after extracting the pure Kotlin engine.
+from itertools import chain
+for source in chain((ROOT / "app/src/main").rglob("*"), (ROOT / "engine/src/main").rglob("*")):
     if source.suffix in (".java", ".kt"):
         code = source.read_text(encoding="utf-8")
         assert not re.search(r"org\.bouncycastle\.(?:est|jsse)\b|\bgetTrustAllTrustManager\b", code), (

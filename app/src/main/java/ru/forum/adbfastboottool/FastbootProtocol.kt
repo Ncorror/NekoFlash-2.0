@@ -191,26 +191,6 @@ class FastbootProtocol(
 
     private data class FastbootPacket(val type: String, val payload: String, val raw: String)
 
-    private data class MutablePartitionPointProbe(
-        val name: String,
-        var sizeBytes: Long? = null,
-        var type: String? = null,
-        var logical: Boolean? = null,
-        var hasSlot: Boolean? = null,
-        val attemptedFields: MutableSet<FastbootGetVarAllParser.MetadataField> = linkedSetOf(),
-        val resolvedFields: MutableSet<FastbootGetVarAllParser.MetadataField> = linkedSetOf()
-    ) {
-        fun snapshot(): FastbootPartitionInventory.PointProbe = FastbootPartitionInventory.PointProbe(
-            name = name,
-            sizeBytes = sizeBytes,
-            type = type,
-            logical = logical,
-            hasSlot = hasSlot,
-            attemptedFields = attemptedFields.toSet(),
-            resolvedFields = resolvedFields.toSet()
-        )
-    }
-
     // ─── ПОДКЛЮЧЕНИЕ ─────────────────────────────────────────────────────────
 
     fun connect(): Boolean {
@@ -614,8 +594,9 @@ class FastbootProtocol(
         diagnostics: DeviceDiagnostics,
         maxFallbackQueries: Int = PARTITION_INVENTORY_MAX_POINT_QUERIES
     ): FastbootPartitionInventory.Snapshot? = transactionLock.withLock {
-        if (maxFallbackQueries < 0) return@withLock null
+        if (maxFallbackQueries < 0 || cancelled) return@withLock null
         val source = getVarAll() ?: return@withLock null
+        if (cancelled) return@withLock null
         val supplemental = linkedMapOf<String, String>()
         fun addVariable(name: String, value: String?) {
             value?.trim()?.takeIf { it.isNotBlank() }?.let { supplemental[name] = it }
@@ -627,99 +608,24 @@ class FastbootProtocol(
         addVariable("is-userspace", diagnostics.isUserspace)
         addVariable("super-partition-name", diagnostics.superPartitionName)
 
-        val initial = FastbootPartitionInventory.from(
-            source = source,
-            fallbackProduct = diagnostics.product,
-            supplementalVariables = supplemental
-        )
-        val plan = FastbootPartitionProbePlanner.plan(
-            source = source,
-            inventory = initial,
-            maxQueries = maxFallbackQueries
-        )
-
-        val probes = linkedMapOf<String, MutablePartitionPointProbe>()
-        var abortedByBrokenSession = false
-        plan.requests.forEach { request ->
-            if (sessionState == SessionState.BROKEN || sessionState == SessionState.CLOSED) {
-                abortedByBrokenSession = true
-                return@forEach
-            }
-            val probe = probes.getOrPut(request.partition) { MutablePartitionPointProbe(request.partition) }
-            probe.attemptedFields += request.field
-            val variable = when (request.field) {
-                FastbootGetVarAllParser.MetadataField.SIZE -> "partition-size:${request.partition}"
-                FastbootGetVarAllParser.MetadataField.TYPE -> "partition-type:${request.partition}"
-                FastbootGetVarAllParser.MetadataField.LOGICAL -> "is-logical:${request.partition}"
-                FastbootGetVarAllParser.MetadataField.HAS_SLOT -> "has-slot:${request.partition}"
-            }
-            val raw = getVar(variable)
-            if (raw == null) {
-                if (sessionState == SessionState.BROKEN || sessionState == SessionState.CLOSED) {
-                    abortedByBrokenSession = true
-                }
-                return@forEach
-            }
-            when (request.field) {
-                FastbootGetVarAllParser.MetadataField.SIZE -> {
-                    FastbootHostSyntax.partitionBytes(raw)?.let {
-                        probe.sizeBytes = it
-                        probe.resolvedFields += request.field
-                    }
-                }
-                FastbootGetVarAllParser.MetadataField.TYPE -> {
-                    raw.trim().takeIf { it.isNotBlank() }?.let {
-                        probe.type = it
-                        probe.resolvedFields += request.field
-                    }
-                }
-                FastbootGetVarAllParser.MetadataField.LOGICAL -> {
-                    FastbootGetVarAllParser.parseBooleanValue(raw)?.let {
-                        probe.logical = it
-                        probe.resolvedFields += request.field
-                    }
-                }
-                FastbootGetVarAllParser.MetadataField.HAS_SLOT -> {
-                    FastbootGetVarAllParser.parseBooleanValue(raw)?.let {
-                        probe.hasSlot = it
-                        probe.resolvedFields += request.field
-                    }
+        val result = FastbootInventoryCollection.collect(source, supplemental, maxFallbackQueries) { request ->
+            if (cancelled || sessionState == SessionState.BROKEN || sessionState == SessionState.CLOSED) {
+                FastbootInventoryCollection.ProbeReply.SessionLost(attempted = false)
+            } else {
+                val raw = getVar(request.variableName)
+                when {
+                    cancelled -> FastbootInventoryCollection.ProbeReply.SessionLost(attempted = true)
+                    raw != null -> FastbootInventoryCollection.ProbeReply.Value(raw)
+                    sessionState == SessionState.BROKEN || sessionState == SessionState.CLOSED ->
+                        FastbootInventoryCollection.ProbeReply.SessionLost(attempted = true)
+                    else -> FastbootInventoryCollection.ProbeReply.Unavailable
                 }
             }
         }
-
-        val collectionWarnings = mutableListOf<FastbootPartitionInventory.Warning>()
-        if (plan.discoveryFallbackUsed) {
-            collectionWarnings += FastbootPartitionInventory.Warning(
-                code = "LIMITED_POINT_DISCOVERY",
-                message = "getvar:all did not confirm concrete partitions; a limited read-only scan of known names was performed.",
-                severity = FastbootPartitionInventory.WarningSeverity.WARNING
-            )
-        }
-        if (plan.omittedRequestCount > 0) {
-            collectionWarnings += FastbootPartitionInventory.Warning(
-                code = "POINT_QUERY_BUDGET_EXHAUSTED",
-                message = "Point getvar limit reached; skipped requests: ${plan.omittedRequestCount}.",
-                severity = FastbootPartitionInventory.WarningSeverity.INFO
-            )
-        }
-        if (abortedByBrokenSession) {
-            collectionWarnings += FastbootPartitionInventory.Warning(
-                code = "POINT_QUERY_ABORTED",
-                message = "Metadata backfill stopped: Fastboot session lost synchronization.",
-                severity = FastbootPartitionInventory.WarningSeverity.CRITICAL
-            )
-        }
-
-        val result = FastbootPartitionInventory.from(
-            source = source,
-            fallbackProduct = diagnostics.product,
-            supplementalVariables = supplemental,
-            pointProbes = probes.values.map { it.snapshot() },
-            collectionWarnings = collectionWarnings
-        )
+        // A cancelled collection is not a partial inventory that another owner may present.
+        if (cancelled) return@withLock null
         onLog(
-            "✅ Partition inventory: concrete=${result.entries.size}, topology=${result.topology}, " +
+            "ℹ️ Partition inventory: concrete=${result.entries.size}, topology=${result.topology}, " +
                 "point-queries=${result.pointQueryCount}, warnings=${result.warnings.size}"
         )
         result

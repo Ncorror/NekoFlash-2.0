@@ -12,7 +12,16 @@ object FastbootPartitionProbePlanner {
     data class Request(
         val partition: String,
         val field: FastbootGetVarAllParser.MetadataField
-    )
+    ) {
+        // This is a getvar field, not a raw Fastboot command.
+        val variableName: String
+            get() = when (this.field) {
+                FastbootGetVarAllParser.MetadataField.SIZE -> "partition-size:$partition"
+                FastbootGetVarAllParser.MetadataField.TYPE -> "partition-type:$partition"
+                FastbootGetVarAllParser.MetadataField.LOGICAL -> "is-logical:$partition"
+                FastbootGetVarAllParser.MetadataField.HAS_SLOT -> "has-slot:$partition"
+            }
+    }
 
     data class Plan(
         val requests: List<Request>,
