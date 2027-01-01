@@ -161,16 +161,14 @@ internal class MassFlashQueueUi(
         canStartPicker = !busy && sources.pending.isEmpty()
         setPickerOutstanding(pickerOutstanding)
         empty.isVisible = draft.isEmpty && sources.pending.isEmpty()
-        sourcesText.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        sourcesText.setTextColor(context.getColor(
-            if (sources.error != null || sources.saveError != null) R.color.log_error else R.color.text_secondary
-        ))
-        sourcesText.text = listOfNotNull(
+        val feedback = listOfNotNull(
+            sources.error, sources.saveError,
             sources.pending.takeIf { it.isNotEmpty() }?.let {
                 context.getString(R.string.rev24_queue_checking, it.joinToString())
-            }, if (sources.saving) context.getString(R.string.flash_saving_queue) else null, sources.error, sources.saveError
-        ).joinToString("\n")
-        sourcesText.isVisible = sourcesText.text.isNotEmpty()
+            }, if (sources.saving) context.getString(R.string.flash_saving_queue) else null
+        ).distinct().joinToString("\n")
+        sourcesText.selectionFeedback(feedback,
+            if (sources.error != null || sources.saveError != null) R.string.selection_queue else null)
         execute.isEnabled = draft.items.isNotEmpty() && sources.pending.isEmpty() && !sources.saving && sources.saveError == null && canExecute
         execute.text = if (draft.isEmpty) context.getString(R.string.flash_rev7_flash_queue)
             else context.resources.getQuantityString(R.plurals.rev25_flash_queue, draft.items.size, draft.items.size)

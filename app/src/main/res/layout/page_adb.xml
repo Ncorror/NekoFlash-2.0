@@ -96,17 +96,21 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <TextView
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:orientation="vertical" android:visibility="gone"
+            android:accessibilityLiveRegion="polite">
+            <include layout="@layout/selection_heading" />
+            <TextView
                 android:id="@+id/tvSideloadSelectedZip"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:accessibilityLiveRegion="polite"
                 android:gravity="center_vertical"
                 android:text="@string/layout_sideload_no_file"
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp"
                 android:textIsSelectable="true" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tvSideloadReadiness"

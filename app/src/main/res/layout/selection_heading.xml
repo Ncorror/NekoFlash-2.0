@@ -1,0 +1,7 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:layout_marginBottom="4dp"
+    android:textSize="16sp" android:textStyle="bold" android:textColor="@color/selection_error"
+    android:drawableStart="@drawable/ic_panel_warning" android:drawableTint="@color/selection_error"
+    android:drawablePadding="8dp" android:gravity="center_vertical"
+    android:visibility="gone" />

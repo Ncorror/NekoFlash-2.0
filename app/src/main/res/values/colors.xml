@@ -45,4 +45,6 @@
     <color name="reboot_mode_stroke">#5A3A1E</color>
     <color name="reboot_mode_text">#F97316</color>
     <color name="welcome_button_ink">#211309</color>
+    <color name="selection_error">#FFB4AB</color>
+    <color name="selection_error_surface">#381D24</color>
 </resources>
