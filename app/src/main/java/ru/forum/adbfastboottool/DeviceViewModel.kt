@@ -177,6 +177,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     // Only the transition detected on this process start deserves a new notice.
     // Compare the actual posted snapshot so a later result cannot inherit it.
     private val restartNotice = AtomicReference<OperationProgress?>(null)
+    @Volatile private var restoredProgress: OperationProgress? = null
+    internal fun wasRestored(progress: OperationProgress) = progress === restoredProgress
     internal fun takeRestartNotice(progress: OperationProgress): Boolean =
         restartNotice.compareAndSet(progress, null)
 
@@ -567,30 +569,44 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal fun lastPersistedOperation(id: String): PersistedOperation? = persistedOperation?.takeIf { it.id == id }
 
     private fun restoreOperationState() {
-        try {
-            val previous = recoveryStore.readOperation() ?: return
-            val recovered = previous.afterProcessRestart().let {
-                if (it.phase == PersistedOperationPhase.INTERRUPTED && previous.phase != PersistedOperationPhase.INTERRUPTED) {
-                    it.copy(detail = text(R.string.rev20_interrupted_detail, previous.detail))
-                } else it
+        checkpointWriter.submit {
+            val result = try {
+                Result.success(OperationStartupRecovery.read(recoveryStore) {
+                    text(R.string.rev20_interrupted_detail, it)
+                })
+            } catch (error: Exception) {
+                Result.failure<OperationStartupRecovery.Snapshot?>(error)
             }
-            persistedOperation = recovered
-            if (recovered != previous) recoveryStore.writeOperation(recovered)
-            val outcome = OperationOutcomeKind.valueOf(recovered.phase.name)
-            val progress = OperationProgress(recovered.title, recovered.percent, recovered.detail,
-                finished = true, success = outcome == OperationOutcomeKind.SUCCESS, outcome = outcome)
-            if (previous.phase != recovered.phase) restartNotice.set(progress)
-            postOperationProgress(progress)
-            if (outcome == OperationOutcomeKind.INTERRUPTED) log(recovered.detail)
-        } catch (error: Exception) {
-            val message = text(R.string.rev20_state_unreadable)
-            log(message)
-            logFileOnly("Operation recovery: ${error.message}")
-            val progress = OperationProgress(text(R.string.rev20_operation_interrupted), -1, message,
-                finished = true, outcome = OperationOutcomeKind.INTERRUPTED)
-            restartNotice.set(progress)
-            postOperationProgress(progress)
+            if (result.isFailure || result.getOrNull() != null) {
+                mainHandler.post { publishRestoredOperation(result) }
+            }
         }
+    }
+
+    private fun publishRestoredOperation(result: Result<OperationStartupRecovery.Snapshot?>) {
+        val snapshot = result.getOrNull()
+        val record = snapshot?.record
+        val progress = if (record != null) {
+            val outcome = OperationOutcomeKind.valueOf(record.phase.name)
+            OperationProgress(record.title, record.percent, record.detail,
+                finished = true, success = outcome == OperationOutcomeKind.SUCCESS, outcome = outcome)
+        } else {
+            OperationProgress(text(R.string.rev20_operation_interrupted), -1, text(R.string.rev20_state_unreadable),
+                finished = true, outcome = OperationOutcomeKind.INTERRUPTED)
+        }
+        // Admission uses this same lock. Even a lightweight operation without
+        // progress owns its checkpoint. Restoration must never feed live writes.
+        synchronized(operationLaunchLock) {
+            if (viewModelCleared.get() || persistedOperation != null || activeServiceOperation != null ||
+                operationProgressSnapshot != null) return
+            persistedOperation = record
+            restoredProgress = progress
+            if (snapshot == null || snapshot.newlyInterrupted) restartNotice.set(progress)
+            operationProgressSnapshot = progress
+            _operationProgress.postValue(progress)
+        }
+        if (progress.outcome == OperationOutcomeKind.INTERRUPTED) log(progress.detail)
+        result.exceptionOrNull()?.let { logFileOnly("Operation recovery: ${it.message}") }
     }
 
     // ─── ЛОГИРОВАНИЕ ─────────────────────────────────────────────────────────
@@ -1920,7 +1936,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 return usageError(text(R.string.rom_script_usage, "erase PARTITION"))
             }
             if (!beginScriptOperation()) return wireResult("❌ " + text(R.string.notice_fastboot_unready))
-            proto.resolveScriptEraseTargets(command[1], slot)?.takeIf { it.isNotEmpty() }
+            proto.resolveDestructiveTargets(command[1], slot)?.takeIf { it.isNotEmpty() }
                 ?: return wireResult(text(R.string.rom_script_target_unresolved, command[1]))
         } else emptyList()
 
@@ -2452,7 +2468,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    internal fun runFastbootTerminalPlan(steps: List<FastbootExecutionStep>, expectedSerial: String? = null, sparseLimit: Long = 0) {
+    internal fun runFastbootTerminalPlan(steps: List<FastbootExecutionStep>, expectedSerial: String? = null,
+                                         sparseLimit: Long = 0, reviewed: ReviewedFlashTargets? = null) {
+        if (reviewed != null) {
+            val step = steps.singleOrNull()
+            require(step is FastbootExecutionStep.Format ||
+                step is FastbootExecutionStep.PartitionCommand && step.prefix == "erase")
+        }
         val heavy = steps.any { it !is FastbootExecutionStep.Raw && it !is FastbootExecutionStep.Inspect && it !is FastbootExecutionStep.PartitionCommand }
         val one = steps.singleOrNull()
         val title = when (one) {
@@ -2462,13 +2484,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             else -> text(R.string.notif_fastboot_command)
         }
         startOperation(title, text(R.string.rev21_preparing_plan),
-            heavy = heavy, expectedFastbootSerial = expectedSerial,
+            heavy = heavy, expectedFastbootSerial = expectedSerial, expectedProtocol = reviewed?.transport,
             requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
             val context = kotlinx.coroutines.currentCoroutineContext()
             try {
-                executeFastbootHostPlan(proto, steps, sparseLimit, { context.ensureActive() }, ::failOperation)
+                executeFastbootHostPlan(proto, steps, sparseLimit, { context.ensureActive() }, reviewed, ::failOperation)
                 if (one is FastbootExecutionStep.Raw && fastbootRebootTitle(one.command) != null)
                     confirmSuccess(text(R.string.op_reboot_accepted))
             } catch (error: FastbootWireFailure) {
@@ -2491,6 +2513,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         steps: List<FastbootExecutionStep>,
         sparseLimit: Long,
         checkCancelled: () -> Unit,
+        reviewed: ReviewedFlashTargets? = null,
         fail: (String) -> Nothing,
     ) {
         val cache = getApplication<Application>().cacheDir
@@ -2511,6 +2534,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 override fun downloadLimitBytes() = proto.hostDownloadLimitBytes().also { if (it == null) wireFailure("getvar:max-download-size") }
                 override fun targets(partition: String, slot: String?) = proto.resolveSlotPartitionTargets(partition, slot)
                     ?: failed(text(R.string.rev13_fastboot_slot_error, partition))
+                override fun destructiveTargets(partition: String, slot: String?): List<String> {
+                    val names = proto.resolveDestructiveTargets(partition, slot)
+                        ?: failed(text(R.string.rev13_fastboot_slot_error, partition))
+                    if (reviewed != null && !reviewed.matches(proto, names)) failed(text(R.string.flash_review_changed))
+                    return names
+                }
                 override fun command(command: String) = proto.runTerminalCommand(command).also { if (!it) wireFailure(command) }
                 override fun flash(partition: String, source: PreparedFlashSource) {
                     val result = flashPreparedImage(proto, partition, source, checkCancelled = checkCancelled)
@@ -2629,7 +2658,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             text(R.string.notif_executing, label), heavy = false, expectedFastbootSerial = expectedSerial, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val proto = fastbootProtocol ?: failOperation(text(R.string.error_no_fastboot))
             if (!proto.isConnected) failOperation(text(R.string.error_no_fastboot))
-            val targets = proto.resolveSlotPartitionTargets(partition, slot)
+            val targets = (if (wirePrefix == "erase") proto.resolveDestructiveTargets(partition, slot)
+                else proto.resolveSlotPartitionTargets(partition, slot))
                 ?: failFastbootResult(proto, text(R.string.notice_apply_slot, partition))
             targets.forEachIndexed { index, target ->
                 val wire = "$wirePrefix:$target"
@@ -3370,7 +3400,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         return resolved
     }
 
-    internal suspend fun previewQuickFlashTargets(proto: FastbootProtocol, partition: String, slot: String?): ReviewedFlashTargets? =
+    internal suspend fun previewQuickFlashTargets(proto: FastbootProtocol, partition: String, slot: String?) =
+        previewTargets(proto) { reviewedSlotTargets(proto, partition, slot) }
+
+    internal suspend fun previewToolTargets(proto: FastbootProtocol, partition: String) =
+        previewTargets(proto) { proto.resolveDestructiveTargets(partition, null) }
+
+    private suspend fun previewTargets(proto: FastbootProtocol, resolve: () -> List<String>?): ReviewedFlashTargets? =
         withContext(Dispatchers.IO) {
             val generation = connectionGeneration.get()
             fun live() = synchronized(operationLaunchLock) {
@@ -3379,7 +3415,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     connectionJob?.isCompleted != false && generation == connectionGeneration.get()
             }
             if (!live()) return@withContext null
-            val targets = reviewedSlotTargets(proto, partition, slot)
+            val targets = resolve()
             ensureActive()
             targets?.takeIf { it.isNotEmpty() && live() }?.let { ReviewedFlashTargets(proto, it) }
         }

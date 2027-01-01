@@ -90,6 +90,47 @@ class ForegroundServiceLifecycleTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test fun startupRecoveryIsQueuedAndCannotOverwriteNewerWork() {
+        val writer = DeviceSessionStore.checkpointWriter
+        writer.barrier()
+        val store = OperationRecoveryStore(File(app.filesDir, "execution-state"))
+        val old = PersistedOperation("old", "old", "sending", 1L, 30, PersistedOperationPhase.RUNNING)
+        val newer = old.copy(id = "new", title = "new", phase = PersistedOperationPhase.PREPARING)
+        store.writeOperation(old)
+        val release = CountDownLatch(1)
+        val held = writer.submit { check(release.await(10, TimeUnit.SECONDS)) }
+        val vm = try {
+            DeviceSessionStore.get(app).also {
+                assertNull(it.lastPersistedOperation(old.id))
+                assertEquals(old, store.readOperation())
+                seededState(it, newer)
+                writer.submit { store.writeOperation(newer) }
+            }
+        } finally {
+            release.countDown()
+        }
+        held.get()
+        writer.barrier()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(newer, store.readOperation())
+        assertEquals(newer, vm.lastPersistedOperation(newer.id))
+        assertNull(vm.operationProgress.value)
+    }
+
+    @Test fun startupTransitionIsDurableBeforeSingleNotice() {
+        val store = OperationRecoveryStore(File(app.filesDir, "execution-state"))
+        store.writeOperation(PersistedOperation("old", "old", "sending", 1L, 30, PersistedOperationPhase.RUNNING))
+        val vm = DeviceSessionStore.get(app)
+        DeviceSessionStore.checkpointWriter.barrier()
+        assertEquals(PersistedOperationPhase.INTERRUPTED, store.readOperation()?.phase)
+        shadowOf(Looper.getMainLooper()).idle()
+        val progress = requireNotNull(vm.operationProgress.value)
+        assertEquals(DeviceViewModel.OperationOutcomeKind.INTERRUPTED, progress.outcome)
+        assertTrue(vm.takeRestartNotice(progress))
+        assertFalse(vm.takeRestartNotice(progress))
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
     @Test fun connectionStaysForegroundWithoutAnActivityUntilTheTransportEnds() {
         val session = DeviceSessionStore.get(app)
         val field = DeviceViewModel::class.java.getDeclaredField("_connectionState").apply { isAccessible = true }
@@ -233,6 +274,10 @@ class ForegroundServiceLifecycleTest {
             System.currentTimeMillis(), -1, PersistedOperationPhase.FAILED)
         journal.writeOperation(final)
         val session = DeviceSessionStore.get(app)
+        // A cold session now reads on the checkpoint FIFO, then publishes on Main.
+        // Settle both before injecting a simulated task with that same restored ID.
+        DeviceSessionStore.checkpointWriter.barrier()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(final, session.lastPersistedOperation(id))
         val task = operation(body = {}, id = id)
         FlashOperationService.submit(app, task)

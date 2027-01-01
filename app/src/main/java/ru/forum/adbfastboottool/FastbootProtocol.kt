@@ -662,7 +662,7 @@ class FastbootProtocol(
             }
             when (request.field) {
                 FastbootGetVarAllParser.MetadataField.SIZE -> {
-                    FastbootGetVarAllParser.parseSizeValue(raw)?.let {
+                    FastbootHostSyntax.partitionBytes(raw)?.let {
                         probe.sizeBytes = it
                         probe.resolvedFields += request.field
                     }
@@ -857,7 +857,7 @@ class FastbootProtocol(
         }
     }
 
-    internal fun resolveScriptEraseTargets(partition: String, slot: String?): List<String>? =
+    internal fun resolveDestructiveTargets(partition: String, slot: String?): List<String>? =
         resolveSlotPartitionTargets(partition, slot, erase = true)
 
     fun resolveSlotPartitionTargets(partition: String, slotOverride: String? = null): List<String>? =
@@ -1067,7 +1067,7 @@ class FastbootProtocol(
         }
         val isLogical = getVar("is-logical:$normalized")
         val sizeRaw = getVar("partition-size:$normalized")
-        val sizeBytes = parseFastbootSize(sizeRaw)
+        val sizeBytes = FastbootHostSyntax.partitionBytes(sizeRaw)
         val type = getVar("partition-type:$normalized")
         // Unsupported getvar replies are permitted; a lost session cannot
         // produce a successful inspection with invented "unknown" values.

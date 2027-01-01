@@ -55,20 +55,22 @@ def field(tag, v):
     return varint(tag*8+2) + varint(len(v)) + v
 
 
-def payload(delta=False, mismatch=False):
+def payload(delta=False, mismatch=False, bad_op=None, final_hash=True, op_hash=True):
     packed = bytearray()
 
     def op(kind, data, *destinations):
         msg = field(1, kind) + field(2, len(packed)) + field(3, len(data))
-        if data:
-            msg += field(8, sha(data))
+        if data and op_hash:
+            msg += field(8, sha(b"incorrect" if kind == bad_op else data))
         packed.extend(data)
         for start in destinations:
             msg += field(6, field(1, start) + field(2, 1))
         return field(8, msg)
 
     def partition(name, raw, ops):
-        info = field(1, len(raw)) + field(2, sha(raw if not mismatch else b'wrong'))
+        info = field(1, len(raw))
+        if final_hash:
+            info += field(2, sha(raw if not mismatch else b'wrong'))
         return field(13, field(1, name) + field(7, info) + ops)
 
     boot = pattern + bytes(block) + b'A'*block + b'B'*block
@@ -251,6 +253,18 @@ extern "C" int __wrap_unlink(const char* path) {
     assert (work/'single.img').read_bytes() == (work/'ota/boot.img').read_bytes()
     assert b'checksum mismatch' in run('payload-dumper','-','wrong',data=payload(mismatch=True),ok=False)
     assert not (work/'wrong').exists()
+    for kind in (0, 1, 8):
+        for final in (True, False):
+            corrupt = payload(bad_op=kind, final_hash=final)
+            assert b'checksum mismatch' in run('payload-dumper','-','conflict',data=corrupt,ok=False)
+            assert not (work/'conflict').exists() and not list(work.glob('conflict.part-*'))
+    for mode, data in [('ops', payload(final_hash=False)), ('final', payload(op_hash=False))]:
+        run('payload-dumper','-',mode,data=data)
+        assert (work/mode/'boot.img').read_bytes() == (work/'ota/boot.img').read_bytes()
+    listing = subprocess.run([exe,'payload-dumper','--list','-'],input=payload(bad_op=0),
+                             cwd=work,capture_output=True,check=True,timeout=12)
+    assert b'Metadata only' in listing.stderr and b'PART 16384 boot' in listing.stdout
+    print('PASS OTA independent operation and partition hashes, metadata scope and rollback')
     assert b'output write failed' in run('payload-dumper','-','missing',data=payload(),scratch=work/'absent',ok=False)
     assert not (work/'missing').exists()
     assert not list(private.iterdir())

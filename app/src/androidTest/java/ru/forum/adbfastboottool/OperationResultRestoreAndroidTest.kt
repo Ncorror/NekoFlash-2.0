@@ -92,6 +92,19 @@ class OperationResultRestoreAndroidTest {
         waitUi(scenario) { it.findViewById<View>(R.id.btnOperationStripDismiss).visibility == View.VISIBLE }
     }
 
+    @Test fun freshFailureWithoutObservedActiveTransitionRemainsVisible() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                vm().postOperationProgress(DeviceViewModel.OperationProgress(
+                    "Fresh failure", -1, "Service did not start", finished = true,
+                    outcome = DeviceViewModel.OperationOutcomeKind.FAILED
+                ))
+            }
+            waitUi(scenario) { it.findViewById<View>(R.id.cardOperationStrip).visibility == View.VISIBLE }
+            scenario.onActivity { assertFalse(vm().wasRestored(requireNotNull(vm().operationProgress.value))) }
+        }
+    }
+
     @Test fun coldLaunchDistinguishesNewInterruptionFromOldResults() {
         journal.writeOperation(pending.copy(phase = PersistedOperationPhase.RUNNING))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

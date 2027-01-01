@@ -18,6 +18,7 @@ class FastbootPlanExecutorTest {
             events += "targets:$partition:$slot"
             return when (slot) { "all" -> listOf("${partition}_a", "${partition}_b"); null -> listOf(partition); else -> listOf("${partition}_$slot") }
         }
+        override fun destructiveTargets(partition: String, slot: String?) = targets(partition, slot)
         override fun command(command: String): Boolean {
             events += command
             val ok = command != fail

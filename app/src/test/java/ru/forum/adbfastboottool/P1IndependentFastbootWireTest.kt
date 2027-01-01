@@ -72,7 +72,7 @@ class P1IndependentFastbootWireTest {
                 cmd.startsWith("flash:") -> text("OKAY")
                 cmd == "getvar:max-download-size" -> text("OKAY0x" + maxDownload.toString(16))
                 cmd == "getvar:slot-count" -> text("OKAY2")
-                cmd == "getvar:current-slot" -> text("OKAYa")
+                cmd == "getvar:current-slot" -> text("OKAY" + (variables["current-slot"] ?: "a"))
                 cmd == "getvar:has-slot:boot" -> text("OKAYyes")
                 cmd.startsWith("getvar:") -> text(variables[cmd.removePrefix("getvar:")]?.let { "OKAY$it" } ?: "FAILunknown")
                 cmd.startsWith("erase:") -> text("OKAY")
@@ -584,6 +584,50 @@ class P1IndependentFastbootWireTest {
         }
         assertTrue(peer.transfers.isEmpty())
         assertTrue(peer.commands.none { it.startsWith("download:") || it.startsWith("flash:") })
+    }
+
+    @Test fun destructiveToolReviewCannotReachAnotherSession() = withQueuePeer { vm, peer ->
+        val stale = ReviewedFlashTargets(fixture().first, listOf("boot_a"))
+        vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.Format("boot")), reviewed = stale)
+        vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.PartitionCommand("erase", "boot", null)), reviewed = stale)
+        assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        assertTrue(peer.commands.isEmpty())
+    }
+
+    @Test fun reviewedEraseStopsOnSlotDrift() = withQueuePeer { vm, peer ->
+        val receipt = runBlocking { requireNotNull(vm.previewToolTargets(requireNotNull(vm.fastbootProtocol), "boot")) }
+        assertEquals(listOf("boot_a"), receipt.targets)
+        peer.variables["current-slot"] = "b"
+        val task = execute(vm) {
+            vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.PartitionCommand("erase", "boot", null)), reviewed = receipt)
+        }
+        assertEquals(PersistedOperationPhase.FAILED, vm.lastPersistedOperation(task.id)?.phase)
+        assertTrue(peer.commands.none { it.startsWith("erase:") })
+    }
+
+    @Test fun reviewedFormatStopsBeforeImagePreparationOnSlotDrift() = withQueuePeer { vm, peer ->
+        val receipt = runBlocking { requireNotNull(vm.previewToolTargets(requireNotNull(vm.fastbootProtocol), "boot")) }
+        peer.variables["current-slot"] = "b"
+        val task = execute(vm) { vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.Format("boot")), reviewed = receipt) }
+        assertEquals(PersistedOperationPhase.FAILED, vm.lastPersistedOperation(task.id)?.phase)
+        assertTrue(peer.commands.none { it.startsWith("getvar:partition-type:") || it.startsWith("download:") || it.startsWith("flash:") })
+    }
+
+    @Test fun typedEraseCannotFallBackToAnUnconfirmedLiteral() = withQueuePeer { vm, peer ->
+        val task = execute(vm) {
+            vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.PartitionCommand("erase", "custom", null)))
+        }
+        assertEquals(PersistedOperationPhase.FAILED, vm.lastPersistedOperation(task.id)?.phase)
+        assertTrue(peer.commands.none { it.startsWith("erase:") })
+    }
+
+    @Test fun confirmedEraseSendsExactlyOneReviewedName() = withQueuePeer { vm, peer ->
+        val receipt = runBlocking { requireNotNull(vm.previewToolTargets(requireNotNull(vm.fastbootProtocol), "boot")) }
+        val task = execute(vm) {
+            vm.runFastbootTerminalPlan(listOf(FastbootExecutionStep.PartitionCommand("erase", "boot", null)), reviewed = receipt)
+        }
+        assertEquals(listOf("erase:boot_a"), peer.commands.filter { it.startsWith("erase:") })
+        assertEquals(PersistedOperationPhase.SUCCESS, vm.lastPersistedOperation(task.id)?.phase)
     }
 
     @Test fun reviewedQuickFlashDoesNotWriteIfConcreteTargetsChanged() = withQueuePeer { vm, peer ->
