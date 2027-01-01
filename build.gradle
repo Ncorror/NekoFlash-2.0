@@ -1,5 +1,47 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+
 plugins {
     id('com.android.application') version '8.13.2' apply false
     id('org.jetbrains.kotlin.android') version '2.3.21' apply false
     id('org.jetbrains.kotlin.jvm') version '2.3.21' apply false
+}
+
+// Inspect actual Gradle project dependencies, not spelling in build scripts.
+tasks.register('verifyPreviewModuleGraph') {
+    group = 'verification'
+    description = 'Checks the preview module boundaries and JVM-only libraries.'
+    doLast {
+        def expected = [':app': [':device', ':engine'] as Set,
+                        ':device': [':engine'] as Set,
+                        ':engine': [] as Set]
+        def modules = rootProject.subprojects.collectEntries { [(it.path): it] }
+        assert modules.keySet() == expected.keySet() : "Unexpected preview modules: ${modules.keySet()}"
+        modules.each { path, candidate ->
+            def actual = candidate.configurations.collectMany { configuration ->
+                configuration.dependencies.withType(ProjectDependency).collect { it.path }
+            } as Set
+            assert actual == expected[path] : "Incorrect project dependencies for ${path}: ${actual}"
+            println "Preview module ${path} -> ${actual.sort()}"
+        }
+        [modules[':engine'], modules[':device']].each { jvm ->
+            assert jvm.plugins.hasPlugin('org.jetbrains.kotlin.jvm') : "${jvm.path} must remain a JVM module"
+            assert !jvm.plugins.hasPlugin('com.android.library') && !jvm.plugins.hasPlugin('com.android.application') :
+                "${jvm.path} must not use the Android plugin"
+            ['compileClasspath', 'runtimeClasspath'].each { name ->
+                // Kotlin's standard library is the only external production dependency.
+                def ids = jvm.configurations.getByName(name).incoming.resolutionResult.allComponents.collect { it.id }
+                def unexpected = ids.findAll { id ->
+                    if (id instanceof ProjectComponentIdentifier) {
+                        return id.projectPath != jvm.path && !expected[jvm.path].contains(id.projectPath)
+                    }
+                    !(id instanceof ModuleComponentIdentifier && (
+                        (id.group == 'org.jetbrains.kotlin' && id.module in ['kotlin-stdlib', 'kotlin-stdlib-jdk7', 'kotlin-stdlib-jdk8']) ||
+                        (id.group == 'org.jetbrains' && id.module == 'annotations')
+                    ))
+                }
+                assert unexpected.empty : "${jvm.path} ${name} must remain pure Kotlin/JVM: ${unexpected}"
+            }
+        }
+    }
 }
