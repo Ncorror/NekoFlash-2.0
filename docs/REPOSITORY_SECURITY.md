@@ -4,7 +4,7 @@
 
 - [Build Android APK](../.github/workflows/build.yml) runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. A manual dispatch with `sign_release` on `main` can produce a signed Actions artifact in `nekoflash-release`.
 - [Publish NekoFlash Release](../.github/workflows/release.yml) runs on a `v*` tag push or a `main` push that changes `.github/RELEASE_REQUEST`. The release-request path creates the version tag after exact-SHA main CI passes. The workflow verifies the same CI result before signing and publication.
-- [Beta 1](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta1) ships the signed APK, SHA-256 file and both source archives. See [release evidence](STATUS.md).
+- [Beta 2](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta2) ships the signed APK, SHA-256 file and both source archives. See [release evidence](STATUS.md).
 - Preserve main, the Pages publishing branch and release tags. Check ancestry and open PRs before deleting merged work. Branch protection and approval settings must be verified separately in GitHub.
 
 ## Source-enforced release gates

@@ -1,6 +1,14 @@
 [b][size=3]NekoFlash 2.0 — ADB и Fastboot с телефона на телефон[/size][/b]
 
-Вышел подписанный [b]6.0.0-beta1[/b]. NekoFlash позволяет использовать Android-телефон как USB-хост для второго устройства: работать с ADB, Fastboot, Recovery и прошивками без компьютера. Исходный код открыт на GitHub.
+Вышел подписанный [b]6.0.0-beta2[/b]. NekoFlash позволяет использовать Android-телефон как USB-хост для второго устройства: работать с ADB, Fastboot, Recovery и прошивками без компьютера. Исходный код открыт на GitHub.
+
+[b]Что изменилось в beta2[/b]
+[list]
+[*]Fastboot теперь одинаково определяет размер раздела в сведениях об устройстве и при создании резервной копии.
+[*]Перед очисткой или форматированием проверь точное имя раздела. Если подключение или слот изменятся, NekoFlash остановит операцию и потребуется новое подтверждение.
+[*]При извлечении раздела из OTA приложение отдельно сверяет SHA-256 данных операций и итогового образа, если эти хеши указаны в пакете. При просмотре списка читаются только метаданные.
+[*]При запуске приложение читает журнал операций в фоне. Старый результат больше не скрывает новую ошибку.
+[/list]
 
 [b]Что умеет приложение[/b]
 [list]
@@ -40,8 +48,8 @@
 [b]Ссылки[/b]
 [url=https://ncorror.github.io/NekoFlash-2.0/ru/]Сайт проекта[/url]
 [url=https://github.com/Ncorror/NekoFlash-2.0]GitHub: исходники и история разработки[/url]
-[url=https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta1/NekoFlash-6.0.0-beta1.apk]Скачать подписанный APK 6.0.0-beta1[/url]
-[url=https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta1/NekoFlash-6.0.0-beta1.apk.sha256]Контрольная сумма SHA-256[/url]
+[url=https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta2/NekoFlash-6.0.0-beta2.apk]Скачать подписанный APK 6.0.0-beta2[/url]
+[url=https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta2/NekoFlash-6.0.0-beta2.apk.sha256]Контрольная сумма SHA-256[/url]
 [url=https://t.me/+NR_FiUmvXlViOTUy]Telegram: группа тестировщиков[/url]
 [url=https://github.com/Ncorror/NekoFlash-2.0/issues]GitHub Issues: ошибки и результаты проверок[/url]
 

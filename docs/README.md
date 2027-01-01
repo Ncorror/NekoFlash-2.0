@@ -28,7 +28,7 @@ Edit the root-relative HTML templates, assets and sitemap here. The [builder](..
 
 ### Updating interface screenshots
 
-Use the API 34 evidence archive from the same application revision. Verify its SHA-256, then copy only the eight `android-interface-ui/en-dark-*.png` files to `docs/assets/beta1/`. The instrumentation test checks language and night mode before capture. The Russian test matrix remains independent. Review the terminal, dialogs and banner for system overlays before publication. Update both README galleries, the localized captions and social preview together. Run `python3 tests/check_pages.py` and `python3 tests/check_docs.py`.
+Use the API 34 evidence archive from the same application revision. Verify its SHA-256, then copy only the eight `android-interface-ui/en-dark-*.png` files to `docs/assets/beta1/`. The directory name is retained for existing links. Current images are from beta2 CI #1061. The instrumentation test checks language and night mode before capture. The Russian test matrix remains independent. Review the terminal, dialogs and banner for system overlays before publication. Update both README galleries, the localized captions and social preview together. Run `python3 tests/check_pages.py` and `python3 tests/check_docs.py`.
 
 ### Search indexing
 

@@ -1,5 +1,9 @@
 # NekoFlash 2.0 — hardware validation
 
+## Beta 2
+
+[Automated checks](STATUS.md) cover the release build and emulators. No new physical-device result is recorded for beta2. Earlier measurements below apply to the named builds only.
+
 ## Beta 1 field evidence
 
 | Build | Confirmed | Boundary |

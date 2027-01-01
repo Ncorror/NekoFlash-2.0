@@ -5,8 +5,8 @@
 <p align="center"><strong>ADB · Fastboot · Recovery · Sideload</strong><br>Use one Android phone to manage another over USB OTG.</p>
 
 <p align="center">
-  <a href="https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta1/NekoFlash-6.0.0-beta1.apk"><img src="docs/assets/readme/download-en.svg" width="196" height="46" alt="Download APK"></a>
-  <a href="https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta1/NekoFlash-6.0.0-beta1.apk.sha256"><img src="docs/assets/readme/checksum-en.svg" width="142" height="46" alt="SHA-256"></a>
+  <a href="https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta2/NekoFlash-6.0.0-beta2.apk"><img src="docs/assets/readme/download-en.svg" width="196" height="46" alt="Download APK"></a>
+  <a href="https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta2/NekoFlash-6.0.0-beta2.apk.sha256"><img src="docs/assets/readme/checksum-en.svg" width="142" height="46" alt="SHA-256"></a>
   <a href="https://github.com/Ncorror/NekoFlash-2.0/releases"><img src="docs/assets/readme/releases-en.svg" width="162" height="46" alt="All releases"></a>
 </p>
 <p align="center">
@@ -17,7 +17,7 @@
 
 <p align="center">Android 8.0+ · USB Host / OTG · No root required on the host<br><strong>English</strong> · <a href="README_ru.md">Русский</a></p>
 
-**Current signed release:** [6.0.0-beta1](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta1) · versionCode **239** · [APK](https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta1/NekoFlash-6.0.0-beta1.apk)
+**Current signed release:** [6.0.0-beta2](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta2) · versionCode **240** · [APK](https://github.com/Ncorror/NekoFlash-2.0/releases/download/v6.0.0-beta2/NekoFlash-6.0.0-beta2.apk)
 
 NekoFlash turns an Android phone or tablet into an ADB and Fastboot host. Flash compatible images, send Recovery ZIPs, install APKs, transfer files and run commands directly from your phone. The application keeps complete operation logs and supports the Xiaomi account and bootloader-unlock workflow.
 
@@ -44,7 +44,14 @@ Host root is not required. Target operations depend on the device mode, bootload
 
 **Xiaomi unlock status:** On 22 November 2026, the signed Alpha15 build successfully unlocked a POCO F5 (`marble`) over USB OTG. Fastboot confirmed `unlocked=yes` on a subsequent connection. [Current unlock guide](https://ncorror.github.io/NekoFlash-2.0/guides/xiaomi-unlock-without-pc/).
 
-## New in beta1
+## New in beta2
+
+- Fastboot now reads partition sizes consistently in device information and backups.
+- Before erasing or formatting, check the exact partition. If the connection or slot changes, NekoFlash stops and requires a fresh confirmation.
+- When extracting an OTA payload, NekoFlash verifies the declared SHA-256 hashes for operation data and the final partition independently. Listing a payload reads metadata only.
+- Startup recovery reads the operation journal in the background. An older result can no longer hide a new error.
+
+## Key features
 
 Open multiple terminal sessions. In Mass Flash, select several images together and review the suggested partitions and order in the plan. Tools now supports RAW ↔ Sparse conversion and extraction from Super and Payload.
 
@@ -65,7 +72,7 @@ Open multiple terminal sessions. In Mass Flash, select several images together a
   <a href="docs/assets/beta1/en-dark-terminal.png"><img src="docs/assets/beta1/en-dark-terminal.png" width="176" alt="Local shell with an extra row of keys."></a>
 </p>
 
-Beta 1 · Android 14 test build · English · dark theme. [View all eight screens](https://ncorror.github.io/NekoFlash-2.0/#inside)
+Beta 2 · test build #1061 · Android 14 · English · dark theme. [View all eight screens](https://ncorror.github.io/NekoFlash-2.0/#inside)
 
 ## Guides
 
@@ -83,10 +90,10 @@ Download the public signed APK from [GitHub Releases](https://github.com/Ncorror
 <details>
 <summary>APK checksum and release contents</summary>
 
-SHA-256 of `NekoFlash-6.0.0-beta1.apk`:
+SHA-256 of `NekoFlash-6.0.0-beta2.apk`:
 
 ```text
-c8d88de39e8096ef7dd55228a02cfad0e2468f70f49e72a8eb9b6126b1657ace
+85e1c5816a6a6c262f7692535187b28428b68dba876d72f4cb94a1fbc2ef390f
 ```
 
 Download the signed APK, its checksum and the corresponding sources for bundled tools in `filesystem-tools-source.tar.gz` and `terminal-tools-source.tar.gz`.
@@ -96,7 +103,7 @@ Download the signed APK, its checksum and the corresponding sources for bundled 
 <details>
 <summary>Validation and known device cases</summary>
 
-[Build #1049 checks](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53020386813) · [Signing and publication](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53020386864)
+[Build #1061 checks](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53162421609) · [Signing and publication](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53162421482)
 
 - **POCO X3 Pro / vayu:** Fastboot format/wipe and subsequent Android boot — FIELD PASS.
 - **X3 Pro host → X3 Pro target:** repeated 128 MiB Pull/Push with matching SHA-256 — FIELD PASS.

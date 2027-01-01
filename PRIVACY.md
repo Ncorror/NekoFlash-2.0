@@ -34,7 +34,7 @@ The project intentionally preserves full raw technical evidence for professional
 
 Sanitized export is a separate copy. It masks structured device/account identifiers, sensitive device properties, known private/shared paths and explicit `adb -s SERIAL` / `fastboot -s SERIAL` selectors.
 
-In Beta 1, the log share action grants read access to a filtered copy in the app cache. The full diagnostic ZIP still contains raw files and is saved to a destination you select. Review any copy before sending it. Arbitrary command output may contain personal data even after filtering.
+The log share action grants read access to a filtered copy in the app cache. The full diagnostic ZIP still contains raw files and is saved to a destination you select. Review any copy before sending it. Arbitrary command output may contain personal data even after filtering.
 
 ## Clipboard
 

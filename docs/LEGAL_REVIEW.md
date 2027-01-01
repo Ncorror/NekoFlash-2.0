@@ -18,14 +18,14 @@ They retain their upstream GPL-2.0/component-specific licensing and are not reli
 
 The current release model therefore keeps `filesystem-tools-source.tar.gz` alongside the APK as corresponding source. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and [vendor/filesystems/README.md](../vendor/filesystems/README.md).
 
-Beta 1 also declares `adb-kt` for Wireless debugging. Its upstream attribution and transitive dependencies are recorded in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+NekoFlash also declares `adb-kt` for Wireless debugging. Its upstream attribution and transitive dependencies are recorded in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Current public release
 
-[v6.0.0-beta1](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta1) publishes four custom assets.
+[v6.0.0-beta2](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta2) publishes four custom assets.
 
-- `NekoFlash-6.0.0-beta1.apk`
-- `NekoFlash-6.0.0-beta1.apk.sha256`
+- `NekoFlash-6.0.0-beta2.apk`
+- `NekoFlash-6.0.0-beta2.apk.sha256`
 - `filesystem-tools-source.tar.gz`
 - `terminal-tools-source.tar.gz`
 
