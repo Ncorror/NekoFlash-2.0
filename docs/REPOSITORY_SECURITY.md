@@ -7,6 +7,14 @@
 - [Beta 2](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta2) ships the signed APK, SHA-256 file and both source archives. See [release evidence](STATUS.md).
 - Preserve main, the Pages publishing branch and release tags. Check ancestry and open PRs before deleting merged work. Branch protection and approval settings must be verified separately in GitHub.
 
+## Experimental preview workflow
+
+- [Experimental Android CI](../.github/workflows/experimental.yml) runs only on pushes to the exact experimental branch. Its debug/test steps are projected from the existing build workflow and checked by `tests/check_experimental_ci.py`.
+- Only read contents permission, no environment, no signing secrets or release/tag/Pages jobs; checkout does not persist credentials. The preview app and instrumentation identity are explicitly checked and the APK-only kit has a separate artifact name.
+- The installed preview package has a separate private Android sandbox, but the inherited external Download/NekoFlash workspace is still shared by design. Use fresh emulators for preview CI; do not claim physical side-by-side file isolation until workspace handling is tested and agreed.
+- The branch is public and independent history is not access control. Verify an active rule blocking deletion and non-fast-forward updates for its exact ref. Neither the root-commit isolation nor successful CI proves administrative protection. Do not test protections using destructive pushes or deletion.
+- The main cleanup script must not compare unrelated experimental heads as though they shared main ancestry. Protect the experimental branch before future main release/cleanup; any main-side fix is a separate maintenance decision.
+
 ## Source-enforced release gates
 
 The workflow requires:

@@ -2,6 +2,10 @@
 
 **Updated:** 1 January 2027
 
+## Experimental development baseline
+
+The independent experimental history starts at [7aa8328](https://github.com/Ncorror/NekoFlash-2.0/commit/7aa8328abd7716d1dba08257ad86f41caeacfed7), with the exact tree of [beta2 main 98934821](https://github.com/Ncorror/NekoFlash-2.0/tree/989348217a6c1b428e73920d3e02f9e78780ef32). See the [architecture and parity inventory](ARCHITECTURE.md). The first preview CI is push-only, isolated by application ID and excludes signing and publishing; its result must be verified before the first read-only pilot. Repository deletion/force-push protection remains a separate GitHub Settings verification. No application source changes in this preparation step.
+
 ## Signed release
 
 - Release: [v6.0.0-beta2](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta2)

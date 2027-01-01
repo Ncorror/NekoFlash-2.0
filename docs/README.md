@@ -4,6 +4,7 @@ This directory intentionally separates **current operational documentation** fro
 
 ## Current sources of truth
 
+- [ARCHITECTURE.md](ARCHITECTURE.md) — experimental baseline, component boundaries and function-parity gates.
 - [STATUS.md](STATUS.md) — signed release, development changes, and automated validation for the exact source snapshots.
 - [HARDWARE_VALIDATION.md](HARDWARE_VALIDATION.md) — hardware results by build, device, and operation, with links to the physical evidence ledgers.
 - [USB_CONNECTION_TROUBLESHOOTING.md](USB_CONNECTION_TROUBLESHOOTING.md) — current USB/OTG troubleshooting.
