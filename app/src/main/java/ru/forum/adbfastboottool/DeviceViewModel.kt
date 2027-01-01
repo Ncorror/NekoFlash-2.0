@@ -567,30 +567,43 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal fun lastPersistedOperation(id: String): PersistedOperation? = persistedOperation?.takeIf { it.id == id }
 
     private fun restoreOperationState() {
-        try {
-            val previous = recoveryStore.readOperation() ?: return
-            val recovered = previous.afterProcessRestart().let {
-                if (it.phase == PersistedOperationPhase.INTERRUPTED && previous.phase != PersistedOperationPhase.INTERRUPTED) {
-                    it.copy(detail = text(R.string.rev20_interrupted_detail, previous.detail))
-                } else it
+        checkpointWriter.submit {
+            val result = try {
+                Result.success(OperationStartupRecovery.read(recoveryStore) {
+                    text(R.string.rev20_interrupted_detail, it)
+                })
+            } catch (error: Exception) {
+                Result.failure<OperationStartupRecovery.Snapshot?>(error)
             }
-            persistedOperation = recovered
-            if (recovered != previous) recoveryStore.writeOperation(recovered)
-            val outcome = OperationOutcomeKind.valueOf(recovered.phase.name)
-            val progress = OperationProgress(recovered.title, recovered.percent, recovered.detail,
-                finished = true, success = outcome == OperationOutcomeKind.SUCCESS, outcome = outcome)
-            if (previous.phase != recovered.phase) restartNotice.set(progress)
-            postOperationProgress(progress)
-            if (outcome == OperationOutcomeKind.INTERRUPTED) log(recovered.detail)
-        } catch (error: Exception) {
-            val message = text(R.string.rev20_state_unreadable)
-            log(message)
-            logFileOnly("Operation recovery: ${error.message}")
-            val progress = OperationProgress(text(R.string.rev20_operation_interrupted), -1, message,
-                finished = true, outcome = OperationOutcomeKind.INTERRUPTED)
-            restartNotice.set(progress)
-            postOperationProgress(progress)
+            if (result.isFailure || result.getOrNull() != null) {
+                mainHandler.post { publishRestoredOperation(result) }
+            }
         }
+    }
+
+    private fun publishRestoredOperation(result: Result<OperationStartupRecovery.Snapshot?>) {
+        val snapshot = result.getOrNull()
+        val record = snapshot?.record
+        val progress = if (record != null) {
+            val outcome = OperationOutcomeKind.valueOf(record.phase.name)
+            OperationProgress(record.title, record.percent, record.detail,
+                finished = true, success = outcome == OperationOutcomeKind.SUCCESS, outcome = outcome)
+        } else {
+            OperationProgress(text(R.string.rev20_operation_interrupted), -1, text(R.string.rev20_state_unreadable),
+                finished = true, outcome = OperationOutcomeKind.INTERRUPTED)
+        }
+        // Admission uses this same lock. Even a lightweight operation without
+        // progress owns its checkpoint. Restoration must never feed live writes.
+        synchronized(operationLaunchLock) {
+            if (viewModelCleared.get() || persistedOperation != null || activeServiceOperation != null ||
+                operationProgressSnapshot != null) return
+            persistedOperation = record
+            if (snapshot == null || snapshot.newlyInterrupted) restartNotice.set(progress)
+            operationProgressSnapshot = progress
+            _operationProgress.postValue(progress)
+        }
+        if (progress.outcome == OperationOutcomeKind.INTERRUPTED) log(progress.detail)
+        result.exceptionOrNull()?.let { logFileOnly("Operation recovery: ${it.message}") }
     }
 
     // ─── ЛОГИРОВАНИЕ ─────────────────────────────────────────────────────────

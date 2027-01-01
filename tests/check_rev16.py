@@ -28,7 +28,8 @@ assert 'FastbootDownloadSizePolicy.validate(' in download_run.split('val hexSize
 
 # REV23 implements -S as a host preparation limit; the original single-download checks remain.
 assert 'Sparse splitting (-S) is not required' not in main
-assert 'FastbootFlashImage.parseLimit(value)' in main
+assert 'fastbootOptions.parse(rawTokens)' in main
+assert 'FastbootFlashImage.parseLimit(value)' in (jvm/'FastbootOptionParser.kt').read_text()
 assert 'TerminalAction.FastbootPlan(plan, parsedOptions.sparseLimit ?: 0)' in main
 assert 'rev16_sparse_option_not_implemented' not in main
 assert (root/'app/src/test/java/ru/forum/adbfastboottool/FastbootDownloadSizePolicyTest.kt').is_file()

@@ -139,16 +139,30 @@ void verify(int fd, const uint8_t* expected) {
     Filter f(fd, "sha256sum", true);
     verifyDigest(f, expected);
 }
+// Feed the exact input bytes to sha256sum without staging an uncompressed
+// operation. The writer must close before reading the digest (EOF).
+struct StreamingDigest {
+    Fd writer{-1};
+    unique_ptr<Filter> filter;
+
+    StreamingDigest() {
+        int fds[2];
+        check(pipe2(fds, O_CLOEXEC) == 0);
+        Fd reader(fds[0]);
+        writer.fd = fds[1];
+        filter = make_unique<Filter>(reader.fd, "sha256sum", true);
+    }
+    void append(const uint8_t* data, size_t size) { put(writer.fd, data, size); }
+    void finish(const uint8_t* expected) {
+        close(writer.fd);
+        writer.fd = -1;
+        verifyDigest(*filter, expected);
+    }
+};
 void verifyData(const uint8_t* p, size_t len, const uint8_t* expected) {
-    int fds[2];
-    check(pipe2(fds, O_CLOEXEC) == 0);
-    Fd reader(fds[0]), writer(fds[1]);
-    // The filter reads concurrently, so metadata need not fit a kernel pipe.
-    Filter f(reader.fd, "sha256sum", true);
-    put(writer.fd, p, len);
-    close(writer.fd);
-    writer.fd = -1;
-    verifyDigest(f, expected);
+    StreamingDigest digest;
+    digest.append(p, len);
+    digest.finish(expected);
 }
 
 // Linear part of appending 2^i four-byte words to a CRC32. Derive the
@@ -643,7 +657,8 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
             unique_ptr<Temp> packed;
             // Keep at most one compressed operation on disk. A bounded reader enforces
             // the manifest's exact decoded length, even for malformed compressed data.
-            if (op.type==1 || op.type==8 || (!op.hash.empty() && job.part->hash.empty() && op.count)) {
+            unique_ptr<StreamingDigest> rawDigest;
+            if (op.type==1 || op.type==8) {
                 // Only final images need same-volume staging. Android shared storage
                 // can reject I/O on open, unlinked files. Both app entry points set
                 // TMPDIR to private storage. A standalone caller without TMPDIR
@@ -663,19 +678,24 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
                     n-=k;
                 }
                 check(lseek(packed->fd,0,SEEK_SET)==0);
-                if (!op.hash.empty() && job.part->hash.empty()) {
+                if (!op.hash.empty()) {
                     verify(packed->fd,op.hash.data());
                     check(lseek(packed->fd,0,SEEK_SET)==0);
                 }
-                if (op.type) decoder=make_unique<Filter>(packed->fd,op.type==1?"bunzip2":"unxz");
+                decoder=make_unique<Filter>(packed->fd,op.type==1?"bunzip2":"unxz");
+            } else if (!op.hash.empty()) {
+                // ZERO/DISCARD have no input blob. Never hash synthesized output.
+                rawDigest=make_unique<StreamingDigest>();
             }
             for (auto e:op.dst) {
                 check(lseek(target.fd,e.offset,SEEK_SET)>=0,"output write failed");
                 for (U n=e.size;n;) {
                     size_t k=min<U>(n,buf.size());
                     if (decoder) readExact(decoder->output,buf.data(),k);
-                    else if (packed) readExact(packed->fd,buf.data(),k);
-                    else if (!op.type) in.take(buf.data(),k);
+                    else if (!op.type) {
+                        in.take(buf.data(),k);
+                        if (rawDigest) rawDigest->append(buf.data(),k);
+                    }
                     else memset(buf.data(),0,k);
                     put(target.fd,buf.data(),k);
                     done+=k;
@@ -683,6 +703,7 @@ void extract(Input& in,vector<Part>& parts, const string& dst,const set<string>&
                     progress(done,total);
                 }
             }
+            if (rawDigest) rawDigest->finish(op.hash.data());
             if (decoder) {
                 check(read(decoder->output,buf.data(),1)==0,"filter failed");
                 decoder->finish();
@@ -770,7 +791,7 @@ int main(int argc,char** argv) {
             auto parts=cmd=="lpunpack" ? readSuper(input,slot) : readPayload(input);
             validate(parts);
             if (list) {
-                if (cmd=="lpunpack") fprintf(stderr,"Metadata only; image data has not been verified.\n");
+                fprintf(stderr,"Metadata only; image data has not been verified.\n");
                 for (const auto& p:parts) printf("PART %llu %s\n",(unsigned long long)p.size,p.name.c_str());
                 return 0;
             }
