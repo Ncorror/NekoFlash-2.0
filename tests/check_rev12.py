@@ -421,7 +421,13 @@ assert 'fun runSideload(file: File) = runSideload(FirmwareSource.WorkspaceFile(f
 assert 'proto.sideloadZip(source, getApplication<Application>().contentResolver)' in vm
 assert 'persistPendingSideloadVerification(source, proto)' in vm
 assert 'proto.currentDiagnostics().remoteBanner' in vm
-assert 'observePendingSideloadRecoveryTransition(proto)' in vm
+if 'private val deviceSessions = DeviceSessionOwner' in vm:
+    assert vm.count('observePendingSideloadRecoveryTransition(proto, generation)') == 1
+    transition = vm.split('private fun observePendingSideloadRecoveryTransition(')[1].split('private fun verifyPendingSideloadIfReady(')[0]
+    assert 'generation != deviceSessions.currentGeneration' in transition
+    assert 'publishForGeneration(generation)' in transition
+else:
+    assert 'observePendingSideloadRecoveryTransition(proto)' in vm
 assert (root/'app/src/test/java/ru/forum/adbfastboottool/FirmwareSourceTest.kt').is_file()
 print('PASS REV12: seekable SAF direct Sideload, Settings import fallback retained, verified recovery')
 

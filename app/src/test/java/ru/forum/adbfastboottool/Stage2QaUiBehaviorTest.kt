@@ -174,21 +174,21 @@ class Stage2QaUiBehaviorTest {
         val app: Application = RuntimeEnvironment.getApplication()
         val vm = DeviceSessionStore.get(app)
         val mutex = ReflectionHelpers.getField<kotlinx.coroutines.sync.Mutex>(vm, "transportTransitionMutex")
-        val sequence = ReflectionHelpers.getField<java.util.concurrent.atomic.AtomicLong>(vm, "connectionGeneration")
         val replacement = AdbProtocol(AdbKeyStore(tmp.newFolder()) {}, "127.0.0.1", 1, {}, rawShellLogsDir = tmp.newFolder())
         mutex.lock()
         val requested: kotlinx.coroutines.Job
         try {
             vm.disconnectCurrent() // stale action is queued while the transition lock is taken.
             requested = ReflectionHelpers.getField(vm, "connectionJob")
-            sequence.incrementAndGet() // newer connection has already committed.
-            ReflectionHelpers.setField(vm, "adbProtocol", replacement)
+            val queuedGeneration = vm.syntheticGeneration()
+            vm.bindSyntheticAdb(replacement) // newer connection has already committed.
+            assertTrue(vm.syntheticGeneration() > queuedGeneration)
         } finally { mutex.unlock() }
         try {
             kotlinx.coroutines.withTimeout(5_000) { requested.join() }
             assertSame("stale worker cleared new generation", replacement, vm.adbProtocol)
         } finally {
-            ReflectionHelpers.setField(vm, "adbProtocol", null)
+            vm.clearSyntheticTransport()
             DeviceSessionStore.viewModelStore.clear()
         }
     }

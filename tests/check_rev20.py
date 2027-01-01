@@ -34,7 +34,10 @@ assert 'recoveryStore.forgetTemporaryForms()' in vm
 assert 'Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP' in service
 assert '.setSilent(true)' in service and 'rev20_notification_open' in service
 assert 'ACTION_USB_DEVICE_DETACHED' in session and 'currentSession?.disconnectIfCurrentUsbDevice(device)' in session
-assert 'disconnectIfLatest(generation, connectionGeneration::get' in vm
+if 'private val deviceSessions = DeviceSessionOwner' in vm:
+    assert 'disconnectIfLatest(generation, deviceSessions::currentGeneration' in vm
+else:
+    assert 'disconnectIfLatest(generation, connectionGeneration::get' in vm
 assert 'val preparation = checkpointWriter.submit { recoveryStore.writeOperation(pending) }' in vm
 assert vm.index('preparation.get()') < vm.index('recoveryStore.writeOperation(running)')
 a = '{http://schemas.android.com/apk/res/android}'

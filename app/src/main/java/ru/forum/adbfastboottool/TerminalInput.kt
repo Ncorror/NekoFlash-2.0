@@ -47,7 +47,9 @@ internal object TerminalInput {
     }
 
     fun target(line: String): String {
-        val words = firstCommand(line).split(whitespace, limit = 4)
+        val command = firstCommand(line)
+        if (command == ":inventory refresh") return "FASTBOOT"
+        val words = command.split(whitespace, limit = 4)
         val adb = words.first().equals("adb", true)
         val first = when {
             adb && words.getOrNull(1).equals("shell", true) -> 2

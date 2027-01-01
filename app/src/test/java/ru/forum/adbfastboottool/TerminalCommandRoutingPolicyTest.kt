@@ -18,6 +18,20 @@ class TerminalCommandRoutingPolicyTest {
         assertEquals(TerminalCommandRoutingPolicy.Route.Fastboot("inventory"), route("fastboot inventory"))
     }
 
+    @Test fun onlyExactRefreshStartsAnExplicitFastbootInventory() {
+        fun route(line: String, interactive: Boolean = false) =
+            TerminalCommandRoutingPolicy.resolve(line, "local", interactive)
+        assertEquals(TerminalCommandRoutingPolicy.Route.RefreshInventory, route(":inventory refresh"))
+        assertEquals("FASTBOOT", TerminalInput.target(":inventory refresh"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.CachedInventory, route(":inventory"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Local(":inventory refresh all"), route(":inventory refresh all"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Local(":inventory refresh"), route("local :inventory refresh"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Fastboot("inventory refresh"), route("fastboot inventory refresh"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.Adb("shell :inventory refresh"), route("adb shell :inventory refresh"))
+        assertEquals(TerminalCommandRoutingPolicy.Route.InteractiveAdb(":inventory refresh", "local", ":inventory refresh"),
+            route(":inventory refresh", interactive = true))
+    }
+
     @Test fun bareHostCommandsWinOverTheSelectedAdbOrFastbootTab() {
         assertEquals(
             TerminalCommandRoutingPolicy.Route.Local("ls"),

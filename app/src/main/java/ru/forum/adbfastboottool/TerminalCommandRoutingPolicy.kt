@@ -8,6 +8,7 @@ package ru.forum.adbfastboottool
 internal object TerminalCommandRoutingPolicy {
     sealed interface Route {
         data object CachedInventory : Route
+        data object RefreshInventory : Route
         data class Local(val command: String) : Route
         data class Adb(val command: String) : Route
         data class Fastboot(val command: String) : Route
@@ -78,6 +79,7 @@ internal object TerminalCommandRoutingPolicy {
         }
 
         if (clean == ":inventory") return Route.CachedInventory
+        if (clean == ":inventory refresh") return Route.RefreshInventory
         return Route.Local(clean)
     }
 

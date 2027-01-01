@@ -63,8 +63,8 @@ class RebootDialogSessionTest {
         var destroyed = false
         try {
             mode.value = DeviceViewModel.ConnectionState.FASTBOOT
-            ReflectionHelpers.setField(vm, "fastbootProtocol", protocol())
-            tapAfter { ReflectionHelpers.setField(vm, "fastbootProtocol", protocol()) }
+            vm.bindSyntheticFastboot(protocol())
+            tapAfter { vm.bindSyntheticFastboot(protocol()) }
             tapAfter { busy.value = true }
             busy.value = false
             val (dialog, staleRow) = openPicker()
@@ -76,7 +76,7 @@ class RebootDialogSessionTest {
             assertNull("destroyed picker started an operation", ReflectionHelpers.getField<Any?>(vm, "activeServiceOperation"))
         } finally {
             if (!destroyed) controller.pause().stop().destroy()
-            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+            vm.clearSyntheticTransport()
             DeviceSessionStore.viewModelStore.clear()
             shadowOf(Looper.getMainLooper()).idle()
         }

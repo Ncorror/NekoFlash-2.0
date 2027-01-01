@@ -148,6 +148,40 @@ class TerminalAndImportAndroidTest {
         }
     }
 
+    @Test fun offlineInventoryRefreshRejectsWithoutServiceAndActivityRecreationDoesNotReplay() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }
+            waitUi(scenario, "inventory terminal open") { expanded(it) }
+            var baselineOperation: String? = null
+            var rejected = ""
+            var rejectedBefore = 0
+            scenario.onActivity { activity ->
+                rejected = activity.getString(R.string.notice_command_rejected,
+                    activity.getString(R.string.error_no_fastboot).trimEnd('.'))
+                rejectedBefore = vm().terminalSnapshot().count { it == rejected }
+                baselineOperation = vm().currentDiagnosticSessionSummary().lastOperation
+                command(activity, ":inventory refresh")
+                assertEquals(rejectedBefore + 1, vm().terminalSnapshot().count { it == rejected })
+                assertEquals(":inventory refresh", activity.findViewById<EditText>(R.id.etCommand).text.toString())
+                assertNotEquals(true, vm().operationActive.value)
+                assertEquals(baselineOperation, vm().currentDiagnosticSessionSummary().lastOperation)
+            }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                assertEquals("No refresh may be replayed by recreation", rejectedBefore + 1,
+                    vm().terminalSnapshot().count { it == rejected })
+                assertEquals(baselineOperation, vm().currentDiagnosticSessionSummary().lastOperation)
+                assertNotEquals(true, vm().operationActive.value)
+                assertNull(vm().currentFastbootPartitionInventory())
+                val offline = activity.getString(R.string.terminal_inventory_offline)
+                val before = vm().terminalSnapshot().count { it == offline }
+                command(activity, ":inventory")
+                assertEquals(before + 1, vm().terminalSnapshot().count { it == offline })
+                assertEquals(rejectedBefore + 1, vm().terminalSnapshot().count { it == rejected })
+            }
+        }
+    }
+
     @Test fun runningCommandKeepsDraftAndAcceptsCtrlCFromTheCompactRow() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.findViewById<View>(R.id.btnTerminalOpen).performClick() }

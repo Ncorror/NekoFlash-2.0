@@ -1,5 +1,8 @@
 package ru.forum.adbfastboottool
 
+import ru.forum.adbfastboottool.device.DeviceSessionOwner
+import ru.forum.adbfastboottool.device.FastbootInventoryReader
+
 import android.app.Application
 import android.content.Context
 import android.hardware.usb.UsbDevice
@@ -233,9 +236,13 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private val _fastbootDiagnostics = MutableLiveData<FastbootProtocol.DeviceDiagnostics?>(null)
     val fastbootDiagnostics: LiveData<FastbootProtocol.DeviceDiagnostics?> = _fastbootDiagnostics
 
-    private data class InventoryRead(
-        val delivery: InventoryReadDelivery, val snapshot: FastbootPartitionInventory.Snapshot?
-    )
+    private sealed interface InventoryRead {
+        data class Current(val delivery: InventoryReadDelivery,
+                           val snapshot: FastbootPartitionInventory.Snapshot?,
+                           val status: FastbootInventoryReader.Status) : InventoryRead
+        // No retained protocol, service job, or partition names from a previous target.
+        data object Stale : InventoryRead
+    }
     private val _fastbootPartitionInventory = MutableLiveData<InventoryRead?>(null)
     val fastbootPartitionInventory: LiveData<FastbootPartitionInventory.Snapshot?> =
         _fastbootPartitionInventory.map { currentFastbootPartitionInventory() }
@@ -510,19 +517,17 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         private set
     private val wirelessAdbKeys = AdbKeyStore(File(application.filesDir, "adb-wifi-keys")) { logFileOnly(it) }
 
-    @Volatile private var qualifiedFastbootGeneration = -1L
-    @Volatile
-    var fastbootProtocol: FastbootProtocol? = null
-        private set
-    @Volatile
-    var adbProtocol: AdbProtocol? = null
-        private set
+    private val deviceSessions = DeviceSessionOwner<FastbootProtocol, AdbProtocol>()
+    // Only the active binding is visible to the UI/operations; drain uses heldResources().
+    val fastbootProtocol: FastbootProtocol? get() = deviceSessions.captureFastboot()?.handle
+    val adbProtocol: AdbProtocol? get() = deviceSessions.captureAdb()?.handle
+    private val qualifiedFastbootGeneration: Long get() = deviceSessions.qualifiedFastbootGeneration
 
     @Volatile
     private var connectionJob: Job? = null
     @Volatile
     private var operationJob: Job? = null
-    private val operationLaunchLock = Any()
+    private val operationLaunchLock get() = deviceSessions.admissionLock
     private data class LocalTerminalOperation(val job: Job, val cancellation: ImportCancellation)
     private fun anyLocalRunning() = tabs.any { it.operation != null }
     private val filePrompt = Mutex()
@@ -552,7 +557,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private var operationWakeLock: PowerManager.WakeLock? = null
 
     private val operationGeneration = AtomicLong(0L)
-    private val connectionGeneration = AtomicLong(0L)
     private val processSessionId: String = UUID.randomUUID().toString()
     private val diagnosticSessionTracker = DiagnosticSessionTracker(processSessionId, buildId = BuildConfig.BUILD_ID)
 
@@ -836,18 +840,19 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         return "${stamp}_${candidate.descriptorMode}_${vid}-${pid}_$sequence"
     }
 
-    private fun captureUsbSession(candidate: UsbDeviceInspector.Candidate, usbManager: UsbManager) {
+    private fun publishUsbSession(candidate: UsbDeviceInspector.Candidate, usbManager: UsbManager, sessionId: String, snapshot: UsbSessionSnapshot) {
         connectedUsbManager = usbManager
-        val sessionId = createTransportSessionId(candidate)
         activeTransportSessionId = sessionId
         _transportSessionId.postValue(sessionId)
-        val snapshot = UsbSessionSnapshot.capture(sessionId, candidate)
         lastUsbSessionSnapshot = snapshot
         diagnosticSessionTracker.recordTransportSession(sessionId, candidate.descriptorMode, connectedDeviceInfo)
         persistSessionSummary()
         log("=== USB SESSION: $sessionId ===")
         log("USB: ${candidate.displaySubtitle()}")
         logFileOnly(snapshot.toText())
+    }
+
+    private fun writeUsbSessionReport(sessionId: String, snapshot: UsbSessionSnapshot) {
         val workspace = workspaceRoot
         if (workspace != null) {
             runCatching {
@@ -890,7 +895,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         // start after a transition was requested but before connectionJob became visible.
         synchronized(operationLaunchLock) {
             if (viewModelCleared.get()) return
-            val generation = connectionGeneration.incrementAndGet()
+            val generation = deviceSessions.advance()
             requestedUsbDevice = candidate.device
             pendingUsbTargetKey = candidate.stableKey
             _adbAndroidRelease.postValue(null)
@@ -901,28 +906,34 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
-                    if (viewModelCleared.get() || generation != connectionGeneration.get()) {
+                    if (viewModelCleared.get() || generation != deviceSessions.currentGeneration) {
                         return@withLock
                     }
                     if (!shutdownCurrentTransportsSafely("new USB generation=$generation")) {
-                        if (pendingUsbTargetKey == candidate.stableKey) pendingUsbTargetKey = null
-                        _connectionState.postValue(ConnectionState.ERROR)
+                        synchronized(operationLaunchLock) {
+                            if (generation == deviceSessions.currentGeneration && pendingUsbTargetKey == candidate.stableKey) {
+                                pendingUsbTargetKey = null
+                            }
+                        }
                         return@withLock
                     }
-                    if (viewModelCleared.get() || generation != connectionGeneration.get()) {
-                        return@withLock
+                    val sessionId = createTransportSessionId(candidate)
+                    val snapshot = UsbSessionSnapshot.capture(sessionId, candidate)
+                    val deviceInfo = buildDeviceInfo(candidate)
+                    synchronized(operationLaunchLock) {
+                        if (viewModelCleared.get() || generation != deviceSessions.currentGeneration || transportRestartRequired.get()) return@withLock
+                        pendingUsbTargetKey = null
+                        connectedUsbTarget = candidate
+                        connectedDeviceInfo = deviceInfo
+                        publishUsbSession(candidate, usbManager, sessionId, snapshot)
+                        _connectionInfo.postValue(connectedDeviceInfo)
+                        _fastbootDiagnostics.postValue(null)
+                        invalidateInventoryIfStale()
+                        _adbPeerMode.postValue(null)
+                        _connectionState.postValue(ConnectionState.CONNECTING)
                     }
-
-                    pendingUsbTargetKey = null
-                    connectedUsbTarget = candidate
-                    connectedDeviceInfo = buildDeviceInfo(candidate)
-                    captureUsbSession(candidate, usbManager)
-                    _connectionInfo.postValue(connectedDeviceInfo)
-                    _fastbootDiagnostics.postValue(null)
-                    invalidateInventoryIfStale()
-                    _adbPeerMode.postValue(null)
-                    _connectionState.postValue(ConnectionState.CONNECTING)
-                    connectCandidateLocked(usbManager, candidate, generation)
+                    writeUsbSessionReport(sessionId, snapshot)
+                    if (generation == deviceSessions.currentGeneration) connectCandidateLocked(usbManager, candidate, generation)
                 }
             }
             connectionJob = transitionJob
@@ -966,7 +977,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal fun connectWirelessAdb(host: String, port: Int, onResult: ((Boolean) -> Unit)? = null): Int? {
         synchronized(operationLaunchLock) {
             wirelessChangeError()?.let { return it }
-            val generation = connectionGeneration.incrementAndGet()
+            val generation = deviceSessions.advance()
             requestedUsbDevice = null
             wirelessKeyRejected = false
             wirelessDialTransient = false
@@ -980,18 +991,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
-                    if (viewModelCleared.get() || generation != connectionGeneration.get()) return@withLock
+                    if (viewModelCleared.get() || generation != deviceSessions.currentGeneration) return@withLock
                     if (!shutdownCurrentTransportsSafely("new Wi-Fi ADB generation=$generation")) return@withLock
-                    if (viewModelCleared.get() || generation != connectionGeneration.get()) return@withLock
+                    synchronized(operationLaunchLock) {
+                        if (viewModelCleared.get() || generation != deviceSessions.currentGeneration || transportRestartRequired.get()) return@withLock
 
-                    publishDisconnectedState("switch to Wi-Fi ADB")
-                    connectedDeviceInfo = "Mode: ADB | Device: ${text(R.string.adb_wifi_endpoint, endpoint)}"
-                    val sessionId = "wifi-adb-${transportSessionSequence.incrementAndGet()}"
-                    activeTransportSessionId = sessionId
-                    _transportSessionId.postValue(sessionId)
-                    diagnosticSessionTracker.recordTransportSession(sessionId, "ADB", connectedDeviceInfo)
-                    _connectionInfo.postValue(connectedDeviceInfo)
-                    _connectionState.postValue(ConnectionState.CONNECTING)
+                        publishDisconnectedState("switch to Wi-Fi ADB")
+                        connectedDeviceInfo = "Mode: ADB | Device: ${text(R.string.adb_wifi_endpoint, endpoint)}"
+                        val sessionId = "wifi-adb-${transportSessionSequence.incrementAndGet()}"
+                        activeTransportSessionId = sessionId
+                        _transportSessionId.postValue(sessionId)
+                        diagnosticSessionTracker.recordTransportSession(sessionId, "ADB", connectedDeviceInfo)
+                        _connectionInfo.postValue(connectedDeviceInfo)
+                        _connectionState.postValue(ConnectionState.CONNECTING)
+                    }
                     connectAdbLocked(
                         AdbProtocol(
                             keyStore = wirelessAdbKeys,
@@ -1001,14 +1014,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             onLog = { msg ->
                                 val rejected = msg.startsWith("ERROR: ADB Wireless debugging connection failed:") &&
                                     msg.contains("certificate_unknown", ignoreCase = true)
-                                if (rejected && generation == connectionGeneration.get()) wirelessKeyRejected = true
+                                if (rejected && generation == deviceSessions.currentGeneration) wirelessKeyRejected = true
                                 // Preserve raw socket errors in the diagnostics. Show one actionable message.
                                 if (rejected) {
                                     logFileOnly(msg)
                                     log(DiagnosticLogPolicy.Level.ERROR, text(R.string.adb_wifi_certificate))
                                 } else logInternal(msg, declaredLevel = null, protocol = true)
                             },
-                            onProgress = ::postAdbProgress
+                            onProgress = { percent, detail ->
+                                if (generation == deviceSessions.currentGeneration) postAdbProgress(percent, detail)
+                            }
                         ),
                         generation
                     )
@@ -1018,13 +1033,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             if (onResult != null) {
                 transitionJob.invokeOnCompletion { error ->
                     mainHandler.post {
-                        onResult(error == null && generation == connectionGeneration.get() &&
+                        onResult(error == null && generation == deviceSessions.currentGeneration &&
                             adbProtocol?.let { it.isWireless && it.isConnected } == true)
                     }
                 }
             }
             transitionJob.start()
             return null
+        }
+    }
+
+    /** Never called under a wire lock. Linearize a worker's UI publication with reconnect. */
+    private inline fun publishForGeneration(generation: Long, publish: () -> Unit) {
+        synchronized(operationLaunchLock) {
+            if (!viewModelCleared.get() && generation == deviceSessions.currentGeneration) publish()
         }
     }
 
@@ -1043,7 +1065,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 onLogVerbose = { msg -> logFileOnly(msg) },
                 onProgress = { metrics ->
                     val task = activeServiceOperation
-                    if (task != null && task.tracksProgress && generation == connectionGeneration.get()) {
+                    if (task != null && task.tracksProgress && generation == deviceSessions.currentGeneration) {
                         val target = flashDisplayTarget
                         val sparse = sparseProgress
                         val overall = if (sparse == null) metrics else NativeTransferProgress.calculate(
@@ -1057,7 +1079,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 onWritingPartition = { partition ->
                     val task = activeServiceOperation
-                    if (task != null && task.tracksProgress && generation == connectionGeneration.get()) {
+                    if (task != null && task.tracksProgress && generation == deviceSessions.currentGeneration) {
                         val detail = listOfNotNull(flashDisplayTarget?.name?.let { text(R.string.op_image, it) },
                             sparseProgress?.label, text(R.string.op_writing)).joinToString("\n")
                         postOperationProgress(OperationProgress(text(R.string.op_flash_target, partition), -1, detail,
@@ -1068,11 +1090,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 onSessionFailure = { failure ->
                     // Invoked with the protocol transaction lock held. Record now, without
                     // acquiring the VM lock, and render an idle notice outside the callback.
-                    if (!viewModelCleared.get() && generation == connectionGeneration.get() &&
+                    if (!viewModelCleared.get() && generation == deviceSessions.currentGeneration &&
                         qualifiedFastbootGeneration == generation) {
                         transportNotices.observe(generation, fastbootCause(failure))?.let { idle ->
                             mainHandler.post {
-                                if (!viewModelCleared.get() && generation == connectionGeneration.get())
+                                if (!viewModelCleared.get() && generation == deviceSessions.currentGeneration)
                                     log(DiagnosticLogPolicy.Level.WARNING, linkMessage(idle))
                             }
                         }
@@ -1083,51 +1105,57 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val connectStartedNs = System.nanoTime()
                 if (!proto.connect()) {
-                    diagnosticSessionTracker.recordMilestone("fastboot.connect.failed", (System.nanoTime() - connectStartedNs) / 1_000_000L)
-                    if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
+                    publishForGeneration(generation) {
+                        diagnosticSessionTracker.recordMilestone("fastboot.connect.failed", (System.nanoTime() - connectStartedNs) / 1_000_000L)
+                        _connectionState.postValue(ConnectionState.ERROR)
+                    }
                     return
                 }
                 diagnosticSessionTracker.recordMilestone("fastboot.connect", (System.nanoTime() - connectStartedNs) / 1_000_000L)
-                if (viewModelCleared.get() || generation != connectionGeneration.get()) return
+                if (viewModelCleared.get() || generation != deviceSessions.currentGeneration) return
 
                 val qualifiedProduct = proto.qualifyConnection()
                 if (qualifiedProduct == null) {
-                    if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
-                    if (generation == connectionGeneration.get()) log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
+                    publishForGeneration(generation) {
+                        _connectionState.postValue(ConnectionState.ERROR)
+                        log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_handshake))
+                    }
                     return
                 }
-                if (viewModelCleared.get() || generation != connectionGeneration.get()) return
+                if (viewModelCleared.get() || generation != deviceSessions.currentGeneration) return
 
                 val diagnostics = proto.refreshDiagnostics(force = true, knownProduct = qualifiedProduct)
-                if (viewModelCleared.get() || generation != connectionGeneration.get()) return
-                if (proto.isSessionBroken) {
-                    _connectionState.postValue(ConnectionState.ERROR)
-                    log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_unconfirmed))
-                    return
-                }
-
+                if (viewModelCleared.get() || generation != deviceSessions.currentGeneration) return
+                val pendingUnlock = readPendingUnlockVerification()
                 synchronized(operationLaunchLock) {
-                    if (viewModelCleared.get() || generation != connectionGeneration.get()) return
-                    qualifiedFastbootGeneration = generation
-                    fastbootProtocol = proto
+                    if (viewModelCleared.get() || generation != deviceSessions.currentGeneration) return
+                    if (!proto.isConnected || proto.isSessionBroken) {
+                        _connectionState.postValue(ConnectionState.ERROR)
+                        log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_fastboot_unconfirmed))
+                        return
+                    }
+                    if (!deviceSessions.bindFastboot(generation, proto)) return
+                    if (candidate.needsManualProbe) {
+                        connectedDeviceInfo = buildDeviceInfo(candidate, qualified = true)
+                        _connectionInfo.postValue(connectedDeviceInfo)
+                    }
+                    published = true
+                    _adbPeerMode.postValue(null)
+                    _connectionState.postValue(ConnectionState.FASTBOOT)
+                    diagnosticSessionTracker.recordConnection("FASTBOOT", connectedDeviceInfo)
+                    persistSessionSummary()
+                    logConnectionStatus()
+                    synchronized(logLock) { appendTerminalLocked(text(R.string.terminal_connected, "FASTBOOT")) }
+                    _fastbootDiagnostics.postValue(diagnostics)
+                    if (pendingUnlock != null) verifyPendingUnlockIfReady(diagnostics, pendingUnlock)
                 }
-                if (candidate.needsManualProbe) {
-                    connectedDeviceInfo = buildDeviceInfo(candidate, qualified = true)
-                    _connectionInfo.postValue(connectedDeviceInfo)
-                }
-                published = true
-                _adbPeerMode.postValue(null)
-                _connectionState.postValue(ConnectionState.FASTBOOT)
-                diagnosticSessionTracker.recordConnection("FASTBOOT", connectedDeviceInfo)
-                persistSessionSummary()
-                logConnectionStatus()
-                synchronized(logLock) { appendTerminalLocked(text(R.string.terminal_connected, "FASTBOOT")) }
-                _fastbootDiagnostics.postValue(diagnostics)
-                verifyPendingUnlockIfReady(diagnostics)
             } finally {
-                if (!published || generation != connectionGeneration.get() || viewModelCleared.get()) {
-                    if (fastbootProtocol === proto) fastbootProtocol = null
-                    proto.disconnect()
+                // Once bound, shutdown owns this handle even if a newer epoch has already
+                // been requested. It must survive until the native/worker drain completes.
+                if (!published && !proto.disconnect()) {
+                    transportRestartRequired.set(true)
+                    log(text(R.string.notice_fastboot_shutdown))
+                    _connectionState.postValue(ConnectionState.ERROR)
                 }
             }
         } else {
@@ -1140,7 +1168,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 // No rotation, sanitization or automatic pruning of raw bytes.
                 rawShellLogsDir = File(workspaceRoot ?: getApplication<Application>().filesDir, "logs"),
                 onLog = { msg -> logInternal(msg, declaredLevel = null, protocol = true) },
-                onProgress = ::postAdbProgress,
+                onProgress = { percent, detail ->
+                    if (generation == deviceSessions.currentGeneration) postAdbProgress(percent, detail)
+                },
                 preferredInterfaceIndex = candidate.interfaceIndex
             )
             connectAdbLocked(proto, generation)
@@ -1243,11 +1273,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun connectAdbLocked(proto: AdbProtocol, generation: Long) {
+        var published = false
         proto.onDiagnostic = ::logFileOnly
         proto.onTransportFailure = { code, message ->
             synchronized(operationLaunchLock) {
-                if (!viewModelCleared.get() && generation == connectionGeneration.get()) {
-                    if (adbProtocol != null && adbProtocol !== proto) return@synchronized
+                if (!viewModelCleared.get() && generation == deviceSessions.currentGeneration) {
+                    if ((published || adbProtocol != null) && adbProtocol !== proto) return@synchronized
                     val reason = "ADB_READER_${code.name}"
                     logFileOnly("ADB transport stopped generation=$generation code=$code: $message")
                     observeLinkFailure(generation, adbCause(proto, code))
@@ -1256,7 +1287,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                         // The reader closed its socket. Release this session just as for reboot,
                         // without cancelling the operation that still owns its final result.
                         // EOF may arrive during the metadata probe, before adbProtocol is published.
-                        adbProtocol = null
+                        deviceSessions.releaseAdb(generation, proto)
                         publishDisconnectedState(reason)
                         return@synchronized
                     }
@@ -1270,38 +1301,40 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         if (proto.isWireless) {
             proto.onExpectedRebootDisconnect = {
                 synchronized(operationLaunchLock) {
-                    if (!viewModelCleared.get() && generation == connectionGeneration.get() && adbProtocol === proto) {
-                        adbProtocol = null
+                    if (!viewModelCleared.get() && generation == deviceSessions.currentGeneration && deviceSessions.releaseAdb(generation, proto)) {
                         // Reboot acceptance is resolved by the operation; only the connection ended.
                         publishDisconnectedState("expected Wi-Fi ADB reboot")
                     }
                 }
             }
         }
-        var published = false
         try {
             val connectStartedNs = System.nanoTime()
             if (!proto.connect()) {
-                if (proto.isWireless && generation == connectionGeneration.get()) wirelessDialTransient = proto.wirelessDialTransient
-                diagnosticSessionTracker.recordMilestone("adb.connect.failed", (System.nanoTime() - connectStartedNs) / 1_000_000L)
-                if (generation == connectionGeneration.get()) _connectionState.postValue(ConnectionState.ERROR)
+                publishForGeneration(generation) {
+                    if (proto.isWireless) wirelessDialTransient = proto.wirelessDialTransient
+                    diagnosticSessionTracker.recordMilestone("adb.connect.failed", (System.nanoTime() - connectStartedNs) / 1_000_000L)
+                    _connectionState.postValue(ConnectionState.ERROR)
+                }
                 return
             }
             diagnosticSessionTracker.recordMilestone("adb.connect", (System.nanoTime() - connectStartedNs) / 1_000_000L)
-            if (viewModelCleared.get() || generation != connectionGeneration.get()) return
+            if (viewModelCleared.get() || generation != deviceSessions.currentGeneration) return
 
-            verifyPendingSideloadIfReady(proto)
+            verifyPendingSideloadIfReady(proto, generation)
             // Recovery installers can boot straight back into SIDELOAD, not RECOVERY.
             // Record the switch as a postcondition; never infer ZIP install SUCCESS.
-            observePendingSideloadRecoveryTransition(proto)
+            observePendingSideloadRecoveryTransition(proto, generation)
             if (proto.peerMode == AdbProtocol.PeerMode.RECOVERY) {
                 val serial = currentUsbSerial()
                 val boundary = if (serial != null) proto.captureRecoveryLogBoundary() else null
-                preparedRecoveryLog = if (serial != null && boundary != null) {
-                    PreparedRecoveryLog(serial, boundary, System.currentTimeMillis())
-                } else null
+                publishForGeneration(generation) {
+                    preparedRecoveryLog = if (serial != null && boundary != null) {
+                        PreparedRecoveryLog(serial, boundary, System.currentTimeMillis())
+                    } else null
+                }
             } else if (proto.peerMode != AdbProtocol.PeerMode.SIDELOAD) {
-                preparedRecoveryLog = null
+                publishForGeneration(generation) { preparedRecoveryLog = null }
             }
             // ADB stream consumers share the same packet queue. Finish this optional
             // read within the connection job before exposing the transport to commands.
@@ -1311,8 +1344,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 }.getOrNull()?.let { AndroidReleaseMetadataPolicy.parse(it.stdout, it.success, it.exitCode) }
             } else null
             synchronized(operationLaunchLock) {
-                if (viewModelCleared.get() || generation != connectionGeneration.get() || !proto.isConnected) return
-                adbProtocol = proto
+                if (viewModelCleared.get() || generation != deviceSessions.currentGeneration || !proto.isConnected) return
+                if (!deviceSessions.bindAdb(generation, proto)) return
                 published = true
                 _fastbootDiagnostics.postValue(null)
                 invalidateInventoryIfStale()
@@ -1325,10 +1358,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 _connectionState.postValue(ConnectionState.ADB)
             }
         } finally {
-            if (!published || generation != connectionGeneration.get() || viewModelCleared.get()) {
-                if (adbProtocol === proto) adbProtocol = null
-                proto.disconnect()
-            }
+            // The bound transport is retired by the transition drain, not by this opener.
+            if (!published) proto.disconnect()
         }
     }
 
@@ -1347,7 +1378,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun shutdownCurrentTransportsSafely(reason: String): Boolean {
         // A re-enumeration may supersede the queued detach job before it takes this mutex.
         // Look up the receipt on the OLD protocol we are draining, not on the transition job.
-        val acknowledgedReboot = fastbootProtocol?.rebootDetach?.retire()
+        val held = deviceSessions.heldResources()
+        val acknowledgedReboot = held.fastboot?.rebootDetach?.retire()
         if (acknowledgedReboot != null) {
             activeServiceOperation?.let { task ->
                 logFileOnly("Awaiting Fastboot reboot finalization: $acknowledgedReboot; $reason")
@@ -1367,11 +1399,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             log("⏳ USB shutdown requested ($reason). First cancelling the operation and waiting for confirmed Native USBFS drain.")
             // Mark this as transport teardown before the job wakes. Only a genuine user interrupt
             // can authorize publication of intentionally truncated redirect output.
-            adbProtocol?.cancelForTransportShutdown()
+            held.adb?.cancelForTransportShutdown()
             activeOperation?.cancel(CancellationException("Transport shutdown requested: $reason"))
-            fastbootProtocol?.cancel()
+            held.fastboot?.cancel()
             // Closing the Wi-Fi socket wakes a blocked network read or write. USB still drains below.
-            adbProtocol?.takeIf { it.isWireless }?.disconnect()
+            held.adb?.takeIf { it.isWireless }?.disconnect()
 
             val clean = withTimeoutOrNull(TRANSPORT_SHUTDOWN_TIMEOUT_MS) {
                 activeOperation?.join()
@@ -1399,16 +1431,15 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             return false
         }
 
-        val fastbootClosed = fastbootProtocol?.disconnect() ?: true
+        val fastbootClosed = held.fastboot?.disconnect() ?: true
         if (!fastbootClosed) {
             transportRestartRequired.set(true)
             log(text(R.string.notice_fastboot_shutdown))
             _connectionState.postValue(ConnectionState.ERROR)
             return false
         }
-        adbProtocol?.disconnect()
-        fastbootProtocol = null
-        adbProtocol = null
+        held.adb?.disconnect()
+        deviceSessions.clearDrained(held)
         operationJob = null
         operationGeneration.incrementAndGet()
 
@@ -1537,72 +1568,91 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun currentConnectionInfo(): String? = connectedDeviceInfo
     fun currentFastbootDiagnostics(): FastbootProtocol.DeviceDiagnostics? = fastbootProtocol?.currentDiagnostics()
-    private fun currentInventoryRead(): InventoryRead? = _fastbootPartitionInventory.value?.takeIf {
-        it.delivery.readable() && fastbootProtocol?.let { proto -> proto.isConnected && !proto.isSessionBroken } == true
-    }
+    private fun currentInventoryRead(): InventoryRead.Current? =
+        (_fastbootPartitionInventory.value as? InventoryRead.Current)?.takeIf {
+            it.delivery.readable() && fastbootProtocol?.let { proto -> proto.isConnected && !proto.isSessionBroken } == true
+        }
 
     /** A delayed transition must not erase a newer session's already published read. */
     private fun invalidateInventoryIfStale() {
         mainHandler.post {
-            if (_fastbootPartitionInventory.value != null && currentInventoryRead() == null) {
-                _fastbootPartitionInventory.value = null
+            synchronized(operationLaunchLock) {
+                if (_fastbootPartitionInventory.value is InventoryRead.Current && currentInventoryRead() == null) {
+                    _fastbootPartitionInventory.value = InventoryRead.Stale
+                }
             }
         }
     }
 
-    fun currentFastbootPartitionInventory(): FastbootPartitionInventory.Snapshot? = currentInventoryRead()?.snapshot
+    /** Only completed current inventory can populate target suggestions and slot decisions. */
+    fun currentFastbootPartitionInventory(): FastbootPartitionInventory.Snapshot? =
+        currentInventoryRead()?.takeIf { it.status == FastbootInventoryReader.Status.COMPLETE }?.snapshot
 
-    /** A null observation means no refresh for THIS session; a completed read can return no list. */
-    internal fun cachedInventoryNotice(): Int? = when {
-        fastbootProtocol?.isSessionBroken == true -> R.string.notice_fastboot_lost
-        fastbootProtocol?.isConnected != true || connectionGeneration.get() != qualifiedFastbootGeneration ->
-            R.string.terminal_inventory_offline
-        currentInventoryRead() == null -> R.string.terminal_inventory_not_read
-        currentFastbootPartitionInventory() == null -> R.string.notice_inventory_partial
-        else -> null
+    /** Partial evidence is inspectable, never action-authorizing. A display frame gets
+     * status and rows from the same observation, without reading or retaining a device. */
+    internal data class InventoryView(val snapshot: FastbootPartitionInventory.Snapshot?, val notice: Int?)
+    internal fun inventoryView(): InventoryView = synchronized(operationLaunchLock) {
+        val read = currentInventoryRead()
+        val notice = when {
+            fastbootProtocol?.isSessionBroken == true -> R.string.notice_fastboot_lost
+            fastbootProtocol?.isConnected != true -> R.string.terminal_inventory_offline
+            read == null && _fastbootPartitionInventory.value != null -> R.string.terminal_inventory_stale
+            read == null -> R.string.terminal_inventory_not_read
+            read.status == FastbootInventoryReader.Status.TRANSPORT_LOST -> R.string.notice_fastboot_lost
+            read.status == FastbootInventoryReader.Status.UNAVAILABLE -> R.string.notice_inventory_partial
+            read.status == FastbootInventoryReader.Status.PARTIAL -> R.string.terminal_inventory_incomplete
+            else -> null
+        }
+        InventoryView(read?.snapshot, notice)
     }
     fun currentAdbDiagnostics(): AdbProtocol.DeviceDiagnostics? = adbProtocol?.currentDiagnostics()
     fun currentTransportSessionId(): String? = activeTransportSessionId
     fun currentBuildId(): String = BuildConfig.BUILD_ID
 
-    fun refreshFastbootDiagnostics() {
-        val (generation, proto) = synchronized(operationLaunchLock) {
-            val current = fastbootProtocol
-            if (current == null || !current.isConnected || qualifiedFastbootGeneration != connectionGeneration.get()) {
-                log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected, text(R.string.error_no_fastboot).trimEnd('.')))
-                return
-            }
-            qualifiedFastbootGeneration to current
+    /** Both GUI and terminal enter through the same admission monitor, with no pending queue. */
+    fun refreshFastbootDiagnostics(): Boolean = synchronized(operationLaunchLock) {
+        val lease = deviceSessions.captureFastboot()
+        if (lease == null || !lease.handle.isConnected) {
+            log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected, text(R.string.error_no_fastboot).trimEnd('.')))
+            return@synchronized false
         }
-        // startOperation rechecks the exact non-null protocol under its admission lock.
+        val proto = lease.handle
+        val terminalRequest = terminalSubmission.get() == true
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false,
             expectedProtocol = proto, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val delivery = InventoryReadDelivery(serviceJob) {
-                !viewModelCleared.get() && connectionGeneration.get() == generation &&
-                    qualifiedFastbootGeneration == generation && fastbootProtocol === proto
+                !viewModelCleared.get() && deviceSessions.isCurrent(lease)
             }
-            delivery.requireCurrent()
-            val diagnostics = proto.refreshDiagnostics(force = true)
-            delivery.requireCurrent()
-            // Explicit refresh only: connecting, rotating and reading the cached
-            // terminal view never issue getvar:all or targeted partition queries.
-            val inventoryStartedNs = System.nanoTime()
-            val inventory = if (!proto.isSessionBroken) proto.collectPartitionInventory(diagnostics) else null
-            val collectionMs = (System.nanoTime() - inventoryStartedNs) / 1_000_000L
+            val port = object : FastbootInventoryReader.Port<FastbootProtocol.DeviceDiagnostics> {
+                override fun refreshDiagnostics() = proto.refreshDiagnostics(force = true)
+                override fun collectInventory(diagnostics: FastbootProtocol.DeviceDiagnostics) =
+                    proto.collectPartitionInventory(diagnostics)
+                override fun transportHealthy() = proto.isConnected && !proto.isSessionBroken &&
+                    proto.currentSessionState != FastbootProtocol.SessionState.CLOSED
+            }
+            val receipt = FastbootInventoryReader(port).read(delivery::requireCurrent)
+            val inventory = receipt.snapshot
+            var deliveredStatus = receipt.status
             // Check after the blocking call and again at delivery. The cancellation
             // or reconnect that won while Main was busy drops the entire old result.
             delivery.publishOn(Dispatchers.Main.immediate) {
-                // Deliver synchronously, not via a second queued post. UI observers
-                // run outside the transport lock and may reenter, so check the owner
-                // again before each subsequent update. All cache readers check the stamp.
-                _fastbootPartitionInventory.value = InventoryRead(delivery, inventory)
-                delivery.requireCurrent()
-                _fastbootDiagnostics.value = diagnostics
-                delivery.requireCurrent()
-                if (proto.isSessionBroken) _connectionState.value = ConnectionState.ERROR
+                // Commit to observable state under the admission monitor (never the wire lock).
+                // A background reconnect cannot interleave. Main observers may re-enter this
+                // monitor on the same thread, so revalidate between synchronous notifications.
+                synchronized(operationLaunchLock) {
+                    delivery.requireCurrent()
+                    if (!port.transportHealthy()) deliveredStatus = FastbootInventoryReader.Status.TRANSPORT_LOST
+                    _fastbootPartitionInventory.value = InventoryRead.Current(delivery,
+                        inventory.takeIf { deliveredStatus != FastbootInventoryReader.Status.TRANSPORT_LOST }, deliveredStatus)
+                    delivery.requireCurrent()
+                    _fastbootDiagnostics.value = receipt.diagnostics
+                    delivery.requireCurrent()
+                    if (!port.transportHealthy()) deliveredStatus = FastbootInventoryReader.Status.TRANSPORT_LOST
+                    if (deliveredStatus == FastbootInventoryReader.Status.TRANSPORT_LOST) _connectionState.value = ConnectionState.ERROR
+                }
             }
             delivery.requireCurrent()
-            diagnosticSessionTracker.recordMilestone("fastboot.partition-inventory", collectionMs)
+            diagnosticSessionTracker.recordMilestone("fastboot.partition-inventory", receipt.collectionMs)
             if (inventory != null) {
                 val topology = when (inventory.topology) {
                     FastbootPartitionInventory.SlotTopology.LEGACY_A_ONLY -> "legacy A-only (without A/B)"
@@ -1620,12 +1670,17 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     .filter { it.severity != FastbootPartitionInventory.WarningSeverity.INFO }
                     .forEach { warning -> log("⚠️ Inventory ${warning.code}: ${warning.message}") }
             }
-            if (proto.isSessionBroken || !proto.isConnected || proto.currentSessionState == FastbootProtocol.SessionState.CLOSED) {
-                failFastbootResult(proto, text(R.string.notice_fastboot_lost))
+            delivery.requireCurrent()
+            if (!port.transportHealthy()) deliveredStatus = FastbootInventoryReader.Status.TRANSPORT_LOST
+            when (deliveredStatus) {
+                FastbootInventoryReader.Status.TRANSPORT_LOST -> failFastbootResult(proto, text(R.string.notice_fastboot_lost))
+                FastbootInventoryReader.Status.UNAVAILABLE -> failOperation(text(R.string.notice_inventory_partial))
+                FastbootInventoryReader.Status.PARTIAL -> failOperation(text(R.string.terminal_inventory_incomplete))
+                FastbootInventoryReader.Status.COMPLETE -> if (terminalRequest) {
+                    appendLocalTerminalOutput(text(R.string.terminal_inventory_refreshed, checkNotNull(inventory).entries.size))
+                } else Unit
             }
-            if (inventory == null) failOperation(text(R.string.notice_inventory_partial))
-            if (!inventory.complete) failOperation(text(R.string.terminal_inventory_incomplete))
-        }
+        } != null
     }
 
     // ─── ВЫПОЛНЕНИЕ КОМАНД ───────────────────────────────────────────────────
@@ -2250,7 +2305,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             ) {
                 val proto = fastbootProtocol ?: failOperation(text(R.string.rom_script_disconnected))
                 val scriptContext = kotlinx.coroutines.currentCoroutineContext()
-                val scriptGeneration = connectionGeneration.get()
+                val scriptGeneration = deviceSessions.currentGeneration
                 val firstFastbootFailure = AtomicReference<String?>(null)
                 val scriptLoss = ScriptTransportReceipt()
                 fun recordWireLoss(error: FastbootWireFailure): FastbootShellBridge.Result {
@@ -2263,7 +2318,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 val checkScriptSession = {
                     scriptContext.ensureActive()
-                    check(proto === fastbootProtocol && scriptGeneration == connectionGeneration.get() && proto.isConnected) {
+                    check(proto === fastbootProtocol && scriptGeneration == deviceSessions.currentGeneration && proto.isConnected) {
                         text(R.string.rom_script_session_changed)
                     }
                 }
@@ -3444,11 +3499,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun previewTargets(proto: FastbootProtocol, resolve: () -> List<String>?): ReviewedFlashTargets? =
         withContext(Dispatchers.IO) {
-            val generation = connectionGeneration.get()
+            val generation = deviceSessions.currentGeneration
             fun live() = synchronized(operationLaunchLock) {
                 proto === fastbootProtocol && proto.isConnected && !proto.isSessionBroken &&
                     !hasUnfinishedUsbOperation() && !viewModelCleared.get() &&
-                    connectionJob?.isCompleted != false && generation == connectionGeneration.get()
+                    connectionJob?.isCompleted != false && generation == deviceSessions.currentGeneration
             }
             if (!live()) return@withContext null
             val targets = resolve()
@@ -3458,19 +3513,19 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     internal suspend fun previewFlashQueueDraft(draft: FlashOperationDraft): List<MassFlashPlan.Step> =
         withContext(Dispatchers.IO) {
-            val generation = connectionGeneration.get()
+            val generation = deviceSessions.currentGeneration
             val proto = fastbootProtocol
             val steps = MassFlashPlan.resolve(draft) { partition, slot ->
                 ensureActive()
                 val available = synchronized(operationLaunchLock) {
-                    !viewModelCleared.get() && generation == connectionGeneration.get() &&
+                    !viewModelCleared.get() && generation == deviceSessions.currentGeneration &&
                         proto === fastbootProtocol && proto?.isConnected == true &&
                         connectionJob?.isCompleted != false && !hasUnfinishedUsbOperation()
                 }
                 // The existing resolver holds the Fastboot transaction lock for its getvar sequence.
                 if (available && proto != null) reviewedSlotTargets(proto, partition, slot) else null
             }
-            if (generation == connectionGeneration.get() && proto === fastbootProtocol &&
+            if (generation == deviceSessions.currentGeneration && proto === fastbootProtocol &&
                 (proto == null || proto.isConnected)
             ) steps else MassFlashPlan.resolve(draft) { _, _ -> null }
         }
@@ -3907,7 +3962,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
      * authoritative for installation SUCCESS/FAILED. Observe a verified
      * environment switch separately, without replaying archived legacy logs.
      */
-    private fun observePendingSideloadRecoveryTransition(proto: AdbProtocol) {
+    private fun observePendingSideloadRecoveryTransition(proto: AdbProtocol, generation: Long) {
         if (proto.peerMode != AdbProtocol.PeerMode.RECOVERY &&
             proto.peerMode != AdbProtocol.PeerMode.SIDELOAD) return
         val pending = readPendingSideloadVerification() ?: return
@@ -3925,30 +3980,36 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             transferFinished = pending.transferFinished
         ) ?: return
         val prefs = sideloadVerificationPrefs()
-        if (prefs.getString(SIDELOAD_VERIFY_ATTEMPT_ID, null) != pending.attemptId ||
+        if (viewModelCleared.get() || generation != deviceSessions.currentGeneration ||
+            prefs.getString(SIDELOAD_VERIFY_ATTEMPT_ID, null) != pending.attemptId ||
             prefs.getBoolean(SIDELOAD_VERIFY_RECOVERY_CHANGED, false)) return
         @Suppress("UseKtx")
         if (!prefs.edit().putBoolean(SIDELOAD_VERIFY_RECOVERY_CHANGED, true).commit()) {
             logFileOnly("Could not persist observed Recovery transition for Sideload ${pending.attemptId}")
             return
         }
-        val detail = transition.detail(pending.packageName)
-        log("ℹ️ $detail")
-        publishSideloadRecoveryVerdict(
-            pending.attemptId,
-            detail,
-            OperationOutcomeKind.VERIFY_PENDING
-        )
+        publishForGeneration(generation) {
+            if (prefs.getString(SIDELOAD_VERIFY_ATTEMPT_ID, null) != pending.attemptId) return
+            val detail = transition.detail(pending.packageName)
+            log("ℹ️ $detail")
+            publishSideloadRecoveryVerdict(
+                pending.attemptId,
+                detail,
+                OperationOutcomeKind.VERIFY_PENDING
+            )
+        }
     }
 
-    private fun verifyPendingSideloadIfReady(proto: AdbProtocol) {
+    private fun verifyPendingSideloadIfReady(proto: AdbProtocol, generation: Long) {
         val pending = readPendingSideloadVerification() ?: return
         if (proto.peerMode != AdbProtocol.PeerMode.RECOVERY || !pending.transferFinished) return
 
         val ageMs = System.currentTimeMillis() - pending.createdAtMs
         if (pending.createdAtMs <= 0L || ageMs < 0L || ageMs > SIDELOAD_VERIFY_TIMEOUT_MS) {
-            clearPendingSideloadVerification(pending.attemptId)
-            log(text(R.string.notice_timeout_sideload))
+            publishForGeneration(generation) {
+                clearPendingSideloadVerification(pending.attemptId)
+                log(text(R.string.notice_timeout_sideload))
+            }
             return
         }
 
@@ -3960,43 +4021,46 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         log("=== ADB SIDELOAD RESULT ===")
         log(text(R.string.notice_package, pending.packageName, pending.packageSize))
         val verification = proto.inspectRecoveryInstallResult(pending.boundary)
-        if (readPendingSideloadVerification()?.attemptId != pending.attemptId) return
-        verification.source?.let { log(text(R.string.notice_recovery_source, it)) }
-        verification.evidence?.takeIf { it.isNotBlank() }?.let { log(text(R.string.notice_recovery_evidence, it)) }
+        // A recovery probe may block across detach. Do not clear the receipt or finish the
+        // new session's UI using the old reader. No transport I/O occurs behind this gate.
+        publishForGeneration(generation) {
+            if (readPendingSideloadVerification()?.attemptId != pending.attemptId) return
+            verification.source?.let { log(text(R.string.notice_recovery_source, it)) }
+            verification.evidence?.takeIf { it.isNotBlank() }?.let { log(text(R.string.notice_recovery_evidence, it)) }
 
-        when (verification.verdict) {
-            RecoveryInstallVerifier.Verdict.SUCCESS -> {
-                clearPendingSideloadVerification(pending.attemptId)
-                pending.choiceId?.let(_installedSideloadChoice::postValue)
-                log(text(R.string.notice_recovery_ok, verification.message))
-                publishSideloadRecoveryVerdict(
-                    pending.attemptId,
-                    "Recovery confirmed installation: ${verification.message}",
-                    OperationOutcomeKind.SUCCESS
-                )
-            }
-            RecoveryInstallVerifier.Verdict.FAILED -> {
-                clearPendingSideloadVerification(pending.attemptId)
-                val detail = buildString {
-                    append(verification.message)
-                    verification.evidence?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+            when (verification.verdict) {
+                RecoveryInstallVerifier.Verdict.SUCCESS -> {
+                    clearPendingSideloadVerification(pending.attemptId)
+                    pending.choiceId?.let(_installedSideloadChoice::postValue)
+                    log(text(R.string.notice_recovery_ok, verification.message))
+                    publishSideloadRecoveryVerdict(
+                        pending.attemptId,
+                        "Recovery confirmed installation: ${verification.message}",
+                        OperationOutcomeKind.SUCCESS
+                    )
                 }
-                log(text(R.string.notice_recovery_error, detail))
-                publishSideloadRecoveryVerdict(
-                    pending.attemptId,
-                    "Recovery installation failed: $detail",
-                    OperationOutcomeKind.FAILED
-                )
-            }
-            RecoveryInstallVerifier.Verdict.UNKNOWN -> {
-                log(text(R.string.rev19_sideload_attempt_unconfirmed))
-                logFileOnly("Sideload ${pending.attemptId}: ${verification.message}")
+                RecoveryInstallVerifier.Verdict.FAILED -> {
+                    clearPendingSideloadVerification(pending.attemptId)
+                    val detail = buildString {
+                        append(verification.message)
+                        verification.evidence?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                    }
+                    log(text(R.string.notice_recovery_error, detail))
+                    publishSideloadRecoveryVerdict(
+                        pending.attemptId,
+                        "Recovery installation failed: $detail",
+                        OperationOutcomeKind.FAILED
+                    )
+                }
+                RecoveryInstallVerifier.Verdict.UNKNOWN -> {
+                    log(text(R.string.rev19_sideload_attempt_unconfirmed))
+                    logFileOnly("Sideload ${pending.attemptId}: ${verification.message}")
+                }
             }
         }
     }
 
-    private fun verifyPendingUnlockIfReady(diagnostics: FastbootProtocol.DeviceDiagnostics) {
-        val pending = readPendingUnlockVerification() ?: return
+    private fun verifyPendingUnlockIfReady(diagnostics: FastbootProtocol.DeviceDiagnostics, pending: PendingUnlockVerification) {
         val ageMs = System.currentTimeMillis() - pending.createdAtMs
         if (pending.createdAtMs <= 0L || ageMs < 0L || ageMs > MI_UNLOCK_VERIFY_TIMEOUT_MS) {
             clearPendingUnlockVerification()
@@ -4215,8 +4279,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 log(DiagnosticLogPolicy.Level.ERROR, text(R.string.notice_command_rejected, reason.trimEnd('.')))
                 return null
             }
-            val admittedAdb = adbProtocol
-            val admittedFastboot = fastbootProtocol
+            val admittedAdbLease = deviceSessions.captureAdb()
+            val admittedFastbootLease = deviceSessions.captureFastboot()
+            val admittedAdb = admittedAdbLease?.handle
+            val admittedFastboot = admittedFastbootLease?.handle
             // A new operation, even one still preparing its inputs, cannot inherit an old receipt.
             if (admittedFastboot?.rebootDetach?.start() == false) {
                 log(text(R.string.notice_usb_changing))
@@ -4224,7 +4290,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             val gen = operationGeneration.incrementAndGet()
             val id = UUID.randomUUID().toString()
-            transportNotices.start(connectionGeneration.get(), id, failureAction)
+            transportNotices.start(deviceSessions.currentGeneration, id, failureAction)
             sideloadGuiAttemptId = null
             val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING)
             val result = AtomicReference<OperationOutcome>(OperationOutcome.Success)
@@ -4259,8 +4325,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     coroutineContext.ensureActive()
                     acquireOperationWakeLock()
                     val fastboot = fastbootProtocol
-                    if (expectedProtocol != null && expectedProtocol !== fastboot ||
-                        expectedAdbProtocol != null && expectedAdbProtocol !== adbProtocol) {
+                    if (expectedProtocol != null && (admittedFastbootLease == null || !deviceSessions.isCurrent(admittedFastbootLease)) ||
+                        expectedAdbProtocol != null && (admittedAdbLease == null || !deviceSessions.isCurrent(admittedAdbLease))) {
                         context.failOperation(text(R.string.flash_review_changed))
                     }
                     if (prepareFastbootSession && fastboot?.isConnected == true && !fastboot.beginOperation()) {
@@ -4470,7 +4536,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     fun disconnectIfCurrentUsbDevice(device: UsbDevice): Boolean = synchronized(operationLaunchLock) {
         if (viewModelCleared.get() || !isCurrentUsbDevice(device)) return@synchronized false
-        val generation = connectionGeneration.get()
+        val generation = deviceSessions.currentGeneration
         logFileOnly(text(R.string.rev11_usb_disconnected, device.productName ?: device.deviceName))
         // Same receiver entry point from the Activity and the process-owned background session.
         val reboot = fastbootProtocol?.takeIf { generation == qualifiedFastbootGeneration }?.rebootDetach?.detach()
@@ -4491,14 +4557,14 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         synchronized(operationLaunchLock) {
             requestedUsbDevice = null
             pendingUsbTargetKey = null
-            val generation = connectionGeneration.incrementAndGet()
+            val generation = deviceSessions.advance()
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
-                    disconnectIfLatest(generation, connectionGeneration::get,
+                    disconnectIfLatest(generation, deviceSessions::currentGeneration,
                         drain = { shutdownCurrentTransportsSafely("disconnect generation=$generation") },
                         publish = {
                             synchronized(operationLaunchLock) {
-                                if (generation == connectionGeneration.get()) {
+                                if (generation == deviceSessions.currentGeneration) {
                                     publishDisconnectedState(acceptedReboot?.let { "expected Fastboot detach after $it OKAY" } ?: "disconnect")
                                 }
                             }
@@ -4518,7 +4584,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         mainHandler.removeCallbacksAndMessages(null)
         flushDiagnostics("VIEWMODEL_CLEARED", terminal = true)
         synchronized(operationLaunchLock) {
-            val generation = connectionGeneration.incrementAndGet()
+            val generation = deviceSessions.advance()
             val transitionJob = transportScope.launch(start = CoroutineStart.LAZY) {
                 transportTransitionMutex.withLock {
                     val clean = shutdownCurrentTransportsSafely("ViewModel cleared generation=$generation")

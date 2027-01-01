@@ -1278,10 +1278,14 @@ class MainActivity : AppCompatActivity() {
                 terminalControls.busy()
                 return
             }
-            acceptTerminalLine(raw)
+            if (route != TerminalCommandRoutingPolicy.Route.RefreshInventory) acceptTerminalLine(raw)
         }
         when (route) {
             TerminalCommandRoutingPolicy.Route.CachedInventory -> showCachedInventory()
+            TerminalCommandRoutingPolicy.Route.RefreshInventory -> {
+                viewModel.log("> $raw")
+                if (viewModel.refreshFastbootDiagnostics()) acceptTerminalLine(raw)
+            }
             is TerminalCommandRoutingPolicy.Route.Local -> runLocalTerminal(raw, route.command)
             is TerminalCommandRoutingPolicy.Route.Adb -> handleAdbTerminalCommand(route.command)
             is TerminalCommandRoutingPolicy.Route.Fastboot -> handleFastbootTerminalCommand(route.command)
@@ -1455,12 +1459,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCachedInventory() {
         viewModel.log("> :inventory")
-        val snapshot = viewModel.currentFastbootPartitionInventory()
+        val (snapshot, notice) = viewModel.inventoryView()
         if (snapshot == null) {
-            val message = viewModel.cachedInventoryNotice() ?: R.string.terminal_inventory_not_read
+            val message = notice ?: R.string.terminal_inventory_not_read
             viewModel.appendLocalTerminalOutput(getString(message))
             return
         }
+        notice?.let { viewModel.appendLocalTerminalOutput(getString(it)) }
         viewModel.appendLocalTerminalOutput(getString(R.string.terminal_inventory_cached,
             snapshot.finalStatus, snapshot.warnings.size))
         viewModel.appendLocalTerminalOutput(inventorySummary(snapshot).trim().removePrefix("|").trimStart())
@@ -4636,7 +4641,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun copyDiagnosticSummary() {
-        val inventory = viewModel.currentFastbootPartitionInventory()
+        val (inventory, inventoryNotice) = viewModel.inventoryView()
         val fastboot = viewModel.currentFastbootDiagnostics()
         val adb = viewModel.currentAdbDiagnostics()
         val state = viewModel.connectionState.value ?: DeviceViewModel.ConnectionState.NONE
@@ -4651,6 +4656,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("ADB dispatcher: running=${adb?.dispatcherRunning ?: false}, queue=${adb?.queuedPackets ?: 0}, packets=${adb?.packetsRead ?: 0}, failures=${adb?.readerFailures ?: 0}")
             appendLine("Topology: ${inventory?.topology ?: "unknown"}")
             appendLine("Inventory: ${inventory?.entries?.size ?: 0} partitions, warnings=${inventory?.warnings?.size ?: 0}")
+            inventoryNotice?.let { appendLine(getString(it)) }
             val session = viewModel.currentDiagnosticSessionSummary()
             session.lastOperation?.let { title ->
                 appendLine(getString(R.string.logs_summary_last_operation, title))
@@ -4956,7 +4962,8 @@ class MainActivity : AppCompatActivity() {
         val fastbootConnected = viewModel.fastbootProtocol?.isConnected == true
         val connected = activeAdb != null || fastbootConnected
         val diagnostics = if (fastbootConnected) viewModel.currentFastbootDiagnostics() else null
-        val inventory = if (fastbootConnected) viewModel.currentFastbootPartitionInventory() else null
+        val inventoryView = if (fastbootConnected) viewModel.inventoryView() else null
+        val inventory = inventoryView?.snapshot
         val connectionInfo = if (connected) viewModel.currentConnectionInfo() else null
         val modeText = connectionStatusPresentation().first.removePrefix("● ")
         val adbBanner = activeAdb?.currentDiagnostics()?.remoteBanner
@@ -5027,7 +5034,12 @@ class MainActivity : AppCompatActivity() {
         val superPart = diagnostics?.superPartitionName?.let {
             getString(R.string.device_extra_super, it)
         } ?: ""
-        val inventoryPart = inventory?.let(::inventorySummary).orEmpty()
+        val inventoryPart = buildString {
+            inventory?.let { append(inventorySummary(it)) }
+            inventoryView?.notice?.takeUnless { it == R.string.terminal_inventory_not_read }?.let {
+                append(" | ").append(getString(it))
+            }
+        }
         findViewById<TextView>(R.id.tvDeviceMaxDownloadValue).text = getString(
             R.string.device_max_download_value,
             maxDownload,

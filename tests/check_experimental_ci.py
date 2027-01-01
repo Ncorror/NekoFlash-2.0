@@ -37,33 +37,37 @@ def project(base: str) -> str:
     gate = "          python3 tests/check_branch_cleanup.py\n"
     assert jobs.count(gate) == 1
     jobs = jobs.replace(gate, gate + "          python3 tests/check_experimental_ci.py\n")
-    # The first extracted JVM module is mandatory in preview CI. Keep the
-    # original app task and summary, add an independently checked engine suite.
+    # Retain the app suite and require both extracted JVM modules, plus the
+    # actual declared/resolved dependency graph from Gradle (not string matching).
     app_test = "        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --console=plain\n"
     assert jobs.count(app_test) == 1
-    jobs = jobs.replace(app_test, app_test.replace(":app:testDebugUnitTest", ":engine:test :app:testDebugUnitTest"))
+    jobs = jobs.replace(app_test, app_test.replace(
+        ":app:testDebugUnitTest", ":verifyPreviewModuleGraph :engine:test :device:test :app:testDebugUnitTest"))
     summary = "          print('JUnit summary:', dict(totals))\n"
     assert jobs.count(summary) == 1
-    jobs = jobs.replace(summary, summary + """          engine_results = list(Path('engine/build/test-results/test').glob('TEST-*.xml'))
-          assert engine_results, 'Engine JUnit reports missing'
-          engine_totals = Counter()
-          for report in engine_results:
-              suite = ET.parse(report).getroot()
-              engine_totals.update({key: int(suite.get(key, '0')) for key in ('tests', 'failures', 'errors', 'skipped')})
-          assert engine_totals['tests'] > 0 and not any(engine_totals[k] for k in ('failures', 'errors', 'skipped')), engine_totals
-          print('Engine JUnit summary:', dict(engine_totals))
+    jobs = jobs.replace(summary, summary + """          assert totals['tests'] >= 876 and not any(totals[k] for k in ('failures', 'errors', 'skipped')), totals
+          for module, minimum in (('engine', 10), ('device', 11)):
+              module_results = list(Path(f'{module}/build/test-results/test').glob('TEST-*.xml'))
+              assert module_results, f'{module} JUnit reports missing'
+              module_totals = Counter()
+              for report in module_results:
+                  suite = ET.parse(report).getroot()
+                  module_totals.update({key: int(suite.get(key, '0')) for key in ('tests', 'failures', 'errors', 'skipped')})
+              assert module_totals['tests'] >= minimum and not any(module_totals[k] for k in ('failures', 'errors', 'skipped')), (module, module_totals)
+              print(f'{module.capitalize()} JUnit summary:', dict(module_totals))
 """)
-    for app_report, engine_report in (
-        ("            app/build/test-results/testDebugUnitTest/*.xml\n", "            engine/build/test-results/test/*.xml\n"),
-        ("            app/build/reports/tests/testDebugUnitTest/\n", "            engine/build/reports/tests/test/\n"),
-        ("            app/build/test-results/testDebugUnitTest/\n", "            engine/build/test-results/test/\n"),
+    for app_report, module_report in (
+        ("            app/build/test-results/testDebugUnitTest/*.xml\n", "test-results/test/*.xml"),
+        ("            app/build/reports/tests/testDebugUnitTest/\n", "reports/tests/test/"),
+        ("            app/build/test-results/testDebugUnitTest/\n", "test-results/test/"),
     ):
         assert jobs.count(app_report) == 1
-        jobs = jobs.replace(app_report, app_report + engine_report)
-    # New installed-app test is added, not substituted for an existing test.
+        jobs = jobs.replace(app_report, app_report + "".join(
+            f"            {module}/build/{module_report}\n" for module in ("engine", "device")))
+    # The preview must exercise the complete baseline plus its installed tests.
     installed_count = "assert 'OK (49 tests)' in s and 'FAILURES' not in s"
     assert jobs.count(installed_count) == 1
-    jobs = jobs.replace(installed_count, installed_count.replace("49 tests", "50 tests"))
+    jobs = jobs.replace(installed_count, installed_count.replace("49 tests", "51 tests"))
     build_test_apk = "          ./gradlew :app:assembleDebugAndroidTest --no-daemon --console=plain\n"
     assert jobs.count(build_test_apk) == 1
     identity = """          python3 tests/check_experimental_apk_identity.py app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -109,17 +113,19 @@ def main() -> None:
     if args.write:
         EXPERIMENTAL.write_text(expected, encoding="utf-8")
     assert EXPERIMENTAL.read_text(encoding="utf-8") == expected, "Experimental CI drifted from baseline checks"
-    # Architecture boundary guard supplements behavior tests. Reject unexpected
-    # Android, USB, ADB or app-module imports/dependencies in this pure pilot.
-    engine_sources = list((ROOT / "engine/src/main/kotlin").rglob("*.kt"))
-    assert engine_sources, "Pure engine module is missing"
-    engine_build = (ROOT / "engine/build.gradle").read_text(encoding="utf-8")
-    assert "id('org.jetbrains.kotlin.jvm')" in engine_build
-    assert "project(" not in engine_build and "com.android" not in engine_build
+    # Supplemental source guard: actual Gradle projects, dependencies and
+    # classpaths are verified by :verifyPreviewModuleGraph in the same CI job.
     import re
-    for source in engine_sources:
-        code = source.read_text(encoding="utf-8")
-        assert not re.search(r"(?m)^\s*import\s+(?:android(?:x)?|java\.net|java\.io)\.", code), source
+    for module in ("engine", "device"):
+        sources = list((ROOT / module / "src/main").rglob("*.kt"))
+        assert sources, f"{module} must have production Kotlin code, not an empty module"
+        for source in sources:
+            code = source.read_text(encoding="utf-8")
+            assert not re.search(r"(?m)^\s*import\s+(?:android(?:x)?|java\.net|java\.io)\.", code), source
+            if module == "engine":
+                assert not re.search(r"\bru\.forum\.adbfastboottool\.device\.", code), source
+            else:
+                assert re.search(r"(?m)^package ru\.forum\.adbfastboottool\.device(?:\.[\w.]+)?\s*$", code), source
     print("PASS: experimental CI retains baseline test/debug jobs and has no release or deployment credentials")
 
 if __name__ == "__main__":

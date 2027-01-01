@@ -498,7 +498,7 @@ class P1IndependentFastbootWireTest {
         assertTrue(interactive.all { it in 1..(9 * 1024) })
         peer.transfers.clear()
         peer.commands.clear()
-        val p = requireNotNull(ReflectionHelpers.getField<FastbootProtocol?>(vm, "fastbootProtocol"))
+        val p = requireNotNull(vm.fastbootProtocol)
         val exec = DeviceViewModel::class.java.declaredMethods.single { it.name == "executeScriptFastbootCommand" }
             .apply { isAccessible = true }
         val pool = Executors.newSingleThreadExecutor()
@@ -531,9 +531,9 @@ class P1IndependentFastbootWireTest {
         RobolectricStorageFixture.installPrimaryExternalDirectory()
         val vm = DeviceSessionStore.get(RuntimeEnvironment.getApplication())
         val (p, peer) = fixture()
-        ReflectionHelpers.setField(vm, "fastbootProtocol", p)
+        vm.bindSyntheticFastboot(p)
         try { test(vm, peer) } finally {
-            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+            vm.clearSyntheticTransport()
             DeviceSessionStore.viewModelStore.clear()
             shadowOf(Looper.getMainLooper()).idle()
         }
@@ -713,7 +713,7 @@ class P1IndependentFastbootWireTest {
         val old = fakeAdb()
         val replacement = fakeAdb()
         try {
-            ReflectionHelpers.setField(vm, "adbProtocol", replacement)
+            vm.bindSyntheticAdb(replacement)
             assertTrue(old.isConnected && replacement.isConnected)
             val packageFile = tmp.newFile().apply { writeBytes(ByteArray(4096)) }
             vm.runSideload(FirmwareSource.WorkspaceFile(packageFile), old)
@@ -721,7 +721,7 @@ class P1IndependentFastbootWireTest {
             assertNull(shadowOf(app).nextStartedService)
             assertNull(OperationRecoveryStore(File(app.filesDir, "execution-state")).readOperation())
         } finally {
-            ReflectionHelpers.setField(vm, "adbProtocol", null)
+            vm.clearSyntheticTransport()
             DeviceSessionStore.viewModelStore.clear()
             shadowOf(Looper.getMainLooper()).idle()
         }
@@ -807,4 +807,196 @@ class P1IndependentFastbootWireTest {
             DeviceSessionStore.viewModelStore.clear()
         }
     }
+
+    /** Strict script: no fallback acceptance of unknown or write commands. */
+    private fun inventoryScript(final: String = "OKAY"): Map<String, List<String>> = linkedMapOf(
+        "getvar:product" to listOf("OKAYqa-fixture"),
+        "getvar:current-slot" to listOf("FAILunsupported"),
+        "getvar:slot-count" to listOf("FAILunsupported"),
+        "getvar:slot-suffix" to listOf("FAILunsupported"),
+        "getvar:unlocked" to listOf("FAILunsupported"),
+        "getvar:secure" to listOf("FAILunsupported"),
+        "getvar:serialno" to listOf("FAILunsupported"),
+        "getvar:version-bootloader" to listOf("FAILunsupported"),
+        "getvar:anti" to listOf("OKAY0"),
+        "getvar:is-userspace" to listOf("FAILunsupported"),
+        "getvar:super-partition-name" to listOf("FAILunsupported"),
+        "getvar:snapshot-update-status" to listOf("FAILunsupported"),
+        "getvar:max-download-size" to listOf("FAILunsupported"),
+        "getvar:max-fetch-size" to listOf("FAILunsupported"),
+        "getvar:all" to listOf("INFOproduct: qa-fixture", "INFOpartition-size:boot: 100000000",
+            "INFOpartition-type:boot: raw", "INFOis-logical:boot: no", "INFOhas-slot:boot: no", final)
+    )
+
+    /** Advance the real paused Robolectric main looper to deliver the service receipt. */
+    private fun awaitInventoryTask(task: ServiceOwnedOperation) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+        while (!task.finished.isCompleted && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.yield()
+        }
+        assertTrue("Service receipt was not delivered/finalized", task.finished.isCompleted)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun concurrentGuiAndTerminalInventoryRequestsAdmitExactlyOneRealServiceAndWireRead() = withQueuePeer { vm, peer ->
+        val script = inventoryScript()
+        peer.inventoryReplies = script
+        val racers = Executors.newFixedThreadPool(2)
+        val start = java.util.concurrent.CyclicBarrier(3)
+        try {
+            // Same production entry points used by the GUI button and routed terminal refresh.
+            // The lazy FGS must not read the wire before acknowledgement, so no winner can finish
+            // (or release admission) until both calls have returned.
+            val gui = racers.submit<Boolean> {
+                start.await(5, TimeUnit.SECONDS)
+                vm.refreshFastbootDiagnostics()
+            }
+            val terminal = racers.submit<Boolean> {
+                start.await(5, TimeUnit.SECONDS)
+                vm.withTerminalCommand("FASTBOOT") { vm.refreshFastbootDiagnostics() }
+            }
+            start.await(5, TimeUnit.SECONDS)
+            val won = listOf(gui.get(5, TimeUnit.SECONDS), terminal.get(5, TimeUnit.SECONDS))
+            assertEquals("Only one refresh should be admitted", 1, won.count { it })
+            val admitted = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+            assertTrue("No hardware read before foreground acknowledgement", peer.commands.isEmpty())
+            assertTrue(admitted.acknowledgeForeground())
+            awaitInventoryTask(admitted)
+            val evidence = requireNotNull(vm.currentFastbootPartitionInventory())
+            assertEquals(listOf("boot"), evidence.entries.map { it.name })
+            assertEquals(4294967296L, evidence.partition("boot")?.sizeBytes)
+            assertEquals(script.keys.toList(), peer.commands)
+            assertEquals(1, peer.commands.count { it == "getvar:all" })
+            assertEquals(PersistedOperationPhase.SUCCESS, vm.lastPersistedOperation(admitted.id)?.phase)
+            // Viewing a cached result never starts a second I/O transaction or service.
+            repeat(2) { assertSame(evidence, vm.inventoryView().snapshot) }
+            assertEquals(script.keys.toList(), peer.commands)
+            assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        } finally {
+            racers.shutdownNow()
+            assertTrue(racers.awaitTermination(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun cancelledInventoryBeforeForegroundAcknowledgementNeverTouchesWire() = withQueuePeer { vm, peer ->
+        peer.inventoryReplies = emptyMap()
+        assertTrue(vm.refreshFastbootDiagnostics())
+        val admitted = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        vm.cancelActiveOperation()
+        assertFalse(admitted.acknowledgeForeground())
+        awaitInventoryTask(admitted)
+        assertTrue(peer.commands.isEmpty())
+        assertNull(vm.currentFastbootPartitionInventory())
+        assertNull(vm.inventoryView().snapshot)
+        assertEquals(PersistedOperationPhase.CANCELLED, vm.lastPersistedOperation(admitted.id)?.phase)
+    }
+
+    @Test fun failedInventoryReceiptExposesPartialEvidenceWithoutSuccessfulOperationOrWritableTargets() = withQueuePeer { vm, peer ->
+        val script = inventoryScript("FAILnot all variables")
+        peer.inventoryReplies = script
+        assertTrue(vm.withTerminalCommand("FASTBOOT") { vm.refreshFastbootDiagnostics() })
+        val admitted = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        assertTrue(admitted.acknowledgeForeground())
+        awaitInventoryTask(admitted)
+        assertEquals(script.keys.toList(), peer.commands)
+        assertEquals(PersistedOperationPhase.FAILED, vm.lastPersistedOperation(admitted.id)?.phase)
+        assertNull("Partial inventory cannot authorize target suggestions", vm.currentFastbootPartitionInventory())
+        val partial = requireNotNull(vm.inventoryView().snapshot)
+        assertFalse(partial.complete)
+        assertEquals("FAIL", partial.finalStatus)
+        assertEquals("not all variables", partial.finalMessage)
+        assertEquals(4294967296L, partial.partition("boot")?.sizeBytes)
+        assertEquals(R.string.terminal_inventory_incomplete, vm.inventoryView().notice)
+    }
+
+
+    @Test fun disconnectDuringRealInventoryReadDrainsBeforeNewSessionAndDropsOldEvidence() = withQueuePeer { vm, peer ->
+        val firstProtocol = requireNotNull(vm.fastbootProtocol)
+        peer.inventoryReplies = inventoryScript()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        peer.onResponseRead = {
+            if (peer.commands.last() == "getvar:all") {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+        }
+        assertTrue(vm.refreshFastbootDiagnostics())
+        val oldTask = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+        assertTrue(oldTask.acknowledgeForeground())
+        try {
+            assertTrue("Actual USB peer must reach getvar:all", entered.await(5, TimeUnit.SECONDS))
+            vm.disconnectCurrent()
+            val closing = requireNotNull(ReflectionHelpers.getField<Job?>(vm, "connectionJob"))
+            assertFalse("Physical resource drain cannot finish while the read is blocked", closing.isCompleted)
+            assertTrue(firstProtocol.isConnected)
+            assertFalse("A newer read is refused during transition", vm.refreshFastbootDiagnostics())
+            assertNull(vm.currentFastbootPartitionInventory())
+            assertNull(vm.inventoryView().snapshot)
+            release.countDown()
+            awaitInventoryTask(oldTask)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+            while (!closing.isCompleted && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.yield()
+            }
+            assertTrue("Transport shutdown must finish after reader exit", closing.isCompleted)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(firstProtocol.isConnected)
+            assertNull(vm.fastbootProtocol)
+            assertNull(vm.inventoryView().snapshot)
+            assertEquals(1, peer.commands.count { it == "getvar:all" })
+            assertTrue(peer.commands.all { it.startsWith("getvar:") })
+
+            val (replacement, replacementPeer) = fixture()
+            vm.bindSyntheticFastboot(replacement)
+            replacementPeer.inventoryReplies = inventoryScript()
+            assertTrue(vm.refreshFastbootDiagnostics())
+            val newTask = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+            assertNotEquals(oldTask.id, newTask.id)
+            assertTrue(newTask.acknowledgeForeground())
+            awaitInventoryTask(newTask)
+            assertEquals(4294967296L, vm.currentFastbootPartitionInventory()?.partition("boot")?.sizeBytes)
+            assertEquals(PersistedOperationPhase.SUCCESS, vm.lastPersistedOperation(newTask.id)?.phase)
+            assertEquals(inventoryScript().keys.toList(), replacementPeer.commands)
+        } finally {
+            release.countDown()
+        }
+    }
+
+
+    @Test fun linkFailureDuringMainDeliveryWithSameGenerationCannotReportSuccessfulInventory() = withQueuePeer { vm, peer ->
+        val protocol = requireNotNull(vm.fastbootProtocol)
+        peer.inventoryReplies = inventoryScript()
+        val generation = vm.syntheticGeneration()
+        var failedOnDelivery = false
+        val observer = androidx.lifecycle.Observer<FastbootPartitionInventory.Snapshot?> { snapshot ->
+            if (snapshot != null && !failedOnDelivery) {
+                // The read completed; synchronously simulate a late transport health change
+                // at the Main publication boundary, before service finalization. Generation
+                // intentionally does not advance (detach/failure delivery can be delayed).
+                failedOnDelivery = true
+                ReflectionHelpers.setField(protocol, "sessionState", FastbootProtocol.SessionState.BROKEN)
+            }
+        }
+        vm.fastbootPartitionInventory.observeForever(observer)
+        try {
+            assertTrue(vm.refreshFastbootDiagnostics())
+            val admitted = requireNotNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
+            assertTrue(admitted.acknowledgeForeground())
+            awaitInventoryTask(admitted)
+            assertTrue("Actual inventory must reach the synchronous observer", failedOnDelivery)
+            assertEquals(generation, vm.syntheticGeneration())
+            assertEquals(inventoryScript().keys.toList(), peer.commands)
+            assertNull(vm.currentFastbootPartitionInventory())
+            assertEquals(R.string.notice_fastboot_lost, vm.inventoryView().notice)
+            val phase = requireNotNull(vm.lastPersistedOperation(admitted.id)).phase
+            assertTrue("Broken transport was falsely reported as $phase",
+                phase == PersistedOperationPhase.FAILED || phase == PersistedOperationPhase.INTERRUPTED)
+        } finally {
+            vm.fastbootPartitionInventory.removeObserver(observer)
+        }
+    }
+
 }

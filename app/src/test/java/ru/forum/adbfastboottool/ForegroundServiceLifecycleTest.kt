@@ -249,7 +249,7 @@ class ForegroundServiceLifecycleTest {
             next.executeReviewedFlashQueue(snapshot, snapshot, ReviewedFlashTargets(connected, listOf("boot")))
             assertNull(shadowOf(app).nextStartedService)
             assertFalse(next.operationActive.value!!)
-            ReflectionHelpers.setField(next, "fastbootProtocol", null)
+            next.clearSyntheticTransport()
             next.addFlashQueueFile("boot", newImage)
             // Even a stale reference cannot enqueue a late edit over the new owner's decision.
             first.addFlashQueueFile("boot", oldImage)
@@ -351,7 +351,7 @@ class ForegroundServiceLifecycleTest {
         ReflectionHelpers.setField(fake, "endpointIn", Shadow.newInstanceOf(UsbEndpoint::class.java))
         ReflectionHelpers.setField(fake, "endpointOut", Shadow.newInstanceOf(UsbEndpoint::class.java))
         ReflectionHelpers.setField(fake, "fastbootInterface", Shadow.newInstanceOf(UsbInterface::class.java))
-        ReflectionHelpers.setField(vm, "fastbootProtocol", fake)
+        vm.bindSyntheticFastboot(fake)
         return fake
     }
 
@@ -367,7 +367,7 @@ class ForegroundServiceLifecycleTest {
         val old = device("/dev/bus/usb/001/001")
         val next = device("/dev/bus/usb/001/002")
         ReflectionHelpers.setField(vm, "requestedUsbDevice", old)
-        ReflectionHelpers.setField(vm, "qualifiedFastbootGeneration", 0L)
+        assertSame(proto, vm.fastbootProtocol) // installation qualified this synthetic session
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         lateinit var task: ServiceOwnedOperation
@@ -425,7 +425,7 @@ class ForegroundServiceLifecycleTest {
         vm.runFastbootCommand("reboot", expectedProtocol = current)
         assertNull(ReflectionHelpers.getField<ServiceOwnedOperation?>(vm, "activeServiceOperation"))
         assertNull(shadowOf(app).nextStartedService)
-        ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+        vm.clearSyntheticTransport()
     }
 
     @Test fun slowJournalDoesNotBlockMainOrLetConnectedDeviceCommandRunBeforePersistence() {
@@ -464,7 +464,7 @@ class ForegroundServiceLifecycleTest {
         } finally {
             slow.countDown()
             operation?.let { awaitFinished(it) }
-            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+            vm.clearSyntheticTransport()
         }
         assertEquals(PersistedOperationPhase.CANCELLED, journal.readOperation()?.phase)
         runBlocking { withTimeout(5_000) { vm.awaitDiagnosticWrites() } }
@@ -538,7 +538,7 @@ class ForegroundServiceLifecycleTest {
             operation?.let { it.cancel("test cleanup"); awaitFinished(it) }
             if (!destroyed) screen.pause().stop().destroy()
             controller.destroy()
-            ReflectionHelpers.setField(vm, "fastbootProtocol", null)
+            vm.clearSyntheticTransport()
         }
     }
 
