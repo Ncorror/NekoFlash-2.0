@@ -7,25 +7,25 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#ff7a1a">
 <meta name="robots" content="index,follow,max-image-preview:large">
-<link rel="canonical" href="https://nekoflash.ncorror.chatgpt.site/ru/guides/fastboot-from-android/">
-<link rel="alternate" hreflang="ru" href="https://nekoflash.ncorror.chatgpt.site/ru/guides/fastboot-from-android/">
-<link rel="alternate" hreflang="en" href="https://nekoflash.ncorror.chatgpt.site/guides/fastboot-from-android/">
-<link rel="alternate" hreflang="x-default" href="https://nekoflash.ncorror.chatgpt.site/guides/fastboot-from-android/">
+<link rel="canonical" href="https://ncorror.github.io/NekoFlash-2.0/ru/guides/fastboot-from-android/">
+<link rel="alternate" hreflang="ru" href="https://ncorror.github.io/NekoFlash-2.0/ru/guides/fastboot-from-android/">
+<link rel="alternate" hreflang="en" href="https://ncorror.github.io/NekoFlash-2.0/guides/fastboot-from-android/">
+<link rel="alternate" hreflang="x-default" href="https://ncorror.github.io/NekoFlash-2.0/guides/fastboot-from-android/">
 
 <meta property="og:type" content="article">
 
 <meta property="og:locale" content="ru_RU">
-<meta property="og:url" content="https://nekoflash.ncorror.chatgpt.site/ru/guides/fastboot-from-android/">
+<meta property="og:url" content="https://ncorror.github.io/NekoFlash-2.0/ru/guides/fastboot-from-android/">
 <meta property="og:title" content="Fastboot с Android без компьютера">
 <meta property="og:description" content="Подключение Fastboot-устройства к Android-хосту через USB OTG и безопасная работа без ПК.">
-<meta property="og:image" content="https://nekoflash.ncorror.chatgpt.site/assets/nekoflash-2.0-banner.webp"><meta property="og:image:alt" content="NekoFlash 2.0 — прошивка Android без компьютера, USB OTG"><meta property="og:image:width" content="1400"><meta property="og:image:height" content="788">
+<meta name="twitter:image" content="https://ncorror.github.io/NekoFlash-2.0/assets/nekoflash-beta1-en-dark.webp"><meta name="twitter:image:alt" content="NekoFlash 2.0 · быстрая прошивка, английский интерфейс в тёмной теме"><meta property="og:image:alt" content="NekoFlash 2.0 · быстрая прошивка, английский интерфейс в тёмной теме"><meta property="og:image" content="https://ncorror.github.io/NekoFlash-2.0/assets/nekoflash-beta1-en-dark.webp"><meta property="og:image:width" content="1400"><meta property="og:image:height" content="788">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="../../../assets/site.css">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"NekoFlash","item":"https://nekoflash.ncorror.chatgpt.site/ru/"},{"@type":"ListItem","position":2,"name":"Руководства","item":"https://nekoflash.ncorror.chatgpt.site/ru/guides/"},{"@type":"ListItem","position":3,"name":"Fastboot с Android без компьютера","item":"https://nekoflash.ncorror.chatgpt.site/ru/guides/fastboot-from-android/"}]}
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"NekoFlash","item":"https://ncorror.github.io/NekoFlash-2.0/ru/"},{"@type":"ListItem","position":2,"name":"Руководства","item":"https://ncorror.github.io/NekoFlash-2.0/ru/guides/"},{"@type":"ListItem","position":3,"name":"Fastboot с Android без компьютера","item":"https://ncorror.github.io/NekoFlash-2.0/ru/guides/fastboot-from-android/"}]}
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"TechArticle","headline":"Fastboot с Android без компьютера","description":"Использование NekoFlash для работы с Fastboot через USB OTG с другого Android-устройства.","inLanguage":"ru","mainEntityOfPage":"https://nekoflash.ncorror.chatgpt.site/ru/guides/fastboot-from-android/"}
+{"@context":"https://schema.org","@type":"TechArticle","headline":"Fastboot с Android без компьютера","description":"Использование NekoFlash для работы с Fastboot через USB OTG с другого Android-устройства.","inLanguage":"ru","mainEntityOfPage":"https://ncorror.github.io/NekoFlash-2.0/ru/guides/fastboot-from-android/"}
 </script>
 <meta property="og:site_name" content="NekoFlash 2.0"><link rel="icon" href="/assets/mark.png" type="image/png" sizes="432x432"><link rel="apple-touch-icon" href="/assets/mark.png"><link rel="manifest" href="/site.webmanifest"></head>
 <body>
@@ -67,7 +67,7 @@
 <h2>Когда нужно остановиться</h2>
 <p>Остановитесь, если есть сомнения в модели, разделе, слоте, режиме устройства или совместимости образа. При нестабильном USB-соединении сначала переподключите устройство.</p>
 
-<div class="notice" style="margin:42px 0"><strong>Безопасность прежде всего.</strong> Успешное USB-подключение не доказывает совместимость образа или правильность выбранного раздела.</div>
+<section class="guide-screen"><h2>Как это выглядит</h2><div><a href="/assets/beta1/en-dark-flash.png"><img width="320" height="640" loading="lazy" decoding="async" src="/assets/beta1/en-dark-flash.png" alt="Раздел и слот"><span>Раздел и слот</span></a><a href="/assets/beta1/en-dark-mass.png"><img width="320" height="640" loading="lazy" decoding="async" src="/assets/beta1/en-dark-mass.png" alt="Назначение разделов"><span>Назначение разделов</span></a></div><p>Beta 1 · английский язык · тёмная тема. Нажми на снимок, чтобы увеличить.</p></section><div class="notice" style="margin:42px 0"><strong>Безопасность прежде всего.</strong> Успешное USB-подключение не доказывает совместимость образа или правильность выбранного раздела.</div>
 <div class="actions"><a class="btn primary" href="https://github.com/Ncorror/NekoFlash-2.0/releases/latest">Скачать NekoFlash</a><a class="btn" href="https://github.com/Ncorror/NekoFlash-2.0">Исходный код</a></div>
 </div></main>
 <footer class="footer"><div class="wrap footer-inner"><div>© 2026–2027 NekoFlash · Apache-2.0.</div><div><a href="https://github.com/Ncorror/NekoFlash-2.0">GitHub</a></div></div></footer>

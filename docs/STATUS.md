@@ -18,9 +18,9 @@ PRs #124–126 merged. Build #1046 shares the release application source. Offlin
 
 ## Development snapshot
 
-Release CI passed 851 JVM tests and 47 installed tests on each of API 26 and 34. The site uses eight unmodified API 34 test captures from that revision. Device examples and transfer rates are specific to their test conditions.
+Release CI passed 851 JVM tests and 47 installed tests on each of API 26 and 34. The public gallery uses eight English dark-theme captures from [Android 14 CI #1054](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53058057716). The CI package is separate from the signed APK. Device examples and transfer rates are specific to their test conditions.
 
-[Post-release CI #1050](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53026758051) lost API 26 instrumentation during test 24 of 47. The emulator log shows SurfaceFlinger starting again. Missing screenshots were reported afterwards. The interruption alone does not establish an application failure. Check the latest main run before further releases.
+[Post-release CI #1050](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53026758051) lost API 26 instrumentation during test 24 of 47. The emulator log shows SurfaceFlinger starting again. Missing screenshots were reported afterwards. The interruption alone does not establish an application failure. [CI #1052](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53052518545) passed on both platforms. [CI #1053](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53055260188) added the English dark gallery and passed all 48 installed tests on each platform.
 
 ## Maintenance
 

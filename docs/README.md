@@ -24,7 +24,13 @@ This directory intentionally separates **current operational documentation** fro
 
 The [website workflow](../.github/workflows/pages.yml) runs after public site edits reach `main`, after a successful signed release workflow, or manually on `main`. Keep the Pages source set to the root of `gh-pages`. The branch is also a fallback if a build fails. Never upload all of `docs/`. It contains project notes, test evidence and the legacy host's verification file.
 
-Edit the root-relative HTML templates, assets and sitemap here. The [builder](../scripts/build_pages.py) converts the original host and root paths to the project prefix. To check a local build, run `python3 scripts/build_pages.py` from the repository root. Add `--output /path/to/new-directory` to export. For a live-release build, pass `--release` followed by the JSON from `gh api repos/Ncorror/NekoFlash-2.0/releases/latest`. The workflow checks the APK digest, checksum file and signing certificate before pushing. Debug artifacts and historical test labels are independent of public downloads.
+Edit the root-relative HTML templates, assets and sitemap here. The [builder](../scripts/build_pages.py) converts root paths to the project prefix. To check a local build, run `python3 scripts/build_pages.py` from the repository root. Add `--output /path/to/new-directory` to export. For a live-release build, pass `--release` followed by the JSON from `gh api repos/Ncorror/NekoFlash-2.0/releases/latest`. The workflow checks the APK digest, checksum file and signing certificate before pushing. Debug artifacts and historical test labels are independent of public downloads.
+
+### Updating interface screenshots
+
+Use the API 34 evidence archive from the same application revision. Verify its SHA-256, then copy only the eight `android-interface-ui/en-dark-*.png` files to `docs/assets/beta1/`. The instrumentation test checks language and night mode before capture. The Russian test matrix remains independent. Review the terminal, dialogs and banner for system overlays before publication. Update both README galleries, the localized captions and social preview together. Run `python3 tests/check_pages.py` and `python3 tests/check_docs.py`.
+
+### Search indexing
 
 For Google Search Console use the URL-prefix property `https://ncorror.github.io/NekoFlash-2.0/`. If Google requests an HTML file, use the exact one issued for that property at the root of `gh-pages`. Keep it after verification. Submit `sitemap.xml` in the same property. Ownership and indexing counts from the previous host do not transfer.
 

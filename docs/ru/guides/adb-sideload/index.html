@@ -7,25 +7,25 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#ff7a1a">
 <meta name="robots" content="index,follow,max-image-preview:large">
-<link rel="canonical" href="https://nekoflash.ncorror.chatgpt.site/ru/guides/adb-sideload/">
-<link rel="alternate" hreflang="ru" href="https://nekoflash.ncorror.chatgpt.site/ru/guides/adb-sideload/">
-<link rel="alternate" hreflang="en" href="https://nekoflash.ncorror.chatgpt.site/guides/adb-sideload/">
-<link rel="alternate" hreflang="x-default" href="https://nekoflash.ncorror.chatgpt.site/guides/adb-sideload/">
+<link rel="canonical" href="https://ncorror.github.io/NekoFlash-2.0/ru/guides/adb-sideload/">
+<link rel="alternate" hreflang="ru" href="https://ncorror.github.io/NekoFlash-2.0/ru/guides/adb-sideload/">
+<link rel="alternate" hreflang="en" href="https://ncorror.github.io/NekoFlash-2.0/guides/adb-sideload/">
+<link rel="alternate" hreflang="x-default" href="https://ncorror.github.io/NekoFlash-2.0/guides/adb-sideload/">
 
 <meta property="og:type" content="article">
 
 <meta property="og:locale" content="ru_RU">
-<meta property="og:url" content="https://nekoflash.ncorror.chatgpt.site/ru/guides/adb-sideload/">
+<meta property="og:url" content="https://ncorror.github.io/NekoFlash-2.0/ru/guides/adb-sideload/">
 <meta property="og:title" content="ADB Sideload с Android без компьютера">
 <meta property="og:description" content="Передача ZIP-обновления из Android в Recovery / ADB Sideload через USB OTG.">
-<meta property="og:image" content="https://nekoflash.ncorror.chatgpt.site/assets/nekoflash-2.0-banner.webp"><meta property="og:image:alt" content="NekoFlash 2.0 — прошивка Android без компьютера, USB OTG"><meta property="og:image:width" content="1400"><meta property="og:image:height" content="788">
+<meta name="twitter:image" content="https://ncorror.github.io/NekoFlash-2.0/assets/nekoflash-beta1-en-dark.webp"><meta name="twitter:image:alt" content="NekoFlash 2.0 · быстрая прошивка, английский интерфейс в тёмной теме"><meta property="og:image:alt" content="NekoFlash 2.0 · быстрая прошивка, английский интерфейс в тёмной теме"><meta property="og:image" content="https://ncorror.github.io/NekoFlash-2.0/assets/nekoflash-beta1-en-dark.webp"><meta property="og:image:width" content="1400"><meta property="og:image:height" content="788">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="../../../assets/site.css">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"NekoFlash","item":"https://nekoflash.ncorror.chatgpt.site/ru/"},{"@type":"ListItem","position":2,"name":"Руководства","item":"https://nekoflash.ncorror.chatgpt.site/ru/guides/"},{"@type":"ListItem","position":3,"name":"ADB Sideload с Android","item":"https://nekoflash.ncorror.chatgpt.site/ru/guides/adb-sideload/"}]}
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"NekoFlash","item":"https://ncorror.github.io/NekoFlash-2.0/ru/"},{"@type":"ListItem","position":2,"name":"Руководства","item":"https://ncorror.github.io/NekoFlash-2.0/ru/guides/"},{"@type":"ListItem","position":3,"name":"ADB Sideload с Android","item":"https://ncorror.github.io/NekoFlash-2.0/ru/guides/adb-sideload/"}]}
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"TechArticle","headline":"ADB Sideload с Android без компьютера","description":"Передача update ZIP из Android-хоста в Recovery через ADB Sideload и USB OTG.","inLanguage":"ru","mainEntityOfPage":"https://nekoflash.ncorror.chatgpt.site/ru/guides/adb-sideload/"}
+{"@context":"https://schema.org","@type":"TechArticle","headline":"ADB Sideload с Android без компьютера","description":"Передача update ZIP из Android-хоста в Recovery через ADB Sideload и USB OTG.","inLanguage":"ru","mainEntityOfPage":"https://ncorror.github.io/NekoFlash-2.0/ru/guides/adb-sideload/"}
 </script>
 <meta property="og:site_name" content="NekoFlash 2.0"><link rel="icon" href="/assets/mark.png" type="image/png" sizes="432x432"><link rel="apple-touch-icon" href="/assets/mark.png"><link rel="manifest" href="/site.webmanifest"></head>
 <body>
@@ -43,18 +43,18 @@
 
 <div class="notice" style="margin:20px 0"><strong>Текущее поведение Sideload.</strong> Выбор ZIP ничего не отправляет на target: он только сохраняет выбранный источник. Выбор можно очистить, не удаляя исходный файл. Передача начинается только после отдельного явного Start и подтверждения. До Start проверь источник и SHA-256 ZIP. Даже 100% передачи не доказывают установку пакета — итоговый verdict определяется по данным Recovery.</div>
 <h2>3. Выберите ZIP</h2>
-<p>Откройте вкладку Sideload в NekoFlash и выберите совместимый ZIP-файл обновления. Если файл сначала импортируется в рабочее хранилище NekoFlash, убедитесь, что свободного места достаточно.</p>
+<p>Откройте вкладку Sideload в NekoFlash и выберите совместимый ZIP-файл обновления. Выберите архив в системном окне Android. Переносить его в папку NekoFlash не требуется. Дождитесь проверки архива и сверьте имя файла.</p>
 
 <h2>4. Запустите передачу</h2>
-<p>Начните Sideload и не отключайте кабель. Проверку пакета и установку выполняет recovery на целевом устройстве.</p>
+<p>Нажмите «Начать Sideload», подтвердите отправку ZIP в Recovery и оставьте кабель подключённым. Проверку пакета и установку выполняет recovery на целевом устройстве.</p>
 
 <h2>Обычный ADB и ADB Sideload — разные режимы</h2>
-<p>Обычный режим ADB <code>DEVICE</code> и Recovery / Sideload работают по-разному. Если recovery ожидает Sideload, используйте соответствующий workflow NekoFlash.</p>
+<p>Обычный режим ADB <code>DEVICE</code> и Recovery / Sideload работают по-разному. Если recovery ожидает Sideload, откройте вкладку Sideload в NekoFlash. Обычная оболочка и передача файлов через ADB в этом режиме недоступны.</p>
 
 <h2>Перед установкой обновления</h2>
 <p>Проверьте, что ZIP предназначен именно для вашей модели и используемого recovery. Успешная USB-передача не означает, что пакет совместим с устройством.</p>
 
-<div class="notice" style="margin:42px 0"><strong>Безопасность прежде всего.</strong> Проверяйте источник ZIP, модель устройства и требования recovery до начала установки.</div>
+<section class="guide-screen"><h2>Как это выглядит</h2><div><a href="/assets/beta1/en-dark-sideload.png"><img width="320" height="640" loading="lazy" decoding="async" src="/assets/beta1/en-dark-sideload.png" alt="Выбор ZIP для Sideload"><span>Выбор ZIP для Sideload</span></a></div><p>Beta 1 · английский язык · тёмная тема. Нажми на снимок, чтобы увеличить.</p></section><div class="notice" style="margin:42px 0"><strong>Безопасность прежде всего.</strong> Проверяйте источник ZIP, модель устройства и требования recovery до начала установки.</div>
 <div class="actions"><a class="btn primary" href="https://github.com/Ncorror/NekoFlash-2.0/releases/latest">Скачать NekoFlash</a><a class="btn" href="https://github.com/Ncorror/NekoFlash-2.0">Исходный код</a></div>
 </div></main>
 <footer class="footer"><div class="wrap footer-inner"><div>© 2026–2027 NekoFlash · Apache-2.0.</div><div><a href="https://github.com/Ncorror/NekoFlash-2.0">GitHub</a></div></div></footer>

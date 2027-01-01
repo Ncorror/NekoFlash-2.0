@@ -26,11 +26,11 @@ class TestPages(unittest.TestCase):
         for f in ("README.md", "README_ru.md", "docs/4PDA_POST_RU.bbcode"):
             text = (pages.ROOT / f).read_text(encoding="utf-8")
             self.assertIn(pages.SITE, text)
-            self.assertNotIn(pages.ORIGIN, text)
+            self.assertNotIn("chatgpt.site", text)
 
     def test_gallery(self):
         site = pages.build()
-        images = {f"assets/beta1/{name}.png" for name in
+        images = {f"assets/beta1/en-dark-{name}.png" for name in
                   ("home", "flash", "mass", "tools", "terminal", "sideload", "wifi", "unlock")}
         for lang in ("", "ru/"):
             html = site[lang + "index.html"].decode()
@@ -39,8 +39,17 @@ class TestPages(unittest.TestCase):
             self.assertEqual(set(tabs), {pages.PREFIX + path for path in images})
             self.assertIn('01 — 08', html)
             self.assertIn('1046', site[lang + "help/index.html"].decode())
+        for name, data in site.items():
+            if name.endswith('index.html'):
+                self.assertIn(b'nekoflash-beta1-en-dark.webp', data)
+                self.assertNotIn(b'Russian interface', data)
+                if '/guides/' in '/' + name and not name.endswith('guides/index.html'):
+                    self.assertIn(b'class="guide-screen"', data)
+        self.assertEqual({path for path in site if path.startswith("assets/beta1/")}, images)
         for path in images:
-            self.assertEqual(site[path][1:4], b"PNG")
+            self.assertTrue(site[path].startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(int.from_bytes(site[path][16:20], "big"), 320)
+            self.assertEqual(int.from_bytes(site[path][20:24], "big"), 640)
 
     def test_signed_downloads_in_both_languages(self):
         release = pages.release_info(fixture())

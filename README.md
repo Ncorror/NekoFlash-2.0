@@ -1,6 +1,6 @@
 # NekoFlash 2.0
 
-<p align="center"><a href="https://ncorror.github.io/NekoFlash-2.0/"><img src="docs/assets/nekoflash-2.0-banner.webp" width="960" alt="NekoFlash 2.0 — Android flashing over USB OTG, without a PC"></a></p>
+<p align="center"><a href="https://ncorror.github.io/NekoFlash-2.0/"><img src="docs/assets/nekoflash-beta1-en-dark.webp" width="960" alt="NekoFlash 2.0 — Android flashing over USB OTG, without a PC"></a></p>
 
 <p align="center"><strong>ADB · Fastboot · Recovery · Sideload</strong><br>Use one Android phone to manage another over USB OTG.</p>
 
@@ -50,7 +50,7 @@ Open multiple terminal sessions. In Mass Flash, select several images together a
 
 - **ADB over Wi-Fi.** Connect both phones to the same Wi-Fi network. On the other phone (Android 11+), open **Developer options → Wireless debugging → Pair device with pairing code** and keep the code visible. In NekoFlash, tap **Wi-Fi** beside Terminal, enter all six digits and tap **Pair and connect**. If several phones offer pairing, choose the one showing your code. When the code has been accepted but the connection service is missing, tap **Search again**. For the last recognized phone, use **Reconnect**. Discovery stops when the dialog closes or the app goes into the background. An established connection can stay active.
 - **Manual connection.** If the network blocks discovery, open **Advanced**. Connect using the address and port from the main Wireless debugging screen. To pair first, choose **Pair with code** and use the separate address, port and six digits from the pairing window. [Android wireless debugging guide](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).
-- **Terminal.** Tap ⓘ for help. Search opens history and examples. Tap the keyboard icon for the − and + controls. Output defaults to 10 sp unless you saved another size. Tap Copy for the live buffer (up to 3,000 entries) or hold it to select a fragment. Turn off line wrapping in the selection window to read tables. Display wraps and ANSI styling stay out of the clipboard. Local system shell commands show a notice when the preview exceeds 200 lines, 8,192 UTF-16 units per line or 65,536 in total. The exit code is unchanged.
+- **Terminal.** Tap the session number to switch sessions. Search inserts a command or path. The gear opens terminal settings for text size and extra keys. Hold the output and drag the handles to copy a selection. Ctrl+C interrupts the running command. The default text size is 10 sp. Local system shell commands show a notice when the preview exceeds 200 lines, 8,192 UTF-16 units per line or 65,536 in total. The exit code is unchanged.
 - **Command target.** At the normal prompt, `local id` runs on this phone and `adb shell id` runs on the connected phone. Submit commands separately. Use `sh` or `adb shell` for interactive sessions. Type `exit` before switching devices. If the respective phone has `su`, check access with `local su -c id` or `adb shell su -c id`. Look for `uid=0` in the reply to confirm root.
 - **ADB transfers.** Tap the top status bar and choose **Device files**. In Android system mode the browser starts in `/sdcard/Download` on the target. Use **Send to device** to upload files into the current folder. To bring a file back, select it in the list and choose **Save to this phone**. The copy goes to `Download/NekoFlash` on the host. A whole-folder download requires confirmation. Terminal `adb push` and `adb pull` accept multiple sources followed by an existing destination directory. Both interfaces work over USB and Wi-Fi.
 - **Mass Flash.** Choose **Multiple images** and assign a partition to each image. Set the queue to **Current / exact**, **A**, **B** or **All slots**. The slot choice uses the target's per-partition layout, and explicit names such as `boot_b` are sent as listed. With Fastboot connected, **Plan** shows resolved targets and repeated writes in queue order. The **Operation Center** distinguishes written, failed and skipped targets. For longer queues, **All steps** opens the full list.
@@ -59,13 +59,13 @@ Open multiple terminal sessions. In Mass Flash, select several images together a
 ## See the interface
 
 <p align="center">
-  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/beta1/flash.png" width="176" alt="Choose a partition, slot and image."></a>
-  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/beta1/mass.png" width="176" alt="Review the partition assigned to each image before adding it to the queue."></a>
-  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/beta1/tools.png" width="176" alt="Preview the expanded RAW size and free space before conversion."></a>
-  <a href="https://ncorror.github.io/NekoFlash-2.0/#inside"><img src="docs/assets/beta1/terminal.png" width="176" alt="Local shell with an extra row of keys."></a>
+  <a href="docs/assets/beta1/en-dark-flash.png"><img src="docs/assets/beta1/en-dark-flash.png" width="176" alt="Choose a partition, slot and image."></a>
+  <a href="docs/assets/beta1/en-dark-mass.png"><img src="docs/assets/beta1/en-dark-mass.png" width="176" alt="Review the partition assigned to each image before adding it to the queue."></a>
+  <a href="docs/assets/beta1/en-dark-tools.png"><img src="docs/assets/beta1/en-dark-tools.png" width="176" alt="Preview the expanded RAW size and free space before conversion."></a>
+  <a href="docs/assets/beta1/en-dark-terminal.png"><img src="docs/assets/beta1/en-dark-terminal.png" width="176" alt="Local shell with an extra row of keys."></a>
 </p>
 
-Beta 1 · Android 14 test build · Russian interface. [View all eight screens](https://ncorror.github.io/NekoFlash-2.0/#inside)
+Beta 1 · Android 14 test build · English · dark theme. [View all eight screens](https://ncorror.github.io/NekoFlash-2.0/#inside)
 
 ## Guides
 

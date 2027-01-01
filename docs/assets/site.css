@@ -506,3 +506,9 @@ section{
     scroll-margin-top:16px;
   }
 }
+
+.guide-screen>div{display:flex;justify-content:center;gap:clamp(10px,4vw,36px)}
+.guide-screen a{display:block;flex:0 1 224px;min-width:0;text-align:center;cursor:zoom-in}
+.guide-screen img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid #405160}
+.guide-screen span{display:block;margin-top:8px;font-size:14px;line-height:1.4}
+.guide-screen p{text-align:center;color:#abc0d0;font-size:14px}

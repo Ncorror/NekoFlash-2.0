@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 PREFIX = "/NekoFlash-2.0/"
 SITE = "https://ncorror.github.io" + PREFIX
-ORIGIN = "https://nekoflash.ncorror.chatgpt.site/"
 RELEASES = "https://github.com/Ncorror/NekoFlash-2.0/releases"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?"
 STATIC = (".nojekyll", "404.html", "index.html", "site.webmanifest", "sitemap.xml", "robots.txt")
@@ -58,7 +57,7 @@ class Page(HTMLParser):
             self.languages[d["hreflang"]] = d["href"]
         if d.get("property") == "og:url":
             self.og.append(d["content"])
-        if d.get("property") == "og:image":
+        if d.get("property") == "og:image" or d.get("name") == "twitter:image":
             self.links.append(d["content"])
         if d.get("name") == "robots":
             require("noindex" not in d["content"].lower(), "Unexpected noindex")
@@ -72,8 +71,6 @@ def render(path, text, base_version, release):
             icon["src"] = PREFIX + icon["src"].lstrip("/")
         return json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
     text = re.sub(r'((?:href|src|data-image)=")/(?!/)', lambda m: m[1]+PREFIX, text)
-    text = text.replace(ORIGIN, SITE)
-    text = text.replace('["NekoFlash", "' + urlsplit(ORIGIN).hostname + '"]', '["NekoFlash"]')
     if path.endswith("index.html"):
         url = SITE + path.removesuffix("index.html")
         if 'property="og:url"' not in text:
