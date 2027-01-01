@@ -1,5 +1,6 @@
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 
 plugins {
     id('com.android.application') version '8.13.2' apply false
@@ -8,40 +9,64 @@ plugins {
 }
 
 // Inspect actual Gradle project dependencies, not spelling in build scripts.
-tasks.register('verifyPreviewModuleGraph') {
-    group = 'verification'
-    description = 'Checks the preview module boundaries and JVM-only libraries.'
-    doLast {
-        def expected = [':app': [':device', ':engine'] as Set,
-                        ':device': [':engine'] as Set,
-                        ':engine': [] as Set]
-        def modules = rootProject.subprojects.collectEntries { [(it.path): it] }
-        assert modules.keySet() == expected.keySet() : "Unexpected preview modules: ${modules.keySet()}"
-        modules.each { path, candidate ->
-            def actual = candidate.configurations.collectMany { configuration ->
-                configuration.dependencies.withType(ProjectDependency).collect { it.path }
+def previewModuleDependencies = [':app': [':device', ':engine'] as Set,
+                                 ':device': [':engine'] as Set,
+                                 ':engine': [] as Set]
+subprojects { module ->
+    def expected = previewModuleDependencies[module.path]
+    if (expected == null) return
+    module.tasks.register('verifyPreviewModuleBoundary') {
+        group = 'verification'
+        doLast {
+            def actual = module.configurations.collectMany { configuration ->
+                configuration.dependencies.withType(ProjectDependency).findAll { dependency ->
+                    // AGP 8.13.2 attaches the app under test directly to its generated
+                    // hidden test classpaths (VariantDependenciesBuilder). This is not a
+                    // module edge. Explicit implementation/testImplementation self-edges
+                    // remain forbidden, as do all unexpected edges between projects.
+                    !(module.path == ':app' && module.plugins.hasPlugin('com.android.application') &&
+                        dependency.path == module.path && !configuration.visible &&
+                        configuration.canBeResolved && !configuration.canBeConsumed &&
+                        configuration.name ==~ /(?:debug|release)(?:UnitTest|AndroidTest)(?:Compile|Runtime)Classpath/)
+                }.collect { it.path }
             } as Set
-            assert actual == expected[path] : "Incorrect project dependencies for ${path}: ${actual}"
-            println "Preview module ${path} -> ${actual.sort()}"
-        }
-        [modules[':engine'], modules[':device']].each { jvm ->
-            assert jvm.plugins.hasPlugin('org.jetbrains.kotlin.jvm') : "${jvm.path} must remain a JVM module"
-            assert !jvm.plugins.hasPlugin('com.android.library') && !jvm.plugins.hasPlugin('com.android.application') :
-                "${jvm.path} must not use the Android plugin"
+            assert actual == expected : "Incorrect project dependencies for ${module.path}: ${actual}"
+            println "Preview module ${module.path} -> ${actual.sort()}"
+            if (module.path == ':app') return
+
+            assert module.plugins.hasPlugin('org.jetbrains.kotlin.jvm') : "${module.path} must remain a JVM module"
+            assert !module.plugins.hasPlugin('com.android.library') && !module.plugins.hasPlugin('com.android.application') :
+                "${module.path} must not use the Android plugin"
             ['compileClasspath', 'runtimeClasspath'].each { name ->
-                // Kotlin's standard library is the only external production dependency.
-                def ids = jvm.configurations.getByName(name).incoming.resolutionResult.allComponents.collect { it.id }
-                def unexpected = ids.findAll { id ->
+                // Resolve only the task's own module; the standard library is
+                // the only external production dependency of the JVM slices.
+                def classpath = module.configurations.getByName(name)
+                assert classpath.allDependencies.withType(FileCollectionDependency).empty :
+                    "Local binaries are not allowed in ${module.path} ${name}"
+                def resolved = classpath.incoming.resolutionResult
+                def failures = resolved.allDependencies.findAll { it instanceof UnresolvedDependencyResult }
+                assert failures.empty : "Unresolved preview dependencies in ${module.path} ${name}: ${failures}"
+                def unexpected = resolved.allComponents.collect { it.id }.findAll { id ->
                     if (id instanceof ProjectComponentIdentifier) {
-                        return id.projectPath != jvm.path && !expected[jvm.path].contains(id.projectPath)
+                        return id.projectPath != module.path && !expected.contains(id.projectPath)
                     }
                     !(id instanceof ModuleComponentIdentifier && (
                         (id.group == 'org.jetbrains.kotlin' && id.module in ['kotlin-stdlib', 'kotlin-stdlib-jdk7', 'kotlin-stdlib-jdk8']) ||
                         (id.group == 'org.jetbrains' && id.module == 'annotations')
                     ))
                 }
-                assert unexpected.empty : "${jvm.path} ${name} must remain pure Kotlin/JVM: ${unexpected}"
+                assert unexpected.empty : "${module.path} ${name} must remain pure Kotlin/JVM: ${unexpected}"
             }
         }
+    }
+}
+
+tasks.register('verifyPreviewModuleGraph') {
+    group = 'verification'
+    description = 'Checks the preview module boundaries and JVM-only libraries.'
+    dependsOn previewModuleDependencies.keySet().collect { "${it}:verifyPreviewModuleBoundary" }
+    doLast {
+        def actual = rootProject.subprojects.collect { it.path } as Set
+        assert actual == previewModuleDependencies.keySet() : "Unexpected preview modules: ${actual}"
     }
 }
