@@ -99,7 +99,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val executionDirectory = File(application.filesDir, "execution-state")
     private val recoveryStore = OperationRecoveryStore(executionDirectory)
-    private val inventoryEvidence = InventoryOperationEvidence(executionDirectory)
+    private val operationEvidenceJournal = RetainedOperationEventJournal(File(executionDirectory, "g2-inventory.events"))
+    private val operationLedger = ru.forum.adbfastboottool.engine.operation.OperationLedger(operationEvidenceJournal)
+    private val inventoryEvidence = InventoryOperationEvidence(operationEvidenceJournal, operationLedger)
     private val checkpointLock = Any()
     private val checkpointWriter = DeviceSessionStore.checkpointWriter
     private val diagnosticWriter = OrderedIo("NekoFlash-diagnostic-journal")
@@ -145,7 +147,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val localScriptConfirmation: LiveData<LocalScriptConfirmationRequest?> = _localScriptConfirmation
 
     internal fun importWorkspaceFile(uri: android.net.Uri, workspace: File, sparse: Boolean = false, outputName: String? = null, image: ImageTask? = null): Boolean = synchronized(operationLaunchLock) {
-        if (viewModelCleared.get() || anyLocalRunning() || workspaceImport.isBusy || hasUnfinishedUsbOperation()) {
+        if (viewModelCleared.get() || anyLocalRunning() || workspaceImport.isBusy || hasUnfinishedUsbOperation() || localFileHash.isBusy) {
             false
         } else {
             workspaceImport.start(uri, workspace, sparse, outputName, image)
@@ -155,7 +157,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     /** Share the launch lock so workspace cleanup cannot race a new operation. */
     fun runWorkspaceMaintenanceIfIdle(action: () -> Unit): Boolean = synchronized(operationLaunchLock) {
         if (workspaceImport.isBusy || anyLocalRunning() || connectionJob?.isCompleted == false ||
-            hasUnfinishedUsbOperation()
+            hasUnfinishedUsbOperation() || localFileHash.isBusy
         ) return@synchronized false
         action()
         true
@@ -560,6 +562,27 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val operationGeneration = AtomicLong(0L)
     private val processSessionId: String = UUID.randomUUID().toString()
+    private val localFileHash = LocalHashController(application.contentResolver, operationLedger, processSessionId)
+    internal val localFileHashState get() = localFileHash.state
+    internal val localFileHashPickerSession get() = processSessionId
+
+    internal fun startLocalFileHash(uri: android.net.Uri, expectedSha256: String?): Boolean = synchronized(operationLaunchLock) {
+        !viewModelCleared.get() && !hasUnfinishedUsbOperation() && !FlashOperationService.hasAdmittedOperation() &&
+            !workspaceImport.isBusy && !anyLocalRunning() &&
+            localFileHash.start(uri, expectedSha256)
+    }
+
+    internal fun cancelLocalFileHash() = localFileHash.cancel()
+
+    /** Read an idle snapshot, never present an active attempt as recovered/unknown. */
+    internal suspend fun readOperationHistory(): ru.forum.adbfastboottool.engine.operation.OperationRecovery? = withContext(Dispatchers.IO) {
+        fun token() = if (viewModelCleared.get() || hasUnfinishedUsbOperation() ||
+            FlashOperationService.hasAdmittedOperation() || localFileHash.isBusy) null
+            else operationGeneration.get() to localFileHash.revision
+        val before = synchronized(operationLaunchLock) { token() } ?: return@withContext null
+        val history = ru.forum.adbfastboottool.engine.operation.OperationLedger.recover(operationEvidenceJournal)
+        history.takeIf { synchronized(operationLaunchLock) { token() == before } }
+    }
     private val diagnosticSessionTracker = DiagnosticSessionTracker(processSessionId, buildId = BuildConfig.BUILD_ID)
 
 
@@ -2504,7 +2527,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val tab = selected
             if (tab.operation != null || tab.run != null) return LocalTerminalAdmission.LOCAL_BUSY
             if (viewModelCleared.get() || connectionJob?.isCompleted == false ||
-                (hasUnfinishedUsbOperation() && !otherTerminalOwnsTransport) || localScriptServiceOwned) {
+                (hasUnfinishedUsbOperation() && !otherTerminalOwnsTransport) || localScriptServiceOwned || localFileHash.isBusy) {
                 return LocalTerminalAdmission.USB_BUSY
             }
             if (workspaceImport.isBusy) return LocalTerminalAdmission.WORKSPACE_BUSY
@@ -4270,7 +4293,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             }
             // A completed Job can still be delivering its completion callbacks.
             // The reference is cleared only after state/resources have been finalized.
-            if (hasUnfinishedUsbOperation()) {
+            if (localFileHash.isBusy) {
+                log(text(R.string.local_hash_busy))
+                return null
+            }
+            if (hasUnfinishedUsbOperation() || FlashOperationService.hasAdmittedOperation()) {
                 log(text(R.string.notice_usb_busy))
                 return null
             }
@@ -4600,6 +4627,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         viewModelCleared.set(true)
+        localFileHash.close()
         cancelUiOwnedTerminalJobs()
         localTerminalScope.cancel()
         workspaceImport.close()

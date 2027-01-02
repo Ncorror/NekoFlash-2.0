@@ -168,6 +168,8 @@ class FlashOperationService : Service() {
         private val mainHandler = Handler(Looper.getMainLooper())
         @Volatile private var instance: FlashOperationService? = null
 
+        internal fun hasAdmittedOperation(): Boolean = !registry.isEmpty()
+
         internal fun submit(context: Context, task: ServiceOwnedOperation) {
             if (!registry.register(task)) {
                 task.rejectStartup(context.withAppLanguage().getString(R.string.rev20_service_busy))

@@ -86,6 +86,8 @@ class G2InventoryAdmissionTest {
     @Test fun cancelBeforeForegroundAckHoldsReservationUntilFinalCheckpointDrains() {
         assertTrue(vm.refreshFastbootDiagnostics())
         val first = task()
+        // Both G2 read types share admission before a local document can be opened.
+        assertFalse(vm.startLocalFileHash(android.net.Uri.parse("content://fixture/not-opened"), null))
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val blocker = DeviceSessionStore.checkpointWriter.submit {

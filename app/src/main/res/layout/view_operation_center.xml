@@ -214,6 +214,15 @@
                     app:iconTint="@color/on_accent" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOperationHistory"
+                    style="@style/Widget.NekoFlash.SecondaryAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/operation_history_title" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnReportsMenu"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

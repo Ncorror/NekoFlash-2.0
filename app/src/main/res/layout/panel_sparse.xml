@@ -94,4 +94,25 @@
     </LinearLayout>
     <TextView android:id="@+id/imageLocalNote" android:layout_marginTop="12dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
         android:text="@string/sparse_local" android:textSize="13sp" android:textColor="@color/text_secondary" />
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnLocalFileHash"
+        style="@style/Widget.NekoFlash.SecondaryAction"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="16dp" android:minHeight="48dp"
+        android:text="@string/local_hash_title" />
+    <ProgressBar
+        android:id="@+id/localFileHashProgress" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:max="100" android:visibility="gone" />
+    <TextView
+        android:id="@+id/tvLocalFileHashResult"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:textSize="14sp" android:visibility="gone"
+        android:textIsSelectable="true" android:breakStrategy="simple" />
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnCancelLocalFileHash"
+        style="@style/Widget.NekoFlash.SecondaryAction"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:minHeight="48dp" android:visibility="gone"
+        android:text="@string/local_hash_cancel_action" />
 </LinearLayout>

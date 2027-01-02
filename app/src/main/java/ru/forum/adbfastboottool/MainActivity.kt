@@ -643,6 +643,7 @@ class MainActivity : AppCompatActivity() {
         registerAdbPushDocumentLauncher()
         // Fixed registry key: new pickers must not renumber any #1042 request.
         registerOneShotImagePicker()
+        localHashPanel = LocalHashPanel(this, viewModel, savedInstanceState)
         quickPickerOutstanding = sameFormOwner && savedInstanceState?.getBoolean("quick_picker_open") == true
         discardQuickPickerResult = quickPickerOutstanding && savedInstanceState?.getBoolean("quick_picker_discard") == true
         homeDetailsExpanded = savedInstanceState?.getBoolean(STATE_HOME_DETAILS_EXPANDED) == true
@@ -752,6 +753,7 @@ class MainActivity : AppCompatActivity() {
         }
         outState.putInt("fastboot_section", selectedFastbootSection)
         if (::sparsePanel.isInitialized) sparsePanel.save(outState)
+        if (::localHashPanel.isInitialized) localHashPanel.save(outState)
         massPicker.save(outState)
         if (::massQueueUi.isInitialized) outState.putBundle("flash_picker_metadata", Bundle().apply {
             documentLoads.snapshotPending().forEach { (key, uri) -> putString(key, uri.toString()) }
@@ -828,6 +830,10 @@ class MainActivity : AppCompatActivity() {
             updateDeviceOverview()
         }
         findViewById<View>(R.id.btnOperationCenterMinimize).setOnClickListener { operationCenterDialog?.dismiss() }
+        findViewById<View>(R.id.btnOperationHistory).setOnClickListener {
+            operationCenterDialog?.dismiss()
+            localHashPanel.showHistory()
+        }
         btnOperationFullSteps.setOnClickListener {
             val rows = viewModel.operationSteps.value.orEmpty().map(::formatOperationStep)
             if (rows.isNotEmpty()) {
@@ -2680,6 +2686,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private lateinit var localHashPanel: LocalHashPanel
     internal lateinit var sparsePanel: SparsePanel
         private set
 
@@ -6124,6 +6131,7 @@ class MainActivity : AppCompatActivity() {
         operationStepsDialog?.dismiss()
         operationStepsDialog = null
         if (::sparsePanel.isInitialized) sparsePanel.close()
+        if (::localHashPanel.isInitialized) localHashPanel.close()
         importDialog?.dismiss()
         importDialog = null
         localOverwriteDialog?.dismiss()
