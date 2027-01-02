@@ -143,10 +143,11 @@ internal class MassFlashImageMappingDialog : DialogFragment() {
                     // No partial mapping on an unexpected provider failure. Cancel remains available.
                     android.util.Log.w("MassFlash", "Mapping metadata unavailable", error)
                     content.removeAllViews()
-                    content.addView(TextView(ctx).apply {
-                        setText(R.string.stage5_mass_read_error)
-                        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                    })
+                    content.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                    layoutInflater.inflate(R.layout.selection_heading, content, true)
+                    val detail = TextView(ctx)
+                    content.addView(detail)
+                    detail.selectionFeedback(getString(R.string.stage5_mass_read_error), R.string.selection_queue)
                     return@launch
                 }
                 val names = metadata.map { it.first }

@@ -12,6 +12,11 @@
         android:layout_marginStart="6dp" android:layout_height="wrap_content" android:minHeight="48dp"
         android:minWidth="0dp" android:paddingStart="6dp" android:paddingEnd="6dp" android:text="@string/mass_flash_pick_multiple" />
   </LinearLayout>
-  <TextView android:id="@+id/tvMassSourceStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="@color/log_warning" android:paddingBottom="8dp" android:visibility="gone" android:accessibilityLiveRegion="polite" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+      android:layout_marginTop="6dp" android:orientation="vertical" android:visibility="gone"
+      android:accessibilityLiveRegion="polite">
+      <include layout="@layout/selection_heading" />
+      <TextView android:id="@+id/tvMassSourceStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="@color/log_warning" android:paddingBottom="8dp" android:visibility="gone" />
+  </LinearLayout>
   <TextView android:id="@+id/tvMassQueueEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/rev25_queue_empty_hint" android:textColor="@color/text_secondary" android:paddingTop="12dp" android:paddingBottom="12dp" android:lineSpacingExtra="2dp" android:textSize="13sp" android:gravity="center" />
 </LinearLayout>

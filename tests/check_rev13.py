@@ -158,7 +158,8 @@ assert 'registerQuickImageLauncher()' in main
 assert 'startQuickImageDocumentPicker()' in main
 assert 'readImageSelection("quick", result.data)' in main
 assert 'ready(FirmwareSource.SafDocument(uri, name, metadata.bytes))' in main
-assert 'documentLoads.read(key, uri)' in main
+assert 'documentLoads.read(key, uri, failed = {' in main
+assert 'quickReadProblem = R.string.saf_image_read_failed' in main
 reader = (root/'app/src/main/java/ru/forum/adbfastboottool/DocumentSelectionReader.kt').read_text()
 assert 'withContext(Dispatchers.IO)' in reader
 assert 'arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null, signal' in reader

@@ -319,7 +319,7 @@
     <string name="sparse_cancelled">Conversion cancelled</string>
     <string name="sparse_failed">Cannot create RAW. %1$s</string>
     <string name="sparse_space">Not enough space for the expanded RAW image</string>
-    <string name="sparse_invalid">Select an Android sparse image</string>
+    <string name="sparse_invalid">This file is not an Android sparse v1 image. Select a sparse image to convert to RAW.</string>
     <string name="sparse_title">Image converter</string>
     <string name="sparse_source">Source image</string>
     <string name="sparse_save_as">Save as</string>
@@ -1104,4 +1104,14 @@ This cannot be undone.</string>
     <string name="saf_boot_review">Boot this image temporarily?\n%1$s</string>
     <string name="saf_boot_title">Temporary boot</string>
     <string name="saf_image_read_failed">Could not read the selected image. Select the file again.</string>
+    <string name="selection_problem">Check the selected file</string>
+    <string name="selection_queue">Check the queue</string>
+    <string name="selection_output">Check the destination</string>
+    <string name="selection_named">%1$s · %2$s</string>
+    <string name="selection_switch">Switch to %1$s</string>
+    <string name="selection_raw">This looks like a RAW image. Sparse → RAW requires an Android sparse image.</string>
+    <string name="selection_zip">This is a ZIP archive. Extract the required image or payload.bin first.</string>
+    <string name="selection_payload">OTA payload detected. Use the payload.bin extractor.</string>
+    <string name="selection_super">This looks like a RAW super image. Choose a sparse image or extract the partitions.</string>
+    <string name="selection_empty">This file is empty. Select another file.</string>
 </resources>

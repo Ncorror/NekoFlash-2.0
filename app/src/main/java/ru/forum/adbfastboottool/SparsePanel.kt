@@ -83,6 +83,9 @@ internal class SparsePanel(
     private var fragments: SuperParts? = null
     private var control: ImportCancellation? = null
     private var options: androidx.appcompat.app.AlertDialog? = null
+    private val switchMode = activity.findViewById<Button>(R.id.switchImageMode)
+    private var rejected = false
+    private var spaceChecked = false
     private val source = activity.findViewById<Button>(R.id.sparseSource)
     private val clear = activity.findViewById<View>(R.id.btnClearConverterSelection)
     private val info = activity.findViewById<TextView>(R.id.sparseInfo)
@@ -203,16 +206,16 @@ internal class SparsePanel(
     private fun update() {
         clear.visibility = if (uri != null || !info.text.isNullOrEmpty() || acceptFile || treePart != null) View.VISIBLE else View.GONE
         source.isEnabled = !fileOutstanding && !treeOutstanding
+        switchMode.isEnabled = source.isEnabled
         val hasResult = expanded > 0
         resultFields.visibility = if (hasResult) View.VISIBLE else View.GONE
         localNote.visibility = if (uri == null && info.text.isNullOrEmpty()) View.VISIBLE else View.GONE
         hint.visibility = if (tool != ImageTool.DECODE && uri == null && info.text.isNullOrEmpty()) View.VISIBLE else View.GONE
-        info.visibility = if (info.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        info.selectionFeedback(info.text, if (rejected) R.string.selection_problem else null, source)
         val name = output.text.toString()
         val directory = tool.extract && chosen.size > 1
         val valid = (if (directory) name.isNotEmpty() && !name.startsWith('.') else name.length > 4 && name.endsWith(".img", true)) &&
             name == WorkspaceImportNaming.sanitizeImportedFileName(name)
-        output.error = if (valid || name.isEmpty()) null else activity.getString(if (directory) R.string.image_bad_folder else R.string.sparse_bad_name)
         val needsPermission = !PermissionGate.hasStorage(activity)
         val insufficient = tool != ImageTool.ENCODE && available?.let { it < expanded } == true
         convert.isEnabled = !fileOutstanding && !treeOutstanding && expanded > 0 && valid && !insufficient && (writable || needsPermission)
@@ -223,12 +226,13 @@ internal class SparsePanel(
         })
         convert.alpha = if (convert.isEnabled) 1f else 0.55f
         val issue = when {
+            !hasResult -> null
+            !valid -> if (directory) R.string.image_bad_folder else R.string.sparse_bad_name
             insufficient -> if (tool.extract) R.string.image_space else R.string.sparse_space
-            !needsPermission && !writable && available != null -> R.string.sparse_folder_error
+            !needsPermission && !writable && spaceChecked -> R.string.sparse_folder_error
             else -> null
         }
-        warning.visibility = if (issue == null) android.view.View.GONE else android.view.View.VISIBLE
-        if (issue != null) warning.setText(issue)
+        warning.selectionFeedback(issue?.let { activity.getString(it) }, R.string.selection_output)
     }
 
     fun refreshSpace(afterCleanup: ImageOutputSpace? = null) {
@@ -237,6 +241,7 @@ internal class SparsePanel(
         val target = folder
         if (afterCleanup?.folder == target) showSpace(afterCleanup) else {
             // Do not keep an older folder's numeric value visible while it is being queried.
+            spaceChecked = false
             available = null
             writable = false
             free.text = activity.getString(R.string.image_unknown)
@@ -253,6 +258,7 @@ internal class SparsePanel(
     }
 
     private fun showSpace(snapshot: ImageOutputSpace) {
+        spaceChecked = true
         writable = snapshot.writable
         available = snapshot.availableBytes
         free.text = available?.let { activity.imageSize(it) } ?: activity.getString(R.string.sparse_folder_error)
@@ -309,6 +315,10 @@ internal class SparsePanel(
         chosen = emptySet()
         partitions = emptyMap()
         parts.visibility = View.GONE
+        rejected = false
+        switchMode.visibility = View.GONE
+        switchMode.setOnClickListener(null)
+        source.tooltipText = null
         info.text = null
         size.text = null
         output.setText("")
@@ -390,14 +400,16 @@ internal class SparsePanel(
             Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { action() })
         }
         control = cancel
+        var display = WorkspaceImportNaming.sourceDisplayName(input.lastPathSegment?.substringAfterLast('/') ?: "image")
         probe = activity.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                try { runCatching { inspect(input, selected, cancel) } }
+                try { runCatching { inspect(input, selected, cancel) { display = it } } }
                 finally { cancel.finishInput() }
             }
             if (control !== cancel || uri != input || tool != selected) return@launch
             restoringName = null
             restoringParts = null
+            source.tooltipText = display
             result.onSuccess { preview ->
                 fragments = preview.fragments
                 inputName = preview.name
@@ -421,7 +433,9 @@ internal class SparsePanel(
                     output.isEnabled = true
                 }
             }.onFailure {
-                uri = null
+                // Keep the URI only for retry/recreation. reset() cleared all executable state.
+                rejected = true
+                source.text = display
                 if (it is FolderRequired) {
                     if (DocumentsContract.isTreeUri(input)) {
                         info.setText(R.string.super_local_tree)
@@ -450,7 +464,19 @@ internal class SparsePanel(
                         }.showPanel(part, R.drawable.ic_device_folder)
                     return@onFailure
                 }
-                val reason = activity.sparseFailure(it.message)
+                val mismatch = it as? ImageInputProbe.Mismatch
+                mismatch?.next?.let { next ->
+                    switchMode.text = activity.getString(R.string.selection_switch, activity.getString(next.label))
+                    switchMode.visibility = View.VISIBLE
+                    switchMode.setOnClickListener {
+                        if (control === cancel && source.isEnabled && rejected) {
+                            changeMode(next)
+                            select(input)
+                        }
+                    }
+                }
+                val reason = mismatch?.let { problem -> activity.getString(problem.detail) }
+                    ?: activity.sparseFailure(it.message)
                 val error = if (reason == activity.getString(R.string.sparse_unexpected))
                     activity.getString(R.string.sparse_read_error) else reason
                 info.text = error
@@ -463,12 +489,14 @@ internal class SparsePanel(
     private data class Preview(val name: String, val bytes: Long?, val raw: Long = 0,
                                val parts: Map<String, Long> = emptyMap(), val fragments: SuperParts? = null)
 
-    private fun inspect(input: Uri, selected: ImageTool, cancel: ImportCancellation): Preview {
+    private fun inspect(input: Uri, selected: ImageTool, cancel: ImportCancellation,
+                        onName: (String) -> Unit): Preview {
         val resolver = activity.contentResolver
         val signal = CancellationSignal()
         cancel.attachInputAbort(signal::cancel)
         val metadata = queryDocumentInfo(resolver, input, signal)
         var name = metadata.name ?: "image"
+        onName(WorkspaceImportNaming.sourceDisplayName(name))
         var bytes = metadata.bytes
         if (input.scheme == "file") bytes = input.path?.let { File(it).length() }
         cancel.check()
@@ -495,13 +523,12 @@ internal class SparsePanel(
             indexed
         } else null
         cancel.check()
-        return (set?.open(cancel::check) ?: openPreviewStream(resolver, input, signal, cancel)).use { stream ->
+        return (set?.open(cancel::check) ?: openPreviewStream(resolver, input, signal, cancel)).buffered().use { stream ->
+            if (set == null) ImageInputProbe.check(stream, selected, bytes)
             when (selected) {
                 ImageTool.DECODE -> Preview(name, bytes, SparseHeader.expandedSize(stream), fragments = set)
                 ImageTool.ENCODE -> {
                     if (bytes?.let { it == 0L || it % 4096L != 0L } == true) throw IOException("unaligned raw")
-                    val magic = java.io.DataInputStream(stream).readInt()
-                    if (magic == 0x3aff26ed) throw IOException("already sparse")
                     Preview(name, bytes, bytes ?: 1L)
                 }
                 else -> {

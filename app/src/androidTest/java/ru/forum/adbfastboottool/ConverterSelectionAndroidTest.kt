@@ -112,10 +112,26 @@ class ConverterSelectionAndroidTest {
                 scenario.recreate()
                 scenario.onActivity {
                     expectEmpty(it)
-                    it.sparsePanel.changeMode(ImageTool.DECODE)
+                    it.sparsePanel.changeMode(ImageTool.ENCODE)
                     it.sparsePanel.select(Uri.fromFile(sparse))
                 }
-                until(scenario) { it.findViewById<TextView>(R.id.sparseSource).text.toString() == sparse.name }
+                until(scenario) { it.findViewById<View>(R.id.switchImageMode).visibility == View.VISIBLE }
+                scenario.recreate()
+                until(scenario) { it.findViewById<View>(R.id.switchImageMode).visibility == View.VISIBLE }
+                scenario.onActivity {
+                    assertEquals(sparse.name, it.findViewById<TextView>(R.id.sparseSource).text.toString())
+                    val feedback = it.findViewById<TextView>(R.id.sparseInfo)
+                    assertEquals(it.getString(R.string.image_sparse_input), feedback.text.toString())
+                    assertEquals(it.getColor(R.color.selection_error), feedback.currentTextColor)
+                    assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled)
+                    assertTrue(it.findViewById<View>(R.id.switchImageMode).performClick())
+                }
+                until(scenario) { it.findViewById<View>(R.id.imageResultFields).visibility == View.VISIBLE }
+                scenario.onActivity {
+                    assertEquals(sparse.name, it.findViewById<TextView>(R.id.sparseSource).text.toString())
+                    assertEquals(View.GONE, it.findViewById<View>(R.id.switchImageMode).visibility)
+                    assertEquals(it.getColor(R.color.text_secondary), it.findViewById<TextView>(R.id.sparseInfo).currentTextColor)
+                }
             }
             // Closing the previous task correctly ends Welcome. Complete the same explicit
             // onboarding action as the first launch, then assert the fresh Main is actually shown.
