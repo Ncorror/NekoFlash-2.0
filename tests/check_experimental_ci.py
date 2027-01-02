@@ -45,7 +45,7 @@ def project(base: str) -> str:
         ":app:testDebugUnitTest", ":verifyPreviewModuleGraph :engine:test :device:test :app:testDebugUnitTest"))
     summary = "          print('JUnit summary:', dict(totals))\n"
     assert jobs.count(summary) == 1
-    jobs = jobs.replace(summary, summary + """          assert totals['tests'] >= 902 and not any(totals[k] for k in ('failures', 'errors', 'skipped')), totals
+    jobs = jobs.replace(summary, summary + """          assert totals['tests'] >= 904 and not any(totals[k] for k in ('failures', 'errors', 'skipped')), totals
           for module, minimum in (('engine', 21), ('device', 11)):
               module_results = list(Path(f'{module}/build/test-results/test').glob('TEST-*.xml'))
               assert module_results, f'{module} JUnit reports missing'

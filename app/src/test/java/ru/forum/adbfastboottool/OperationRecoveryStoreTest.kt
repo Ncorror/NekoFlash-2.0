@@ -61,6 +61,53 @@ class OperationRecoveryStoreTest {
         File(dir, "last-operation.properties").writeText("schema=99\n")
         OperationRecoveryStore(dir).readOperation()
     }
+    @Test fun markedReceiptUsesDistinctRequiredSchemaWhileLegacyRemainsSchemaOne() {
+        val dir = temporary.newFolder()
+        val store = OperationRecoveryStore(dir)
+        val checkpoint = File(dir, "last-operation.properties")
+        val expected = record(PersistedOperationPhase.SUCCESS).copy(inventoryPilot = true)
+        store.writeOperation(expected)
+        assertEquals(expected, OperationRecoveryStore(dir).readOperation())
+        val fields = java.util.Properties().apply { checkpoint.inputStream().use(::load) }
+        assertEquals("2", fields.getProperty("schema"))
+        assertEquals("inventory.v1", fields.getProperty("evidence"))
+
+        store.writeOperation(expected.copy(inventoryPilot = false))
+        val legacy = java.util.Properties().apply { checkpoint.inputStream().use(::load) }
+        assertEquals("1", legacy.getProperty("schema"))
+        assertNull(legacy.getProperty("evidence"))
+        // Legacy completion still does not require the G2 receipt.
+        assertEquals(expected.copy(inventoryPilot = false), OperationStartupRecovery.read(store,
+            { error("Legacy must not require G2 receipt") }, { "unconfirmed" }, { "interrupted" })?.record)
+    }
+
+    @Test fun missingOrCorruptEvidenceMarkerCannotRecoverMarkedSuccessAsLegacy() {
+        val dir = temporary.newFolder()
+        val store = OperationRecoveryStore(dir)
+        val checkpoint = File(dir, "last-operation.properties")
+        val confirmed = record(PersistedOperationPhase.SUCCESS).copy(inventoryPilot = true)
+        val corruptions: List<(java.util.Properties) -> Unit> = listOf(
+            { it.remove("evidence") },
+            { it.setProperty("evidence", "unknown") },
+            { it.remove("evidence"); it.setProperty("evidencf", "inventory.v1") },
+            { it.setProperty("schema", "1") },
+            { it.remove("schema") }
+        )
+        for (damage in corruptions) {
+            store.writeOperation(confirmed)
+            val fields = java.util.Properties().apply { checkpoint.inputStream().use(::load) }
+            damage(fields)
+            checkpoint.outputStream().use { fields.store(it, null) }
+            // Real startup reader; not just a format-helper unit test.
+            assertThrows(IOException::class.java) {
+                OperationStartupRecovery.read(store, { true }, { "unconfirmed" }, { "interrupted" })
+            }
+        }
+        store.writeOperation(confirmed)
+        assertEquals(PersistedOperationPhase.INTERRUPTED, OperationStartupRecovery.read(store,
+            { false }, { "unconfirmed" }, { "interrupted" })?.record?.phase)
+    }
+
     @Test fun orderedQueueSurvivesStoreRecreationWithoutAnExecutor() {
         val dir = temporary.newFolder()
         val image = temporary.newFile("boot image.img").apply { writeText("payload") }

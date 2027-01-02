@@ -36,15 +36,23 @@ internal class OperationRecoveryStore(private val directory: File) {
         if (!operationFile.exists()) return null
         val fields = Properties().apply { operationFile.inputStream().use(::load) }
         fun field(key: String) = fields.getProperty(key) ?: throw IOException("Missing operation field: $key")
-        if (field("schema") != "1") throw IOException("Unknown operation journal schema")
+        // An optional marker alone makes accidental loss of its property indistinguishable
+        // from a legacy SUCCESS. G2 uses its own schema and requires the marker.
+        val inventoryPilot = when (field("schema")) {
+            "1" -> {
+                if (fields.containsKey("evidence")) throw IOException("Unexpected operation evidence")
+                false
+            }
+            "2" -> {
+                if (field("evidence") != "inventory.v1") throw IOException("Unknown operation evidence kind")
+                true
+            }
+            else -> throw IOException("Unknown operation journal schema")
+        }
         return try {
             PersistedOperation(field("id"), field("title"), field("detail"),
                 field("startedAtMs").toLong(), field("percent").toInt(),
-                PersistedOperationPhase.valueOf(field("phase")), when (fields.getProperty("evidence")) {
-                    null -> false
-                    "inventory.v1" -> true
-                    else -> throw IOException("Unknown operation evidence kind")
-                }).also {
+                PersistedOperationPhase.valueOf(field("phase")), inventoryPilot).also {
                 require(it.id.isNotBlank() && it.startedAtMs > 0L && it.percent in -1..100)
             }
         } catch (error: IllegalArgumentException) {
@@ -54,7 +62,7 @@ internal class OperationRecoveryStore(private val directory: File) {
 
     @Synchronized fun writeOperation(value: PersistedOperation) {
         val fields = Properties().apply {
-            setProperty("schema", "1")
+            setProperty("schema", if (value.inventoryPilot) "2" else "1")
             setProperty("id", value.id)
             setProperty("title", value.title)
             setProperty("detail", value.detail)
