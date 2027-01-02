@@ -11,6 +11,8 @@ import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.util.zip.CRC32
 import ru.forum.adbfastboottool.engine.operation.OperationEventJournal
 import ru.forum.adbfastboottool.engine.operation.OperationJournalException
@@ -52,6 +54,23 @@ internal class FileOperationEventJournal(
 
     private val path = file.absoluteFile.toPath().normalize()
     private var uncertainAppendOffset: Long? = null
+    // Opt-in only for an owner with a stable external lock that spans atomic path replacements.
+    // read() always verifies the complete CRC chain; same-size changes outside the ownership
+    // protocol may only be discovered by read()/reopen/maintenance, not the next hot append.
+    internal var cacheValidatedTail: Boolean = false
+    private data class Stamp(val key: Any?, val size: Long, val modified: FileTime)
+    private var cursor: Pair<Stamp, Int>? = null
+    private fun stamp(size: Long): Stamp? = if (!cacheValidatedTail) null else try {
+        val a = Files.readAttributes(path, BasicFileAttributes::class.java)
+        if (a.fileKey() == null || a.size() != size) null else Stamp(a.fileKey(), size, a.lastModifiedTime())
+    } catch (_: IOException) {
+        null // Optional optimization; never convert a successful force into a failed append.
+    } catch (_: UnsupportedOperationException) {
+        null
+    }
+    private fun remember(size: Long, count: Int) {
+        cursor = stamp(size)?.let { it to count }
+    }
 
     @Synchronized
     override fun append(payload: ByteArray) {
@@ -65,7 +84,10 @@ internal class FileOperationEventJournal(
             FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE).use { channel ->
                 (channel.tryLock() ?: throw OperationJournalException(OperationJournalFailure.IO)).use {
                     val size = channel.size()
-                    val scan = scan(channel, size, null)
+                    val currentStamp = stamp(size)
+                    val scan = cursor?.takeIf { currentStamp != null && it.first == currentStamp }?.let { Scan(it.second) }
+                        ?: scan(channel, size, null)
+                    cursor = null
                     scan.failure?.let { throw OperationJournalException(it) }
                     val headerBytes = if (size == 0L) HEADER_BYTES else 0
                     if (scan.count == limits.records || size + headerBytes + FRAME_BYTES + immutablePayload.size > limits.bytes) {
@@ -76,13 +98,10 @@ internal class FileOperationEventJournal(
                     // more events or advertise a clean in-process read after that exception.
                     uncertainAppendOffset = size
                     if (headerBytes != 0) writeFully(channel, header())
-                    val frameHeader = ByteBuffer.allocate(FRAME_BYTES)
-                        .putInt(0, immutablePayload.size)
-                        .putInt(Int.SIZE_BYTES, crc(immutablePayload, immutablePayload.size))
-                    writeFully(channel, frameHeader)
-                    writeFully(channel, ByteBuffer.wrap(immutablePayload))
+                    writeFrame(channel, immutablePayload)
                     force(channel)
                     uncertainAppendOffset = null
+                    remember(channel.size(), scan.count + 1)
                 }
             }
         } catch (error: OperationJournalException) {
@@ -108,8 +127,9 @@ internal class FileOperationEventJournal(
                     val uncertain = uncertainAppendOffset
                     // A complete frame can remain visible in page cache after force
                     // fails. Do not include those bytes in the durable prefix.
-                    val failure = scan(channel, minOf(size, uncertain ?: size), records).failure
-                    result(records, failure ?: OperationJournalFailure.IO.takeIf { uncertain != null })
+                    val check = scan(channel, minOf(size, uncertain ?: size), records)
+                    if (check.failure == null && uncertain == null) remember(size, check.count) else cursor = null
+                    result(records, check.failure ?: OperationJournalFailure.IO.takeIf { uncertain != null })
                 }
             }
         } catch (_: NoSuchFileException) {
@@ -169,22 +189,45 @@ internal class FileOperationEventJournal(
         else -> OperationJournalStatus.CORRUPT
     }, failure)
 
-    private fun header(): ByteBuffer = ByteBuffer.allocate(HEADER_BYTES)
-        .putInt(0, MAGIC)
-        .putInt(Int.SIZE_BYTES, VERSION)
-
-    private fun crc(bytes: ByteArray, length: Int): Int = CRC32().run {
-        update(bytes, 0, length)
-        value.toInt()
-    }
-
-    private fun writeFully(channel: FileChannel, buffer: ByteBuffer) {
-        while (buffer.hasRemaining()) {
-            if (channel.write(buffer) <= 0) throw IOException("Incomplete operation journal write")
+    internal companion object {
+        /** A complete replacement written to a private, non-authoritative staging path.
+         * Its caller may rename it over the original only after this function returns. */
+        fun writeSnapshot(channel: FileChannel, records: List<ByteArray>, limits: Limits, sync: (FileChannel) -> Unit) {
+            var bytes = HEADER_BYTES.toLong()
+            if (records.size > limits.records) throw OperationJournalException(OperationJournalFailure.CAPACITY)
+            for (record in records) {
+                if (record.size !in 1..limits.payloadBytes) throw OperationJournalException(OperationJournalFailure.INVALID_PAYLOAD)
+                bytes += FRAME_BYTES + record.size
+            }
+            if (bytes > limits.bytes) throw OperationJournalException(OperationJournalFailure.CAPACITY)
+            writeFully(channel, header())
+            for (record in records) writeFrame(channel, record)
+            sync(channel)
         }
-    }
 
-    private companion object {
+        private fun writeFrame(channel: FileChannel, payload: ByteArray) {
+            val frameHeader = ByteBuffer.allocate(FRAME_BYTES)
+                .putInt(0, payload.size)
+                .putInt(Int.SIZE_BYTES, crc(payload, payload.size))
+            writeFully(channel, frameHeader)
+            writeFully(channel, ByteBuffer.wrap(payload))
+        }
+
+        private fun header(): ByteBuffer = ByteBuffer.allocate(HEADER_BYTES)
+            .putInt(0, MAGIC)
+            .putInt(Int.SIZE_BYTES, VERSION)
+
+        private fun crc(bytes: ByteArray, length: Int): Int = CRC32().run {
+            update(bytes, 0, length)
+            value.toInt()
+        }
+
+        private fun writeFully(channel: FileChannel, buffer: ByteBuffer) {
+            while (buffer.hasRemaining()) {
+                if (channel.write(buffer) <= 0) throw IOException("Incomplete operation journal write")
+            }
+        }
+
         const val MAGIC = 0x4e464a45 // NFJE
         const val VERSION = 1
         const val HEADER_BYTES = 8
