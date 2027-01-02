@@ -160,8 +160,8 @@ jobs:
               suite = ET.parse(report).getroot()
               totals.update({key: int(suite.get(key, '0')) for key in ('tests', 'failures', 'errors', 'skipped')})
           print('JUnit summary:', dict(totals))
-          assert totals['tests'] >= 904 and not any(totals[k] for k in ('failures', 'errors', 'skipped')), totals
-          for module, minimum in (('engine', 21), ('device', 11)):
+          assert totals['tests'] >= 929 and not any(totals[k] for k in ('failures', 'errors', 'skipped')), totals
+          for module, minimum in (('engine', 30), ('device', 11)):
               module_results = list(Path(f'{module}/build/test-results/test').glob('TEST-*.xml'))
               assert module_results, f'{module} JUnit reports missing'
               module_totals = Counter()
@@ -311,7 +311,7 @@ jobs:
             adb logcat -c || true
             adb shell am instrument -w -r ${{ env.DEV_PACKAGE }}.test/ru.forum.adbfastboottool.NekoFlashAndroidTestRunner | tee android-mkfs-tests.txt
             adb logcat -d > android-instrumentation-logcat.txt 2>&1 || true
-            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (53 tests)' in s and 'FAILURES' not in s, s"
+            python3 -c "from pathlib import Path; s=Path('android-mkfs-tests.txt').read_text(); assert 'OK (55 tests)' in s and 'FAILURES' not in s, s"
             mkdir -p android-source-ui
             adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-restored.png > android-source-ui/quick-restored.png
             adb exec-out run-as ${{ env.DEV_PACKAGE }} cat files/source-test-output/quick-unavailable.png > android-source-ui/quick-unavailable.png
@@ -320,6 +320,7 @@ jobs:
             python3 -c "from pathlib import Path; p=Path('android-source-ui'); assert all((p/n).stat().st_size > 0 for n in ('quick-restored.png', 'quick-unavailable.png', 'quick-partition-menu.png', 'mass-saf-queue.png'))"
             python3 tests/collect_android_ui.py --output android-interface-ui
             python3 tests/verify_android_filesystems.py --output android-mkfs-images
+            bash tests/stage31_process_death.sh "${{ env.DEV_PACKAGE }}"
       # The filesystem regression creates thousands of 16 KiB parts.
       # Uploading them individually can hit artifact-service timeouts.
       # Keep the complete evidence, including partially produced failure logs,
@@ -330,7 +331,7 @@ jobs:
         run: |
           set -euo pipefail
           paths=()
-          for path in android-mkfs-tests.txt android-instrumentation-logcat.txt android-mkfs-images android-source-ui android-interface-ui; do
+          for path in android-mkfs-tests.txt android-instrumentation-logcat.txt android-mkfs-images android-source-ui android-interface-ui android-stage31-death; do
             if [[ -e "$path" ]]; then paths+=("$path"); fi
           done
           if (( ${#paths[@]} == 0 )); then

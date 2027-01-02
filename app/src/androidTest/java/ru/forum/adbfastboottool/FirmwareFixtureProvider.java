@@ -59,14 +59,15 @@ public final class FirmwareFixtureProvider extends ContentProvider {
         if (!"r".equals(mode)) throw new FileNotFoundException("Read-only fixture");
         if (deny) throw new SecurityException("Fixture provider revoked read access");
         opens.incrementAndGet();
-        if ("slow".equals(uri.getLastPathSegment()) || "onebyte".equals(uri.getLastPathSegment())) {
+        final boolean heldHash = "hash-held".equals(uri.getLastPathSegment());
+        if ("slow".equals(uri.getLastPathSegment()) || "onebyte".equals(uri.getLastPathSegment()) || heldHash) {
             try {
                 ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
                 java.util.concurrent.CountDownLatch release = slowRelease;
                 new Thread(() -> {
                     try (FileOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
-                        out.write(new byte["onebyte".equals(uri.getLastPathSegment()) ? 1 : 4096]); out.flush();
-                        release.await(15, java.util.concurrent.TimeUnit.SECONDS);
+                        out.write(new byte[heldHash || "onebyte".equals(uri.getLastPathSegment()) ? 1 : 4096]); out.flush();
+                        release.await(heldHash ? 120 : 15, java.util.concurrent.TimeUnit.SECONDS);
                     } catch (IOException | InterruptedException ignored) { }
                 }, "rev26-slow-provider").start();
                 return pipe[0];
@@ -115,7 +116,7 @@ public final class FirmwareFixtureProvider extends ContentProvider {
         Object[] row = new Object[columns.length];
         for (int i = 0; i < columns.length; i++) {
             if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) row[i] = "provider image.img";
-            else if ("slow".equals(uri.getLastPathSegment()) || "onebyte".equals(uri.getLastPathSegment())) row[i] = null;
+            else if ("slow".equals(uri.getLastPathSegment()) || "onebyte".equals(uri.getLastPathSegment()) || "hash-held".equals(uri.getLastPathSegment())) row[i] = null;
             else row[i] = "import".equals(uri.getLastPathSegment()) ? image().length() : 1L;
         }
         cursor.addRow(row);

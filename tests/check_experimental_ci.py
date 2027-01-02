@@ -45,8 +45,8 @@ def project(base: str) -> str:
         ":app:testDebugUnitTest", ":verifyPreviewModuleGraph :engine:test :device:test :app:testDebugUnitTest"))
     summary = "          print('JUnit summary:', dict(totals))\n"
     assert jobs.count(summary) == 1
-    jobs = jobs.replace(summary, summary + """          assert totals['tests'] >= 904 and not any(totals[k] for k in ('failures', 'errors', 'skipped')), totals
-          for module, minimum in (('engine', 21), ('device', 11)):
+    jobs = jobs.replace(summary, summary + """          assert totals['tests'] >= 929 and not any(totals[k] for k in ('failures', 'errors', 'skipped')), totals
+          for module, minimum in (('engine', 30), ('device', 11)):
               module_results = list(Path(f'{module}/build/test-results/test').glob('TEST-*.xml'))
               assert module_results, f'{module} JUnit reports missing'
               module_totals = Counter()
@@ -67,7 +67,14 @@ def project(base: str) -> str:
     # The preview must exercise the complete baseline plus its installed tests.
     installed_count = "assert 'OK (49 tests)' in s and 'FAILURES' not in s"
     assert jobs.count(installed_count) == 1
-    jobs = jobs.replace(installed_count, installed_count.replace("49 tests", "53 tests"))
+    jobs = jobs.replace(installed_count, installed_count.replace("49 tests", "55 tests"))
+    # Real target-process termination on both emulators, after the unchanged full suite.
+    death_anchor = "            python3 tests/verify_android_filesystems.py --output android-mkfs-images\n"
+    assert jobs.count(death_anchor) == 1
+    jobs = jobs.replace(death_anchor, death_anchor + '            bash tests/stage31_process_death.sh "${{ env.DEV_PACKAGE }}"\n')
+    evidence_paths = "android-mkfs-images android-source-ui android-interface-ui; do"
+    assert jobs.count(evidence_paths) == 1
+    jobs = jobs.replace(evidence_paths, "android-mkfs-images android-source-ui android-interface-ui android-stage31-death; do")
     build_test_apk = "          ./gradlew :app:assembleDebugAndroidTest --no-daemon --console=plain\n"
     assert jobs.count(build_test_apk) == 1
     identity = """          python3 tests/check_experimental_apk_identity.py app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

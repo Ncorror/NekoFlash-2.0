@@ -14,6 +14,9 @@ Stage 2.2.1 adapts file-selection feedback from [PR #128](https://github.com/Nco
 
 G2 candidate: service-owned inventory is the first vertical slice of a typed operation evidence ledger. Journal append/force precedes successful result publication; progress is non-durable; startup observes evidence and never replays work. Existing device admission and physical transport are retained; all actual device-write operations remain on their prior paths. Synthetic evidence tests are not write-operation qualification. See [architecture](ARCHITECTURE.md) and [combined physical checklist](HARDWARE_VALIDATION.md). Candidate CI is separate from the #8 control.
 
+
+G2 [Experimental CI #9](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53270671893) at `6d67ff6c3efbad618b85540d3159cd3f105011e4`: all four jobs, 936 JVM tests, 53 installed tests on each API, eight filesystem checks, Lint zero. [APK-only kit](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53270671893/artifacts/18456045720), APK SHA-256 `0df8134d43c24f16d14cb2579aa67e4b2ca193f01432b71dd90e2f2f3d456307`. G2 accepted programmatically, hardware remains deferred. Stage 3.1 candidate adds bounded retained storage, historical lookup and actual local SAF hash with typed byte/digest receipt and optional comparison. No device write migration. New candidate CI and physical acceptance are distinct.
+
 ## Signed release
 
 - Release: [v6.0.0-beta2](https://github.com/Ncorror/NekoFlash-2.0/releases/tag/v6.0.0-beta2)
