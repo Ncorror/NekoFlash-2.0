@@ -11,6 +11,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.lifecycle.Lifecycle
+import ru.forum.adbfastboottool.engine.operation.AttemptKey
+import ru.forum.adbfastboottool.engine.operation.OperationFact
+import ru.forum.adbfastboottool.engine.operation.OperationLedger
 import java.io.File
 import org.junit.After
 import org.junit.Assert.*
@@ -146,6 +150,41 @@ class OperationResultRestoreAndroidTest {
             assertEquals(pending, journal.readOperation())
             assertArrayEquals(originalBytes, checkpoint.readBytes())
         }
+    }
+
+    @Test fun coldInventoryProjectionRequiresMatchingDurableReceiptAndDoesNotRepopulateTargets() {
+        val events = File(state, "g2-inventory.events")
+        val key = AttemptKey("read-one", "attempt-one", "prior-process", 4)
+        val ledger = OperationLedger(FileOperationEventJournal(events))
+        assertTrue(ledger.begin(key))
+        assertTrue(ledger.record(key, 0, OperationFact.ITEM_STARTED))
+        assertTrue(ledger.record(key, 0, OperationFact.READ_COMPLETE))
+
+        val finished = pending.copy(id = key.operationId, title = "Read fixture", detail = "Read completed",
+            phase = PersistedOperationPhase.SUCCESS, inventoryPilot = true)
+        val bytes = events.readBytes()
+        fun inspect(record: PersistedOperation, expected: DeviceViewModel.OperationOutcomeKind) {
+            startNewSession()
+            journal.writeOperation(record)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitUi(scenario) { vm().operationProgress.value?.finished == true }
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.recreate()
+                scenario.onActivity {
+                    assertEquals(expected, vm().operationProgress.value?.outcome)
+                    assertFalse(vm().operationActive.value == true)
+                    assertNull(vm().currentFastbootPartitionInventory())
+                    assertNull(vm().inventoryView().snapshot)
+                }
+                assertArrayEquals("Recovery must not append or execute", bytes, events.readBytes())
+            }
+        }
+        inspect(finished, DeviceViewModel.OperationOutcomeKind.SUCCESS)
+        // The wire read finished, not the user-visible operation interrupted before delivery.
+        inspect(finished.copy(phase = PersistedOperationPhase.RUNNING), DeviceViewModel.OperationOutcomeKind.INTERRUPTED)
+        // A genuine receipt from A cannot turn B's stale presentation SUCCESS into green.
+        inspect(finished.copy(id = "different-operation"), DeviceViewModel.OperationOutcomeKind.INTERRUPTED)
     }
 
     @Test fun liveProgressSurvivesRotationAndPendingStripAutoHidesWithoutChangingVerdict() {

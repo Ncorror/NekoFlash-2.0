@@ -1130,4 +1130,6 @@ This cannot be undone.</string>
     <string name="selection_payload">OTA payload detected. Use the payload.bin extractor.</string>
     <string name="selection_super">This looks like a RAW super image. To extract its partitions, switch to Super.</string>
     <string name="selection_empty">This file is empty. Select another file.</string>
+    <string name="g2_inventory_journal_failed">Could not save the inventory receipt. The list was not refreshed. Check available storage. If the error persists, export diagnostics.</string>
+    <string name="g2_inventory_journal_unconfirmed">The saved inventory result could not be confirmed. Reconnect and use Refresh inventory to read the current device. No command was repeated.</string>
 </resources>

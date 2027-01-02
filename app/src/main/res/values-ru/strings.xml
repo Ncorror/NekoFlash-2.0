@@ -1136,4 +1136,6 @@
     <string name="selection_payload">Обнаружен OTA payload. Выбери извлечение из payload.bin.</string>
     <string name="selection_super">Похоже, это super в формате RAW. Для извлечения разделов перейди в режим Super.</string>
     <string name="selection_empty">Файл пуст. Выбери другой файл.</string>
+    <string name="g2_inventory_journal_failed">Не удалось сохранить результат чтения разделов. Список не обновлён. Проверьте свободное место. Если ошибка повторится, экспортируйте диагностику.</string>
+    <string name="g2_inventory_journal_unconfirmed">Не удалось подтвердить сохранённый результат чтения разделов. Подключите устройство и обновите список. Команды не повторялись.</string>
 </resources>

@@ -79,3 +79,18 @@ Selecting a ZIP is non-mutating. Transfer starts only after explicit Start/confi
 ## Qualification rule
 
 A PASS is scoped to the tested device, firmware, build and operation. Do not generalize one phone's result to every USB controller/bootloader. Do not rerun destructive scenarios merely to reproduce already accepted evidence unless code/hardware scope changes.
+
+## Experimental preview — combined G1 / selection feedback / G2 acceptance
+
+The owner has deferred physical acceptance of stages 2.2 and 2.2.1 to a combined pass. The following checklist is **NOT RUN** on physical hardware. Use the exact candidate APK and record its SHA-256, host/target model and OS, transport, result and relevant diagnostics. Do not mix the installed primary release and preview in the same shared workspace at the same time. Existing field results above remain scoped to their original builds.
+
+| Group | Check | Acceptance evidence |
+| --- | --- | --- |
+| A — no second device | Select an ordinary archive renamed as an image, or a recognized incompatible image, in the relevant converter. Rotate, background, clear, cancel picker, and select the valid replacement. | Persistent readable cause/action, same URI only when explicitly switching mode, no revival after clear, correct enabled state; verify RU/EN and one compact landscape or large-font configuration. |
+| A — no second device | Reopen the preview after a normal exit and a system force-stop; do not start an operation automatically. | No stale active operation; history is evidence, not an instruction to resume. If a valid inventory receipt exists, it is historical rather than current-device authority. |
+| B — connected target, read only | On the known Fastboot target, run explicit inventory refresh in GUI and terminal while the other request is still in progress. Inspect cached inventory afterward. | Exactly one admitted refresh, other request rejected while busy; cache view does not send requests; one coherent operation result; incomplete and unavailable outcomes are not success. |
+| B — connected target, read only | While inventory is active, cancel, rotate/background, or disconnect in separate brief trials. Once the old work drains, reconnect the same target; if another target is available, check its new session. | No late result used for a replacement connection; one foreground operation; no automatic retry/read on reconnect; no false success. Check the persisted outcome after reopening. |
+| B — connected target, read only | Verify existing ADB shell and short integrity-checked Pull smoke only if the transport/lifecycle is in scope for the exact candidate. | Original SHA and destination match, cancellation and reconnection still work; no write to the target is needed. Full >4 GiB Pull remains separate and open. |
+| C — real device mutations | Previously tested write behaviors, exact target/slot confirmation, partial queue, Sideload verdict and reboot acceptance. | Deferred to a separately approved physical test campaign. Do not use the G2 synthetic evidence tests as qualification for write operations. |
+
+Do not duplicate the prior successful converter 5 GiB, TLS, or flash tests solely because the preview was rebuilt. Addressed regressions and changed dependencies determine any additional checks. Save sanitized diagnostics; do not publish raw authentication tokens or personal identifiers.

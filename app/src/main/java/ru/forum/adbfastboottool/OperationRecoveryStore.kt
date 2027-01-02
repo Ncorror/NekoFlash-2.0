@@ -15,7 +15,9 @@ internal data class PersistedOperation(
     val detail: String,
     val startedAtMs: Long,
     val percent: Int,
-    val phase: PersistedOperationPhase
+    val phase: PersistedOperationPhase,
+    /** Backward compatible: unmarked legacy operations retain their original semantics. */
+    val inventoryPilot: Boolean = false
 ) {
     fun afterProcessRestart(): PersistedOperation = when (phase) {
         PersistedOperationPhase.PREPARING, PersistedOperationPhase.RUNNING ->
@@ -38,7 +40,11 @@ internal class OperationRecoveryStore(private val directory: File) {
         return try {
             PersistedOperation(field("id"), field("title"), field("detail"),
                 field("startedAtMs").toLong(), field("percent").toInt(),
-                PersistedOperationPhase.valueOf(field("phase"))).also {
+                PersistedOperationPhase.valueOf(field("phase")), when (fields.getProperty("evidence")) {
+                    null -> false
+                    "inventory.v1" -> true
+                    else -> throw IOException("Unknown operation evidence kind")
+                }).also {
                 require(it.id.isNotBlank() && it.startedAtMs > 0L && it.percent in -1..100)
             }
         } catch (error: IllegalArgumentException) {
@@ -55,6 +61,7 @@ internal class OperationRecoveryStore(private val directory: File) {
             setProperty("startedAtMs", value.startedAtMs.toString())
             setProperty("percent", value.percent.toString())
             setProperty("phase", value.phase.name)
+            if (value.inventoryPilot) setProperty("evidence", "inventory.v1")
         }
         publish(operationFile) { fields.store(it, "NekoFlash operation state; never replay") }
     }

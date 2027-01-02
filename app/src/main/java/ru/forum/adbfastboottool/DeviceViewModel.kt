@@ -80,7 +80,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private class OperationAbort(val outcome: OperationOutcome, val evidence: TransportFailureNotices.Evidence? = null) :
         RuntimeException(null, null, false, false)
 
-    private class OperationContext(val serviceJob: Job, val admittedAdb: AdbProtocol?, val action: TransportFailureNotices.Action,
+    private class OperationContext(val operationId: String, val serviceJob: Job, val admittedAdb: AdbProtocol?, val action: TransportFailureNotices.Action,
                                    private val recordConfirmedSuccess: (String) -> Unit) {
         fun confirmSuccess(message: String) = recordConfirmedSuccess(message)
 
@@ -97,7 +97,9 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private val transportNotices = TransportFailureNotices()
 
-    private val recoveryStore = OperationRecoveryStore(File(application.filesDir, "execution-state"))
+    private val executionDirectory = File(application.filesDir, "execution-state")
+    private val recoveryStore = OperationRecoveryStore(executionDirectory)
+    private val inventoryEvidence = InventoryOperationEvidence(executionDirectory)
     private val checkpointLock = Any()
     private val checkpointWriter = DeviceSessionStore.checkpointWriter
     private val diagnosticWriter = OrderedIo("NekoFlash-diagnostic-journal")
@@ -580,7 +582,8 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     private fun restoreOperationState() {
         checkpointWriter.submit {
             val result = try {
-                Result.success(OperationStartupRecovery.read(recoveryStore) {
+                Result.success(OperationStartupRecovery.read(recoveryStore, inventoryEvidence::hasDurableComplete,
+                    { text(R.string.g2_inventory_journal_unconfirmed) }) {
                     text(R.string.rev20_interrupted_detail, it)
                 })
             } catch (error: Exception) {
@@ -1619,7 +1622,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         val proto = lease.handle
         val terminalRequest = terminalSubmission.get() == true
         startOperation(text(R.string.notif_fastboot_diagnostics), text(R.string.notif_updating_device), heavy = false,
-            expectedProtocol = proto, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
+            expectedProtocol = proto, inventoryPilot = true, requiredTransport = UsbOperationAdmission.RequiredTransport.FASTBOOT) {
             val delivery = InventoryReadDelivery(serviceJob) {
                 !viewModelCleared.get() && deviceSessions.isCurrent(lease)
             }
@@ -1630,7 +1633,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 override fun transportHealthy() = proto.isConnected && !proto.isSessionBroken &&
                     proto.currentSessionState != FastbootProtocol.SessionState.CLOSED
             }
-            val receipt = FastbootInventoryReader(port).read(delivery::requireCurrent)
+            // This is the service IO worker. The journal stores only identity and typed
+            // read facts, never cached targets. No second transport owner or queue.
+            val receipt = try {
+                inventoryEvidence.read(operationId, processSessionId, lease.generation,
+                    { deviceSessions.isCurrent(lease) && port.transportHealthy() },
+                    delivery::requireCurrent, port)
+            } catch (error: InventoryOperationEvidence.StorageFailure) {
+                logFileOnly("Inventory journal: ${error.stackTraceToString()}")
+                failOperation(text(R.string.g2_inventory_journal_failed))
+            }
             val inventory = receipt.snapshot
             var deliveredStatus = receipt.status
             // Check after the blocking call and again at delivery. The cancellation
@@ -4222,6 +4234,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         expectedFastbootSerial: String? = null,
         expectedProtocol: FastbootProtocol? = null,
         expectedAdbProtocol: AdbProtocol? = null,
+        inventoryPilot: Boolean = false,
         requiredTransport: UsbOperationAdmission.RequiredTransport = UsbOperationAdmission.RequiredTransport.ANY_USB,
         failureAction: TransportFailureNotices.Action = if (requiredTransport == UsbOperationAdmission.RequiredTransport.FASTBOOT)
             TransportFailureNotices.Action.FASTBOOT else TransportFailureNotices.Action.OTHER,
@@ -4292,8 +4305,12 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             val id = UUID.randomUUID().toString()
             transportNotices.start(deviceSessions.currentGeneration, id, failureAction)
             sideloadGuiAttemptId = null
-            val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING)
-            val result = AtomicReference<OperationOutcome>(OperationOutcome.Success)
+            val pending = PersistedOperation(id, title, text, System.currentTimeMillis(), -1, PersistedOperationPhase.PREPARING,
+                inventoryPilot = inventoryPilot)
+            // Legacy operations retain their established behavior. The inventory pilot
+            // cannot earn success merely by returning from a service coroutine.
+            val result = AtomicReference<OperationOutcome>(if (inventoryPilot)
+                OperationOutcome.Failed(text(R.string.notice_inventory_partial)) else OperationOutcome.Success)
             val preparation = checkpointWriter.submit { recoveryStore.writeOperation(pending) }
             lateinit var task: ServiceOwnedOperation
             task = ServiceOwnedOperation(
@@ -4301,6 +4318,10 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 cancelTransport = {
                     synchronized(operationLaunchLock) {
                         if (activeServiceOperation?.id == id) {
+                            if (inventoryPilot) checkpointWriter.submit {
+                                runCatching { inventoryEvidence.recordCancelRequest(id) }
+                                    .onFailure { logFileOnly("Inventory cancel checkpoint: ${it.message}") }
+                            }
                             admittedFastboot?.cancel()
                             if (task.serviceLost) admittedAdb?.cancelForTransportShutdown() else admittedAdb?.cancel()
                         }
@@ -4311,7 +4332,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 finishDispatcher = Dispatchers.IO
             ) {
-                val context = OperationContext(task.job, admittedAdb, failureAction) { message -> confirmOperationSuccess(task, message) }
+                val context = OperationContext(task.id, task.job, admittedAdb, failureAction) { message -> confirmOperationSuccess(task, message) }
                 try {
                     // This body can start only after the service acknowledges startForeground.
                     preparation.get()
@@ -4342,6 +4363,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     coroutineContext.ensureActive()
                     withContext(terminalWorker.asContextElement(sourceTab)) { context.block() }
+                    if (inventoryPilot && inventoryEvidence.completed(id)) result.set(OperationOutcome.Success)
                 } catch (abort: OperationAbort) {
                     abort.evidence?.let {
                         logFileOnly("Operation $id failed: ${abort.outcome}; transport=${it.cause}")

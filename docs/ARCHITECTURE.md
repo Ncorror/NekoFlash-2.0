@@ -71,7 +71,30 @@ The GUI refresh and explicit local terminal `:inventory refresh` share the exist
 
 Stage 2.2.1 file selection: `DocumentPickerContract` preserves cancellation vs malformed successful results; `FilePickerProblem` is a symbolic same-form UI diagnostic, not a document grant. `SelectionFeedback` renders presentation severity using an explicit heading and restores the original styling; it is not an authoritative selection state. `ImageInputProbe.inspect` returns bounded content evidence, not execution admission: unknown, truncated, damaged, unsupported and recognized headers are distinct. Its mode mapping is an app adapter, and native image validators remain authoritative; changing converter mode is an explicit user action with the same URI and a new preview. The current two JVM library boundaries and read-only inventory are unaffected; no `:firmware` or G2 abstraction is created merely for UX.
 
-G2 contract boundary: use the existing service operation UUID for each admitted inventory attempt, retain the exact session lease and Job, and keep the service-owned completion, cancellation and ordered journal. The existing journal/recovery marks interrupted work as evidence; it does not automatically replay it. A future general coordinator must distinguish admission, running, cancellation requested, physical drain, device acknowledgement/rejection, verified postcondition, and unknown. Operation identity may span separately identified attempts only once durable per-attempt receipts and resume policy are defined. A command acknowledgement is not proof of write effect; unknown write outcomes must never automatically retry. No new journal, second coordinator or unused write interface is introduced in this read-only slice.
+### G2 operation evidence foundation (inventory vertical slice)
+
+The previous `startOperation` is shared by Quick/Mass, terminal remote commands, Sideload, ADB transfer and tools; it admits the resource, creates a lazy service job, persists a presentation checkpoint and starts the foreground service. Local terminal and image tools have separate execution lifetimes. `finishServiceOperation` previously initialized a successful outcome even before a block reported an explicit result, and the final UI projection could precede checkpoint synchronization. The migration deliberately does not change write semantics or the independent file/converter runners in this slice.
+
+```
+GUI Refresh / terminal :inventory refresh
+    -> DeviceViewModel.startOperation (existing admission monitor, exact lease)
+    -> FlashOperationService foreground acknowledgement / service-owned Job
+    -> InventoryOperationEvidence (worker, new operation + attempt binding)
+       -> :engine OperationLedger (durable typed milestones)
+       -> app-private FileOperationEventJournal (bounded length + CRC + force)
+       -> :device FastbootInventoryReader (read-only existing protocol port)
+    -> publish only after durable read evidence and current lease check
+    -> Operation Center / terminal and existing presentation checkpoint
+```
+
+`:inventory` remains a cached read, not another executor or disk query. `:engine` owns the pure evidence reducer and identities, not USB, file I/O or Android; the app adapter persists evidence and the existing owner still holds the resource through drain. The operation ID is the service UUID, an independent attempt UUID identifies the read, and a process instance ID plus connection generation identifies its context. Stale keys cannot record a fact in another attempt; this bookkeeping identity never substitutes for the exact live device lease. No extra reads, wire callbacks, device-write APIs or worker queue are added.
+
+Begin (reservation) and started are distinct; cancellation is a request, not completion. Partial, unavailable, cancelled, transport loss/unknown and complete read are distinct evidence. The synthetic composite-operation reducer also distinguishes transfer, intent, sent, acknowledgment, rejection and independent verification; acknowledgement is not independent verification. These states are tested without a physical command. Actual write, compound operation execution and resume policy are not migrated.
+
+The append-only v1 journal records opaque IDs, event sequence and typed evidence, not command strings, raw tokens, partition names, URIs or device data. It is app-private, limited to 4 MiB / 8192 records; validation checks bounded framing and CRC, plus semantic transitions. On damage, unsupported format, full storage or sync failure it does not truncate/replay or present a new unconfirmed success. A restarted process inspects valid evidence; a begun but unstarted read and an interrupted read differ. History is evidence only; no restored inventory authorizes a write. The existing last-operation properties remain the UI projection for all old paths, with a marker requiring matching G2 evidence for recovered inventory success. Retention/compaction, export UI and migrating legacy checkpoints need a separate gate; the pilot does not promise unlimited history or battery-power-loss directory durability. Progress samples are bounded in-memory evidence, not synced per byte or used as a terminal receipt.
+
+The alternatives considered were a wholesale replacement of the service and resource owner (rejected: simultaneous lifecycle/transport risk), wrapping every old operation with a default success marker (rejected: no new proof), and this incremental vertical slice (chosen). File storage errors must be visible and prevent I/O or publication, not be swallowed. Tests use synthetic write facts, real multithreading and separate process failure where available. Hardware acceptance remains pending.
+
 
 The council compared a thin wrapper without ownership (rejected as no architectural improvement), the three-module read-only slice (chosen), and immediate wholesale transport/JNI/Android extraction (deferred due to tightly coupled locks, ABI packaging and parity risks). Future extraction should follow small, reversible vertical scenarios with one owner, not file-count targets.
 
@@ -81,7 +104,7 @@ Gate before new operation work:
 2. Fake transport records only approved read-only requests; no commands that change a device, no automatic extra requests. Distinguish partial, empty/unsupported, failure, timeout and disconnected outcomes; no guessed slot or false success.
 3. No new Android dependency in :engine or cycles; preserve existing regression suite. New module test tasks and reports must be required in CI when they exist.
 4. App and test APK identities must match the isolated preview package; API26/API34 and all existing checks pass on the same candidate SHA. Any actual device testing is separate.
-5. Reject the design if it requires a second live session, duplicates the journal/operation executor or merely wraps all of the old monolith. Stop at this gate before any new write-capable paths.
+5. Reject the design if it requires a second live session, duplicates the journal/operation executor or merely wraps all of the old monolith. Stop at this gate before migrating any real write-capable path.
 
 ## Measurement and rollback
 
