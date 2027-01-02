@@ -16,7 +16,7 @@ data class AttemptKey(val operationId: String, val attemptId: String, val sessio
 }
 
 /** CONTROLLED_WRITE is evidence modelling only. This module has no executor or transport API. */
-enum class OperationKind { INVENTORY, CONTROLLED_WRITE }
+enum class OperationKind { INVENTORY, CONTROLLED_WRITE, FILE_HASH }
 
 enum class OperationFact {
     ITEM_STARTED, TRANSFER_COMPLETE, DISPATCH_INTENT, COMMAND_SENT, ACKNOWLEDGED, REJECTED,
@@ -26,6 +26,16 @@ enum class OperationFact {
 enum class OperationResult {
     NOT_STARTED, RUNNING, CANCEL_REQUESTED, READ_COMPLETE, VERIFIED, ACKNOWLEDGED,
     REJECTED, PARTIAL, FAILED, CANCELLED, UNKNOWN,
+}
+
+/** Local byte-stream receipt; no URI, display name, command or permission is recorded. */
+@ConsistentCopyVisibility
+data class HashReceipt internal constructor(val bytes: Long, val sha256: String, val expectedSha256: String?) {
+    init {
+        require(bytes >= 0 && sha256.matches(hex) && (expectedSha256 == null || expectedSha256.matches(hex)))
+    }
+
+    private companion object { val hex = Regex("[0-9a-f]{64}") }
 }
 
 @ConsistentCopyVisibility
@@ -39,6 +49,10 @@ data class OperationSnapshot internal constructor(
     val outcome: OperationResult,
     /** Ordinal of the last persisted milestone within this attempt. Not a byte count. */
     val sequence: Int,
+    /** Civil clock, not a duration or an ordering key. G2 v1 did not record timestamps. */
+    val startedAtEpochMillis: Long? = null,
+    val lastEventAtEpochMillis: Long? = null,
+    val hashReceipt: HashReceipt? = null,
 ) {
     val finished: Boolean get() = outcome !in live
 }
@@ -51,7 +65,7 @@ internal object OperationEvidence {
     const val MAX_ITEMS = 256
 
     fun start(key: AttemptKey, kind: OperationKind, count: Int): OperationSnapshot {
-        require(count in 1..MAX_ITEMS)
+        require(count in 1..MAX_ITEMS && (kind != OperationKind.FILE_HASH || count == 1))
         return OperationSnapshot(key, kind, Collections.nCopies(count, unstarted), false, OperationResult.RUNNING, 0)
     }
 
@@ -79,8 +93,8 @@ internal object OperationEvidence {
             OperationFact.REJECTED -> if (write && sent && !ack) OperationResult.REJECTED else return null
             OperationFact.VERIFIED -> if (write && ack) OperationResult.VERIFIED else return null
             OperationFact.FINISH_ACKNOWLEDGED -> if (write && ack) OperationResult.ACKNOWLEDGED else return null
-            OperationFact.READ_COMPLETE -> if (!write && OperationFact.ITEM_STARTED in old) OperationResult.READ_COMPLETE else return null
-            OperationFact.READ_PARTIAL -> if (!write && OperationFact.ITEM_STARTED in old) OperationResult.PARTIAL else return null
+            OperationFact.READ_COMPLETE -> if (s.kind == OperationKind.INVENTORY && OperationFact.ITEM_STARTED in old) OperationResult.READ_COMPLETE else return null
+            OperationFact.READ_PARTIAL -> if (s.kind == OperationKind.INVENTORY && OperationFact.ITEM_STARTED in old) OperationResult.PARTIAL else return null
             OperationFact.FAILED -> if (!intent) OperationResult.FAILED else return null
             OperationFact.CANCELLED -> if (!intent && s.cancelRequested) OperationResult.CANCELLED else return null
             OperationFact.UNKNOWN -> OperationResult.UNKNOWN
@@ -98,6 +112,24 @@ internal object OperationEvidence {
         return s.copy(items = Collections.unmodifiableList(items), outcome = aggregate, sequence = s.sequence + 1)
     }
 
+    /** No generic fact may stand in for proof that an entire selected stream was digested. */
+    fun finishHash(s: OperationSnapshot, receipt: HashReceipt): OperationSnapshot? {
+        if (s.kind != OperationKind.FILE_HASH || s.finished || s.cancelRequested ||
+            OperationFact.ITEM_STARTED !in s.items.single().facts) return null
+        val fact = when (receipt.expectedSha256) {
+            null -> OperationFact.READ_COMPLETE
+            receipt.sha256 -> OperationFact.VERIFIED
+            else -> OperationFact.FAILED
+        }
+        val outcome = when (fact) {
+            OperationFact.READ_COMPLETE -> OperationResult.READ_COMPLETE
+            OperationFact.VERIFIED -> OperationResult.VERIFIED
+            else -> OperationResult.FAILED
+        }
+        val item = OperationItem(Collections.unmodifiableSet(s.items.single().facts + fact), outcome)
+        return s.copy(items = listOf(item), outcome = outcome, sequence = s.sequence + 1, hashReceipt = receipt)
+    }
+
     /** Observation after loss of process, not an instruction to replay or a made-up wire event. */
     fun interrupted(s: OperationSnapshot): OperationSnapshot {
         if (s.finished) return s
@@ -107,7 +139,7 @@ internal object OperationEvidence {
         // The next item in a queue is not necessarily running. A durable dispatch intent is
         // required before a write; absent such an intent, never invent a possibly written item.
         val current = items[i]
-        val ambiguous = (s.kind == OperationKind.INVENTORY && OperationFact.ITEM_STARTED in current.facts) ||
+        val ambiguous = (s.kind != OperationKind.CONTROLLED_WRITE && OperationFact.ITEM_STARTED in current.facts) ||
             OperationFact.DISPATCH_INTENT in current.facts
         if (ambiguous || current.outcome != OperationResult.NOT_STARTED) {
             items[i] = current.copy(outcome = if (ambiguous) OperationResult.UNKNOWN else OperationResult.FAILED)
