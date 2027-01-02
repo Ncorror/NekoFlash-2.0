@@ -1,4 +1,4 @@
-# NekoFlash 2.0 — current status
+# NekoFlash 2.0 — Swordfish archive
 
 **Updated:** 2 January 2027
 
@@ -13,8 +13,12 @@ Candidate owns a separate sandbox, journal and session. Its command box accepts 
 No USB, native payload, writes to targets, URI grant migration or automatic replay. Return to the
 reference APK to roll back. Candidate history and file access stay isolated.
 
-Acceptance pending CI and manual picker/rotation checks. Real USB read qualification and
+**Frozen at [Candidate 1](https://github.com/Ncorror/NekoFlash-2.0/commit/61374067717fed39086968353b36298ecd0d8c3c)** · [CI #11](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53306776584) passed 4/4 jobs. 978 JVM tests, API 26/34 installed tests including recreation and receipt restoration after force-stop. Candidate APK SHA-256 `58a9b214dd7777fc249e2844938570d93a900d6d606b303f16082b175d5a2285`.
+
+The inventory fixture models a device. The hash test reads an APK resource. Manual Android document selection, physical rotation, real USB read qualification and
 USBFS 16 KiB alignment remain separate. Kroka Edition stays frozen.
+
+Development continues on `next` with independent history. Keep G1, G2, Stage 3.1 and this pilot as reference material. Do not merge this branch into main or next. Release and validation entries below are historical.
 
 ## Experimental development baseline
 

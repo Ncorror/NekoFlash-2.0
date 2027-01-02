@@ -1,3 +1,5 @@
+> **Archived · Swordfish / «Рыба-меч»** — [Candidate 1 results and limitations](docs/STATUS.md). Reference only. No further development or merges from this branch. See [main](https://github.com/Ncorror/NekoFlash-2.0/tree/main) for the released product and [next](https://github.com/Ncorror/NekoFlash-2.0/tree/next) for new development. The original README follows.
+
 # NekoFlash 2.0
 
 <p align="center"><a href="https://ncorror.github.io/NekoFlash-2.0/"><img src="docs/assets/nekoflash-beta1-en-dark.webp" width="960" alt="NekoFlash 2.0 — Android flashing over USB OTG, without a PC"></a></p>
