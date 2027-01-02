@@ -18,19 +18,20 @@ import ru.forum.adbfastboottool.engine.operation.OperationResult
  * Cannot acquire a transport, schedule work, retry a command, or restore cached targets.
  * The file has no serials, partition names, INFO lines, commands, or payloads.
  */
-internal class InventoryOperationEvidence(private val journal: OperationEventJournal) {
+internal class InventoryOperationEvidence(
+    private val journal: OperationEventJournal,
+    private val ledger: OperationLedger = OperationLedger(journal),
+) {
     constructor(executionDirectory: File) : this(FileOperationEventJournal(File(executionDirectory, "g2-inventory.events")))
 
-    @Volatile private var ledger = OperationLedger(journal)
     internal class StorageFailure(cause: Exception) : IOException(cause)
 
     private inline fun persist(block: () -> Boolean) {
         try {
             if (!block()) throw StorageFailure(IllegalStateException("Inventory evidence transition was refused"))
         } catch (error: OperationJournalException) {
-            // A *new explicit read* may re-check a repaired filesystem. Keep the
-            // original file adapter: an uncertain write stays poisoned in-process.
-            ledger = OperationLedger(journal)
+            // Do not replace the shared evidence owner from a worker. Explicit
+            // new read admission may re-check a repaired journal; no automatic replay.
             throw StorageFailure(error)
         }
     }
@@ -41,9 +42,8 @@ internal class InventoryOperationEvidence(private val journal: OperationEventJou
     } == true
 
     /** Startup checks only the matching presentation record on the serial checkpoint worker. */
-    fun hasDurableComplete(operationId: String): Boolean = OperationLedger.recover(journal).snapshot?.let {
-        it.key.operationId == operationId && it.kind == OperationKind.INVENTORY && it.outcome == OperationResult.READ_COMPLETE
-    } == true
+    fun hasDurableComplete(operationId: String): Boolean =
+        OperationLedger.findLatest(journal, operationId, OperationKind.INVENTORY)?.outcome == OperationResult.READ_COMPLETE
 
     /** Call on the checkpoint worker, never under the transport/admission lock. */
     fun recordCancelRequest(operationId: String) {
@@ -56,7 +56,7 @@ internal class InventoryOperationEvidence(private val journal: OperationEventJou
                        healthyOwner: () -> Boolean, requireCurrent: () -> Unit,
                        port: FastbootInventoryReader.Port<D>): FastbootInventoryReader.Receipt<D> {
         val key = AttemptKey(operationId, UUID.randomUUID().toString(), sessionId, generation)
-        persist { ledger.begin(key) }
+        persist { ledger.beginRead(key) }
         val receipt = try {
             requireCurrent()
             persist {

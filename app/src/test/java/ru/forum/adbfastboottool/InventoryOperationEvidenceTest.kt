@@ -73,4 +73,22 @@ class InventoryOperationEvidenceTest {
         assertEquals(2, port.requests)
         assertEquals("manual-retry", OperationLedger.recover(FileOperationEventJournal(path)).snapshot?.key?.operationId)
     }
+
+    @Test fun previousInventoryReceiptRemainsMatchingAfterLocalHashReceipt() {
+        val journal = FileOperationEventJournal(temporary.newFile())
+        val ledger = OperationLedger(journal)
+        val inventory = AttemptKey("inventory", "attempt-inventory", "process", 1)
+        assertTrue(ledger.begin(inventory))
+        assertTrue(ledger.record(inventory, 0, OperationFact.ITEM_STARTED))
+        assertTrue(ledger.record(inventory, 0, OperationFact.READ_COMPLETE))
+        val hash = AttemptKey("hash", "attempt-hash", "process", 0)
+        assertTrue(ledger.begin(hash, OperationKind.FILE_HASH))
+        assertTrue(ledger.record(hash, 0, OperationFact.ITEM_STARTED))
+        assertTrue(ledger.completeHash(hash, 0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
+        val adapter = InventoryOperationEvidence(journal, ledger)
+        assertTrue(adapter.hasDurableComplete("inventory"))
+        assertFalse(adapter.hasDurableComplete("hash"))
+        assertFalse(adapter.hasDurableComplete("missing"))
+    }
+
 }
