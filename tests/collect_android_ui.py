@@ -9,7 +9,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
-names = ['mass-1000-header', 'mass-999-restored'] + [
+names = ['mass-1000-header', 'mass-999-restored', 'converter-rejected-archive'] + [
     f'{configuration}-{page}'
     for configuration in ('portrait', 'large', 'landscape-large')
     for page in ('home', 'quick', 'sideload', 'unlock', 'settings', 'mass-empty', 'tools')

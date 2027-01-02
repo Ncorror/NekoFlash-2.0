@@ -38,4 +38,6 @@
     <color name="reboot_mode_background">#FFF0E7</color>
     <color name="reboot_mode_stroke">#E3B79A</color>
     <color name="reboot_mode_text">#B94F12</color>
+    <color name="selection_error">#921C26</color>
+    <color name="selection_error_surface">#FFF0EE</color>
 </resources>

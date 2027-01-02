@@ -24,7 +24,10 @@ style = next(v for v in ET.parse(res/'values/styles.xml').getroot().findall('sty
 attrs = {v.get('name'): v.text for v in style.findall('item')}
 assert attrs['android:layout_width'] == '48dp' and attrs['android:layout_height'] == '48dp'
 assert 'private fun chooseImageSource(' not in main and 'private fun showFileSelector(' not in main
-assert 'Intent.ACTION_OPEN_DOCUMENT' in main and 'ActivityResultContracts.OpenDocument()' in sparse
+picker = (src/'FilePickerProblem.kt').read_text()
+assert 'Intent.ACTION_OPEN_DOCUMENT' in main and 'DocumentPickerContract(multiple = false)' in sparse
+assert 'ActivityResultContracts.OpenDocument()' in picker and 'ActivityResultContracts.OpenMultipleDocuments()' in picker
+assert 'resultCode != android.app.Activity.RESULT_OK' in picker and 'documents.any' in picker
 assert 'ActivityResultContracts.OpenDocumentTree()' in sparse
 assert 'control !== cancel || uri != input || tool != selected' in sparse
 assert 'massPicker.invalidate()' in main and 'viewModel.clearFlashQueueDraft()' in main

@@ -87,6 +87,90 @@ class Stage5IndependentFormTest {
         } finally { screen.pause().stop().destroy(); clean(); file.delete() }
     }
 
+    @Test fun malformedQuickResultRemainsVisibleUntilClearAcrossRecreation() {
+        prep(); val screen = boot()
+        try {
+            val a = screen.get()
+            val request = expectPicker(a, a.findViewById(R.id.btnQuickSelectImage))
+            assertTrue(a.activityResultRegistry.dispatchResult(request, Activity.RESULT_OK, Intent()))
+            shadowOf(Looper.getMainLooper()).idle()
+            fun assertRejected(b: MainActivity) {
+                val feedback = b.findViewById<TextView>(R.id.tvQuickSelectedImage)
+                assertEquals(b.getString(R.string.selection_no_document), feedback.text.toString())
+                assertEquals(b.getColor(R.color.selection_error), feedback.currentTextColor)
+                assertEquals(View.VISIBLE, b.findViewById<View>(R.id.btnQuickClearImage).visibility)
+                assertFalse(b.findViewById<View>(R.id.btnQuickExecute).isEnabled)
+            }
+            assertRejected(a)
+            screen.recreate()
+            val b = screen.get()
+            assertRejected(b)
+            val cancelled = expectPicker(b, b.findViewById(R.id.btnQuickSelectImage))
+            assertTrue(b.activityResultRegistry.dispatchResult(cancelled, Activity.RESULT_CANCELED, null))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertRejected(b)
+            assertTrue(b.findViewById<View>(R.id.btnQuickClearImage).performClick())
+            assertEquals(View.GONE, b.findViewById<View>(R.id.btnQuickClearImage).visibility)
+            screen.recreate()
+            assertEquals(View.GONE, screen.get().findViewById<View>(R.id.btnQuickClearImage).visibility)
+            assertFalse(vm.operationActive.value == true)
+        } finally { screen.pause().stop().destroy(); clean() }
+    }
+
+    @Test fun malformedPickerResultsAreNotCancellationAndNeverMapSubset() {
+        val one = DocumentPickerContract(false)
+        val many = DocumentPickerContract(true)
+        val a = android.net.Uri.parse("content://fixture/a")
+        val b = android.net.Uri.parse("content://fixture/b")
+        assertFalse(one.parseResult(Activity.RESULT_CANCELED, Intent().setData(a)).accepted)
+        assertTrue(one.parseResult(Activity.RESULT_OK, Intent()).malformed)
+        val clip = android.content.ClipData.newRawUri("fixture", a).apply {
+            addItem(android.content.ClipData.Item(b)); addItem(android.content.ClipData.Item(a))
+        }
+        val ok = many.parseResult(Activity.RESULT_OK, Intent().setData(a).apply { clipData = clip })
+        assertFalse(ok.malformed)
+        assertEquals(listOf(a, b), ok.documents)
+        clip.addItem(android.content.ClipData.Item(android.net.Uri.parse("file:///fixture")))
+        val bad = many.parseResult(Activity.RESULT_OK, Intent().apply { clipData = clip })
+        assertTrue(bad.accepted)
+        assertTrue(bad.malformed)
+        assertTrue(bad.documents.isEmpty())
+    }
+
+    @Test fun feedbackBindingDoesNotDependOnChildOrderAndRestoresStyle() {
+        prep(); val screen = boot()
+        try {
+            val a = screen.get()
+            val group = android.widget.LinearLayout(a)
+            group.setPaddingRelative(3, 5, 7, 9)
+            val sibling = View(a)
+            val heading = TextView(a).apply { id = R.id.selectionHeading }
+            val detail = TextView(a)
+            group.addView(sibling); group.addView(heading); group.addView(detail)
+            val picker = com.google.android.material.button.MaterialButton(a)
+            val original = picker.strokeColor
+            detail.selectionFeedback("Reason", R.string.selection_problem, picker, "test.img")
+            assertEquals(a.getString(R.string.selection_named, a.getString(R.string.selection_problem), "test.img"), heading.text.toString())
+            assertEquals(a.getColor(R.color.selection_error), detail.currentTextColor)
+            assertNotNull(group.background)
+            detail.selectionFeedback("Reason", R.string.selection_problem, picker, "test.img")
+            assertEquals("Reason", detail.text.toString())
+            detail.selectionFeedback("Warning", R.string.selection_picker_problem, picker,
+                severity = SelectionFeedbackSeverity.WARNING)
+            assertEquals(a.getColor(R.color.log_warning), detail.currentTextColor)
+            assertNull(group.background)
+            detail.selectionFeedback(null, picker = picker)
+            assertEquals(original, picker.strokeColor)
+            assertEquals(listOf(3, 5, 7, 9), listOf(group.paddingStart, group.paddingTop, group.paddingEnd, group.paddingBottom))
+            assertEquals(View.GONE, group.visibility)
+            val unrelated = android.widget.LinearLayout(a)
+            val standalone = TextView(a)
+            unrelated.addView(standalone)
+            standalone.selectionFeedback(null)
+            assertEquals(View.VISIBLE, unrelated.visibility)
+        } finally { screen.pause().stop().destroy(); clean() }
+    }
+
     @Test fun sideloadDirectPickerCancelDoesNotAdmitAnyOfflineTransfer() {
         prep(); val screen = boot()
         try {

@@ -1,6 +1,6 @@
 # NekoFlash 2.0 — current status
 
-**Updated:** 1 January 2027
+**Updated:** 2 January 2027
 
 ## Experimental development baseline
 
@@ -8,7 +8,9 @@ The independent experimental history starts at [7aa8328](https://github.com/Ncor
 
 Pilot 1 extracted pure JVM inventory modeling, planning and a field-specific partition-size codec into `:engine`, retaining the existing transport lock and one session owner. Manual GUI refresh was the only inventory wire entry; `:inventory` displayed session-scoped cached evidence. The first run failed one new assertion because coroutine debug stacktrace recovery copied the exception wrapper. The assertion now checks its message and original exception provenance, with the original cancellation/receipt checks intact. [Experimental CI #3](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53190835224) at `8aed628f277ed116ae31563bc9b0369c7361d61d`: four jobs passed, 870 app + 10 engine JVM tests, 50 installed tests each on API 26 and 34, 8 filesystem checks, Lint zero. [Preview tester kit](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53190835224/artifacts/18423641358), APK SHA-256 `c5d5c6e8583f802a04bb19b4fa4132a67e5aaf2bad883c47b7daf112dfbd11a0`. The [active experimental branch ruleset](https://github.com/Ncorror/NekoFlash-2.0/rules/31053023) prohibits deletion and force pushes, with no bypass actors. No physical run.
 
-Stage 2.2 is the next read-only vertical slice. See [architecture](ARCHITECTURE.md) for the concrete session owner and inventory use case boundaries, existing service admission, and deferred G2 work. Candidate CI and physical acceptance are not implied by the previous green run.
+Stage 2.2 passed [Experimental CI #7](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53207912963) at `afac0ef520b6f0e784b958dd3133474a06d421d3`: 897 JVM tests, 51 installed tests on each API, eight filesystem checks, zero Lint findings. [APK-only kit](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53207912963/artifacts/18429447544), APK SHA-256 `3bbfd0e2c1f9283cf0be640ade94ed32277d2cc0f77d9269b230673fe761edcb`. G1 is accepted programmatically; hardware and G2 are separate.
+
+Stage 2.2.1 adapts file-selection feedback from [PR #128](https://github.com/Ncorror/NekoFlash-2.0/pull/128) without merging histories. Persistent UI-only diagnostics, bounded typed format evidence, explicit converter-mode and directory choices, and SAF cancellation/rejection distinctions remain separate from admission, device transport and full native validation. The new candidate requires independent CI and physical acceptance; no G2 implementation.
 
 ## Signed release
 

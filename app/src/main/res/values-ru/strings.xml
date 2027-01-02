@@ -319,7 +319,7 @@
     <string name="sparse_cancelled">Конвертация отменена</string>
     <string name="sparse_failed">Не удалось создать RAW. %1$s</string>
     <string name="sparse_space">Недостаточно места для полного RAW</string>
-    <string name="sparse_invalid">Выбери образ Android Sparse</string>
+    <string name="sparse_invalid">Файл не в формате Android Sparse v1. Для преобразования в RAW выбери Sparse-образ.</string>
     <string name="sparse_title">Конвертер образов</string>
     <string name="sparse_source">Исходный образ</string>
     <string name="sparse_save_as">Сохранить как</string>
@@ -1119,4 +1119,21 @@
     <string name="saf_boot_review">Временно загрузить этот образ?\n%1$s</string>
     <string name="saf_boot_title">Временная загрузка</string>
     <string name="saf_image_read_failed">Не удалось прочитать выбранный образ. Выбери файл заново.</string>
+    <string name="selection_no_document">Android не вернул доступный документ. Выбери файл заново.</string>
+    <string name="selection_picker_unavailable">Не удалось открыть системный выбор файлов. Попробуй выбрать файл снова.</string>
+    <string name="selection_damaged_payload">Заголовок OTA payload повреждён. Выбери полный исходный payload.bin.</string>
+    <string name="selection_damaged_super">Заголовок образа super повреждён. Выбери полный исходный образ.</string>
+    <string name="selection_unsupported_format">Распознанный образ использует неподдерживаемую версию или формат. Выбери поддерживаемый образ.</string>
+    <string name="selection_raw_wrong_tool">Похоже, это RAW-образ, а не формат для данного инструмента. Выбери подходящий образ или смени режим.</string>
+    <string name="selection_picker_problem">Проблема выбора файла</string>
+    <string name="selection_problem">Проверь выбранный файл</string>
+    <string name="selection_queue">Проверь очередь</string>
+    <string name="selection_output">Проверь место сохранения</string>
+    <string name="selection_named">%1$s · %2$s</string>
+    <string name="selection_switch">Перейти к режиму «%1$s»</string>
+    <string name="selection_raw">Похоже, это RAW-образ. Для Sparse → RAW нужен образ Android Sparse.</string>
+    <string name="selection_zip">Это ZIP-архив. Сначала извлеки нужный образ или payload.bin.</string>
+    <string name="selection_payload">Обнаружен OTA payload. Выбери извлечение из payload.bin.</string>
+    <string name="selection_super">Похоже, это super в формате RAW. Для извлечения разделов перейди в режим Super.</string>
+    <string name="selection_empty">Файл пуст. Выбери другой файл.</string>
 </resources>

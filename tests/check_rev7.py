@@ -404,8 +404,9 @@ approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
 converter_flash_blob = '0112a948ccba29655f907072a52385fba9dfa5f5'
 workflow_panel_flash_blob = '0b415720f6dd63304b6a736c7a39c61c75d2f9fd'
 stage5_flash_layout_blob = '69e7503771512c030d5d812fdf3e143f106a5a7d'
+selection_feedback_layout_blob = 'f0c6426e04e610639c6273da2d1113ff5a214792'
 assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
-    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob, converter_flash_blob, stage5_flash_layout_blob, '802a673409066d2143c5b3c511a51258a000f059', '790d769e5bd32bfdbae5958a368991d560ca61a3')
+    git_blob_sha(raw_flash) in (approved_sticky_slot_flash_blob, workflow_panel_flash_blob, converter_flash_blob, stage5_flash_layout_blob, selection_feedback_layout_blob, '802a673409066d2143c5b3c511a51258a000f059', '790d769e5bd32bfdbae5958a368991d560ca61a3')
 ), 'Unexpected Fastboot layout change'
 flash = ET.parse(flash_path).getroot()
 flash_ids = [node.attrib.get(a+'id','') for node in flash.iter()]

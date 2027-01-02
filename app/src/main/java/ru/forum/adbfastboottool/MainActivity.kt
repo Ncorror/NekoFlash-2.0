@@ -165,6 +165,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var oneShotImageLauncher: ActivityResultLauncher<Intent>
     private var quickPickerOutstanding = false
     private var discardQuickPickerResult = false
+    private var rejectedZipName: String? = null
+    private var quickReadProblem: FilePickerProblem? = null
+    private var massPickerProblem: FilePickerProblem? = null
+    private var sideloadPickerProblem: FilePickerProblem? = null
     private var sideloadProblem: SideloadPackage.Problem? = null
     // Also retained while the original task is revalidating its choice after rotation.
     private var pendingSideloadReview: SideloadPackage.Choice? = null
@@ -460,6 +464,11 @@ class MainActivity : AppCompatActivity() {
         updateOtgStatus()
         operationSessionId = viewModel.currentDiagnosticSessionSummary().sessionId
         val sameFormOwner = savedInstanceState?.getString(STATE_FORM_OWNER) == viewModel.formOwner
+        if (sameFormOwner) {
+            quickReadProblem = FilePickerProblem.restore(savedInstanceState?.getString("selection.quickProblem"))
+            massPickerProblem = FilePickerProblem.restore(savedInstanceState?.getString("selection.massProblem"))
+            sideloadPickerProblem = FilePickerProblem.restore(savedInstanceState?.getString("selection.sideloadProblem"))
+        }
         sideloadReselectRequired = sameFormOwner && savedInstanceState?.getBoolean(STATE_SIDELOAD_RESELECT) == true
         sideloadPickerOpen = sameFormOwner && savedInstanceState?.getBoolean(STATE_SIDELOAD_PICKER_OPEN) == true
         discardOutstandingSideloadResult = sideloadPickerOpen && savedInstanceState?.getBoolean(STATE_SIDELOAD_DISCARD_PICKER) == true
@@ -610,7 +619,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         registerUsbReceiver()
-        sparsePanel = SparsePanel(this, savedInstanceState, {
+        sparsePanel = SparsePanel(this, savedInstanceState?.takeIf {
+            it.getString(STATE_FORM_OWNER) == null || sameFormOwner
+        }, {
             if (PermissionGate.hasStorage(this)) ensureWorkspaceReady() else {
                 showPermissionsDialog()
                 false
@@ -760,6 +771,9 @@ class MainActivity : AppCompatActivity() {
         outState.putBoolean("quick_picker_open", quickPickerOutstanding)
         outState.putBoolean("quick_picker_discard", discardQuickPickerResult)
         outState.putInt("quick_slot", quickSlotIndex)
+        outState.putString("selection.quickProblem", quickReadProblem?.name)
+        outState.putString("selection.massProblem", massPickerProblem?.name)
+        outState.putString("selection.sideloadProblem", sideloadPickerProblem?.name)
         (selectedSideloadSource as? FirmwareSource.SafDocument)?.let { source ->
             outState.putString(STATE_SIDELOAD_URI, source.uri.toString())
         }
@@ -768,7 +782,10 @@ class MainActivity : AppCompatActivity() {
             outState.putString(STATE_SIDELOAD_HASH, it.review.directoryHash)
             outState.putLong(STATE_SIDELOAD_SIZE, it.review.bytes)
         }
-        sideloadProblem?.let { outState.putString(STATE_SIDELOAD_ERROR, it.name) }
+        sideloadProblem?.let {
+            outState.putString(STATE_SIDELOAD_ERROR, it.name)
+            outState.putString("sideload.rejectedName", rejectedZipName)
+        }
         outState.putBoolean(STATE_HOME_DETAILS_EXPANDED, homeDetailsExpanded)
         outState.putBoolean(STATE_UNLOCK_OPTIONS, unlockOptionsExpanded)
         outState.putString(STATE_SELECTED_WINDOW, selectedWindow)
@@ -2253,6 +2270,7 @@ class MainActivity : AppCompatActivity() {
         discardOutstandingSideloadResult = false
         updateSideloadSelectionUi()
         if (ignore || resultCode != Activity.RESULT_OK) return // cancellation keeps prior choice
+        sideloadPickerProblem = null
         if (uri?.scheme != android.content.ContentResolver.SCHEME_CONTENT) {
             discardSideloadSelection()
             sideloadProblem = SideloadPackage.Problem.UNREADABLE
@@ -2267,12 +2285,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun readSideloadChoice(uri: Uri, restoring: SideloadPackage.Choice?) {
         selectedSideloadSource = null
+        rejectedZipName = null
+        sideloadPickerProblem = null
         sideloadProblem = null
         sideloadReselectRequired = false
         pendingSideloadReview = restoring
+        var reviewedName: String? = null
         documentLoads.readChecked("sideload", uri, { info, _, signal ->
             val display = WorkspaceImportNaming.sourceDisplayName(
                 info.name ?: getString(R.string.rev12_sideload_unnamed))
+            reviewedName = display
             val source = FirmwareSource.SafDocument(uri, display, info.bytes)
             try {
                 SideloadPackage.checkName(display)
@@ -2305,6 +2327,7 @@ class MainActivity : AppCompatActivity() {
                 return@readChecked
             }
             selectedSideloadSource = source
+            rejectedZipName = reviewedName.takeIf { problem != null }
             sideloadProblem = problem
             if (source != null) viewModel.log(getString(R.string.rev12_sideload_source_selected, source.displayName))
             else if (problem != null) viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(problem.label))
@@ -2322,6 +2345,7 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
+        rejectedZipName = savedInstanceState.getString("sideload.rejectedName")
         sideloadProblem = savedInstanceState.getString(STATE_SIDELOAD_ERROR)?.let { tag ->
             SideloadPackage.Problem.entries.find { it.name == tag }
         }
@@ -2352,6 +2376,8 @@ class MainActivity : AppCompatActivity() {
         selectedSideloadSource = null
         pendingSideloadReview = null
         sideloadReselectRequired = false
+        rejectedZipName = null
+        sideloadPickerProblem = null
         sideloadProblem = null
         updateSideloadSelectionUi()
     }
@@ -2373,13 +2399,23 @@ class MainActivity : AppCompatActivity() {
                     getString(R.string.layout_sideload_selected_details, "ZIP", size) else size
             }
         }
-        findViewById<TextView>(R.id.tvSideloadSelectedZip).apply {
-            text = detail
-            setTextColor(getColor(if (sideloadReselectRequired || sideloadProblem != null) R.color.log_warning else R.color.text_secondary))
-        }
+        val invalid = !checking && (sideloadReselectRequired || sideloadProblem != null)
+        val pickerIssue = !checking && sideloadPickerProblem != null
+        val feedback = listOfNotNull(detail, sideloadPickerProblem?.takeIf { pickerIssue }?.let { getString(it.label) })
+            .distinct().joinToString("\n")
+        findViewById<TextView>(R.id.tvSideloadSelectedZip).selectionFeedback(
+            feedback, if (invalid) R.string.selection_problem else if (pickerIssue) R.string.selection_picker_problem else null,
+            picker, rejectedZipName, severity = when {
+                invalid -> SelectionFeedbackSeverity.ERROR
+                pickerIssue && source != null -> SelectionFeedbackSeverity.WARNING
+                pickerIssue -> SelectionFeedbackSeverity.ERROR
+                checking -> SelectionFeedbackSeverity.CHECKING
+                else -> SelectionFeedbackSeverity.INFO
+            }
+        )
         findViewById<View>(R.id.btnClearSideloadSelection).apply {
             isVisible = source != null || checking || (sideloadPickerOpen && !discardOutstandingSideloadResult) ||
-                sideloadReselectRequired || sideloadProblem != null
+                sideloadPickerProblem != null || sideloadReselectRequired || sideloadProblem != null
             isEnabled = isVisible && viewModel.operationActive.value != true
         }
         val canStart = !sideloadPickerOpen && !checking && (source as? FirmwareSource.SafDocument)?.sideloadChoice != null && viewModel.operationActive.value != true &&
@@ -2458,6 +2494,7 @@ class MainActivity : AppCompatActivity() {
             sideloadZipLauncher.launch(intent)
         } catch (error: Exception) {
             sideloadPickerOpen = false
+            sideloadPickerProblem = FilePickerProblem.PICKER_UNAVAILABLE
             updateSideloadSelectionUi()
             viewModel.log(
                 DiagnosticLogPolicy.Level.ERROR,
@@ -2467,18 +2504,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readImageSelection(key: String, data: Intent?, ready: (FirmwareSource.SafDocument) -> Unit) {
+        documentLoads.cancel(key)
+        viewModel.clearQuickFlashSource()
+        quickReadProblem = null
         val uri = data?.data?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT } ?: run {
+            quickReadProblem = FilePickerProblem.NO_DOCUMENT
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev13_picker_no_document))
+            renderFlashActions()
             return
         }
-        if (key == "quick") {
-            findViewById<View>(R.id.btnQuickExecute).isEnabled = false
-            findViewById<TextView>(R.id.tvQuickSelectedImage).apply {
-                isVisible = true
-                setText(R.string.document_reading_metadata)
-            }
-        } else Toast.makeText(this, R.string.document_reading_metadata, Toast.LENGTH_SHORT).show()
-        documentLoads.read(key, uri) { metadata, grant ->
+        documentLoads.read(key, uri, failed = {
+            quickReadProblem = FilePickerProblem.UNREADABLE
+            renderFlashActions()
+        }) { metadata, grant ->
             if (!grant) viewModel.log(getString(R.string.rev24_source_transient))
             val name = WorkspaceImportNaming.sourceDisplayName(metadata.name ?: getString(R.string.rev13_unnamed_image))
             ready(FirmwareSource.SafDocument(uri, name, metadata.bytes))
@@ -2521,7 +2559,9 @@ class MainActivity : AppCompatActivity() {
     private fun registerMassImageLauncher() {
         massImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val uris = if (result.resultCode == Activity.RESULT_OK) listOfNotNull(result.data?.data) else emptyList()
-            onMassPickerResult(uris, batch = false)
+            if (result.resultCode == Activity.RESULT_OK && uris.isEmpty())
+                onMassPickerResult(uris, batch = false, missingDocument = true)
+            else onMassPickerResult(uris, batch = false)
         }
     }
 
@@ -2548,14 +2588,10 @@ class MainActivity : AppCompatActivity() {
                 viewModel.addFlashQueueSources(mapped)
             }
         }
-        val multipleDocuments = object : ActivityResultContracts.OpenMultipleDocuments() {
-            override fun createIntent(context: Context, input: Array<String>): Intent =
-                super.createIntent(context, input)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }
-        massBatchImageLauncher = registerForActivityResult(multipleDocuments) { uris ->
-            onMassPickerResult(uris, batch = true)
+        massBatchImageLauncher = registerForActivityResult(DocumentPickerContract(multiple = true)) { result ->
+            val uris = result.documents
+            if (result.malformed) onMassPickerResult(uris, batch = true, missingDocument = true)
+            else onMassPickerResult(uris, batch = true)
         }
     }
 
@@ -2589,19 +2625,27 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    private fun onMassPickerResult(uris: List<Uri>, batch: Boolean) {
+    private fun onMassPickerResult(uris: List<Uri>, batch: Boolean, missingDocument: Boolean = false) {
         val epoch = massPicker.drain(batch)
+        if (epoch == null || viewModel.operationActive.value == true) {
+            syncMassPickerControls()
+            return
+        }
+        if (missingDocument || uris.any { it.scheme != ContentResolver.SCHEME_CONTENT }) {
+            // Refuse the whole malformed selection rather than silently accepting a subset.
+            massPickerProblem = FilePickerProblem.NO_DOCUMENT
+        } else if (uris.isNotEmpty()) {
+            massPickerProblem = null
+            showMassMapping(MassFlashImageMappingDialog.create(uris.distinct(), massPartitionChoices(), epoch))
+        }
         syncMassPickerControls()
-        if (epoch == null || uris.isEmpty() || viewModel.operationActive.value == true) return
-        val documents = uris.distinct().filter { it.scheme == "content" }
-        if (documents.isEmpty()) return
-        showMassMapping(MassFlashImageMappingDialog.create(documents, massPartitionChoices(), epoch))
     }
 
     private fun startMassBatchImagePicker() {
         if (!admitMassPicker(batch = true)) return
         runCatching { massBatchImageLauncher.launch(arrayOf("*/*")) }.onFailure {
             massPicker.drain(batch = true)
+            massPickerProblem = FilePickerProblem.PICKER_UNAVAILABLE
             syncMassPickerControls()
             viewModel.log(getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
@@ -2620,6 +2664,7 @@ class MainActivity : AppCompatActivity() {
         renderFlashActions()
         runCatching { quickImageLauncher.launch(imageDocumentIntent()) }.onFailure {
             quickPickerOutstanding = false
+            quickReadProblem = FilePickerProblem.PICKER_UNAVAILABLE
             renderFlashActions()
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
@@ -2629,6 +2674,7 @@ class MainActivity : AppCompatActivity() {
         if (!admitMassPicker(batch = false)) return
         runCatching { massImageLauncher.launch(imageDocumentIntent()) }.onFailure {
             massPicker.drain(batch = false)
+            massPickerProblem = FilePickerProblem.PICKER_UNAVAILABLE
             syncMassPickerControls()
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
         }
@@ -4066,9 +4112,7 @@ class MainActivity : AppCompatActivity() {
             bindFirmwarePicker(imageButton, state.selection?.displayName, R.string.flash_rev7_choose_image)
             imageButton.isEnabled = !quickPickerOutstanding
             val selectedImage = findViewById<TextView>(R.id.tvQuickSelectedImage)
-            selectedImage.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            selectedImage.setTextColor(getColor(if (state.error != null) R.color.log_error else R.color.text_secondary))
-            selectedImage.text = when {
+            val detail = when {
                 documentLoads.loading("quick") -> getString(R.string.document_reading_metadata)
                 state.checking -> getString(R.string.rev24_source_checking)
                 state.error != null -> state.error
@@ -4081,9 +4125,20 @@ class MainActivity : AppCompatActivity() {
                     }) }).joinToString(" · ")
                 else -> ""
             }
-            selectedImage.isVisible = selectedImage.text.isNotEmpty()
+            val invalid = quickReadProblem != null || state.error != null
+            val pickerOnly = quickReadProblem == FilePickerProblem.PICKER_UNAVAILABLE && state.error == null
+            val feedback = listOfNotNull(detail.takeIf { it.isNotEmpty() }, quickReadProblem?.let { getString(it.label) })
+                .distinct().joinToString("\n")
+            selectedImage.selectionFeedback(feedback,
+                if (pickerOnly) R.string.selection_picker_problem else if (invalid) R.string.selection_problem else null,
+                imageButton, severity = when {
+                    pickerOnly && state.selection != null -> SelectionFeedbackSeverity.WARNING
+                    invalid -> SelectionFeedbackSeverity.ERROR
+                    state.checking || documentLoads.loading("quick") -> SelectionFeedbackSeverity.CHECKING
+                    else -> SelectionFeedbackSeverity.INFO
+                })
             findViewById<View>(R.id.btnQuickClearImage).apply {
-                isVisible = state.selection != null || state.checking || state.error != null || documentLoads.loading("quick") ||
+                isVisible = state.selection != null || state.checking || invalid || documentLoads.loading("quick") ||
                     (quickPickerOutstanding && !discardQuickPickerResult)
                 isEnabled = viewModel.operationActive.value != true
             }
@@ -4100,7 +4155,7 @@ class MainActivity : AppCompatActivity() {
             val draft = effectiveMassDraft(viewModel.currentFlashOperationDraft())
             massQueueUi.render(draft, viewModel.queueSourceState.value ?: QueueSourceState(),
                 showSlot = !aOnly, canExecute = canReviewMass() && reviewing?.isActive != true,
-                busy = viewModel.operationActive.value == true)
+                busy = viewModel.operationActive.value == true, pickerProblem = massPickerProblem)
         }
         fun review(block: suspend () -> Unit) {
             if (reviewing?.isActive == true) return
@@ -4120,6 +4175,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnQuickClearImage).setOnClickListener {
             if (viewModel.operationActive.value == true) return@setOnClickListener
             if (quickPickerOutstanding) discardQuickPickerResult = true
+            quickReadProblem = null
             documentLoads.cancel("quick")
             viewModel.clearQuickFlashSource()
             renderFlashActions()
@@ -4187,6 +4243,7 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton(R.string.stage5_mass_clear) { _, _ ->
                     if (viewModel.operationActive.value != true) {
                         massPicker.invalidate()
+                        massPickerProblem = null
                         syncMassPickerControls()
                         documentLoads.snapshotPending().keys.filter { it.startsWith("mass:") }.forEach(documentLoads::cancel)
                         viewModel.clearFlashQueueDraft()
@@ -4347,6 +4404,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { oneShotImageLauncher.launch(imageDocumentIntent()) }.onFailure {
             oneShotReview.reset()
             viewModel.log(DiagnosticLogPolicy.Level.ERROR, getString(R.string.rev11_picker_open_failed, it.message ?: it.javaClass.simpleName))
+            showToolImageError(getString(FilePickerProblem.PICKER_UNAVAILABLE.label))
         }
     }
 
@@ -4355,13 +4413,22 @@ class MainActivity : AppCompatActivity() {
             ActivityResultContracts.StartActivityForResult()) { result ->
             val request = oneShotReview.pending ?: return@register
             val uri = result.data?.data
-            if (result.resultCode != Activity.RESULT_OK || uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
+            if (result.resultCode != Activity.RESULT_OK) {
                 oneShotReview.reset()
+            } else if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
+                oneShotReview.reset()
+                if (!isFinishing && !isDestroyed && flashTransportReady() && activeFlashSession() === request.session)
+                    showToolImageError(getString(FilePickerProblem.NO_DOCUMENT.label))
             } else {
                 oneShotReview.reading = uri
                 readOneShotImage(request, uri)
             }
         }
+    }
+
+    private fun showToolImageError(detail: String) {
+        ConnectionUi(this).dialog().setMessage(detail).setPositiveButton(android.R.string.ok, null)
+            .showPanel(getString(R.string.selection_problem), R.drawable.ic_panel_warning)
     }
 
     private fun readOneShotImage(request: OneShotImageReview.Request, uri: Uri) {
@@ -4376,7 +4443,7 @@ class MainActivity : AppCompatActivity() {
             if (oneShotReview.pending === request) {
                 oneShotReview.reset()
                 viewModel.logFileOnly("SAF image metadata failed: ${error.javaClass.simpleName}")
-                Toast.makeText(this, R.string.saf_image_read_failed, Toast.LENGTH_LONG).show()
+                if (stillCurrent()) showToolImageError(getString(R.string.saf_image_read_failed))
             }
         }) { metadata, _ ->
             val name = WorkspaceImportNaming.sourceDisplayName(metadata.name ?: getString(R.string.rev13_unnamed_image))
@@ -4426,8 +4493,9 @@ class MainActivity : AppCompatActivity() {
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     viewModel.logFileOnly("SAF image review: ${error.javaClass.simpleName}: ${error.message}")
-                    Toast.makeText(this@MainActivity, getString(R.string.rev24_source_unavailable, name,
-                        error.localizedMessage ?: error.javaClass.simpleName), Toast.LENGTH_LONG).show()
+                    if (oneShotReview.pending === request && stillCurrent()) showToolImageError(
+                        getString(R.string.rev24_source_unavailable, name,
+                            error.localizedMessage ?: error.javaClass.simpleName))
                 } finally {
                     // Lifecycle cancellation during rotation leaves only the pending URI/peer
                     // for the replacement Activity; never restore a confirmation or a command.

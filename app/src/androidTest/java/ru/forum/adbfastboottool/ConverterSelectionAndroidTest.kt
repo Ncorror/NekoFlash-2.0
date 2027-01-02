@@ -112,10 +112,26 @@ class ConverterSelectionAndroidTest {
                 scenario.recreate()
                 scenario.onActivity {
                     expectEmpty(it)
-                    it.sparsePanel.changeMode(ImageTool.DECODE)
+                    it.sparsePanel.changeMode(ImageTool.ENCODE)
                     it.sparsePanel.select(Uri.fromFile(sparse))
                 }
-                until(scenario) { it.findViewById<TextView>(R.id.sparseSource).text.toString() == sparse.name }
+                until(scenario) { it.findViewById<View>(R.id.switchImageMode).visibility == View.VISIBLE }
+                scenario.recreate()
+                until(scenario) { it.findViewById<View>(R.id.switchImageMode).visibility == View.VISIBLE }
+                scenario.onActivity {
+                    assertEquals(sparse.name, it.findViewById<TextView>(R.id.sparseSource).text.toString())
+                    val feedback = it.findViewById<TextView>(R.id.sparseInfo)
+                    assertEquals(it.getString(R.string.image_sparse_input), feedback.text.toString())
+                    assertEquals(it.getColor(R.color.selection_error), feedback.currentTextColor)
+                    assertFalse(it.findViewById<View>(R.id.sparseConvert).isEnabled)
+                    assertTrue(it.findViewById<View>(R.id.switchImageMode).performClick())
+                }
+                until(scenario) { it.findViewById<View>(R.id.imageResultFields).visibility == View.VISIBLE }
+                scenario.onActivity {
+                    assertEquals(sparse.name, it.findViewById<TextView>(R.id.sparseSource).text.toString())
+                    assertEquals(View.GONE, it.findViewById<View>(R.id.switchImageMode).visibility)
+                    assertEquals(it.getColor(R.color.text_secondary), it.findViewById<TextView>(R.id.sparseInfo).currentTextColor)
+                }
             }
             // Closing the previous task correctly ends Welcome. Complete the same explicit
             // onboarding action as the first launch, then assert the fresh Main is actually shown.
@@ -123,6 +139,74 @@ class ConverterSelectionAndroidTest {
             // No instance-state bundle: a new launch must not resurrect the previous editor.
             ActivityScenario.launch(MainActivity::class.java).use { fresh -> fresh.onActivity { expectEmpty(it) } }
             original.forEach { (file, bytes) -> assertArrayEquals(bytes, file.readBytes()) }
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun rejectedArchiveNamedImgSurvivesRecreationAndClearAllowsReselection() {
+        instrumentation.runOnMainSync { OnboardingGate.complete() }
+        val dir = File(instrumentation.targetContext.cacheDir, "selection-" + java.util.UUID.randomUUID())
+        check(dir.mkdir())
+        try {
+            val archive = File(dir, "candidate-" + "long-name-".repeat(7) + ".img")
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("README.txt"))
+                zip.write("fixture".toByteArray(Charsets.UTF_8)); zip.closeEntry()
+            }
+            val original = archive.readBytes()
+            val valid = File(dir, "valid.img")
+            AndroidSparseImage.Writer(valid, 4096, 16L).use { it.fill(0x04030201, 16L); it.finish() }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.findViewById<View>(R.id.tabFastboot).performClick()
+                    activity.findViewById<View>(R.id.btnFastbootSectionTools).performClick()
+                    activity.sparsePanel.changeMode(ImageTool.DECODE)
+                    activity.sparsePanel.select(Uri.fromFile(archive))
+                }
+                fun awaitRejection() {
+                    until(scenario) { activity ->
+                        activity.findViewById<TextView>(R.id.sparseInfo).text.toString() == activity.getString(R.string.selection_zip)
+                    }
+                    scenario.onActivity { activity ->
+                        assertEquals(archive.name, activity.findViewById<TextView>(R.id.sparseSource).text.toString())
+                        assertTrue(activity.findViewById<View>(R.id.sparseInfo).isShown)
+                        assertEquals(View.GONE, activity.findViewById<View>(R.id.switchImageMode).visibility)
+                        assertEquals(View.GONE, activity.findViewById<View>(R.id.imageResultFields).visibility)
+                        assertFalse(activity.findViewById<View>(R.id.sparseConvert).isEnabled)
+                    }
+                }
+                awaitRejection()
+                scenario.recreate(); awaitRejection()
+                scenario.onActivity { activity ->
+                    val feedback = activity.findViewById<View>(R.id.sparseInfo)
+                    feedback.requestRectangleOnScreen(Rect(0, 0, feedback.width, feedback.height), true)
+                }
+                instrumentation.waitForIdleSync()
+                val shot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                try {
+                    val evidence = File(instrumentation.targetContext.filesDir, "ui-test-output").apply { check(isDirectory || mkdirs()) }
+                    File(evidence, "converter-rejected-archive.png").outputStream().use { out ->
+                        check(shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+                    }
+                } finally { shot.recycle() }
+                scenario.onActivity { activity ->
+                    assertTrue(activity.findViewById<View>(R.id.btnClearConverterSelection).performClick())
+                    expectEmpty(activity)
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    expectEmpty(activity)
+                    activity.sparsePanel.select(Uri.fromFile(valid))
+                }
+                until(scenario) { activity ->
+                    activity.findViewById<View>(R.id.imageResultFields).visibility == View.VISIBLE &&
+                        activity.findViewById<TextView>(R.id.sparseSource).text.toString() == valid.name
+                }
+                scenario.onActivity { activity ->
+                    assertEquals(View.GONE, activity.findViewById<View>(R.id.switchImageMode).visibility)
+                    assertTrue(activity.findViewById<EditText>(R.id.sparseOutput).isEnabled)
+                }
+            }
+            assertArrayEquals(original, archive.readBytes())
         } finally { dir.deleteRecursively() }
     }
 
