@@ -2,6 +2,20 @@
 
 **Updated:** 2 January 2027
 
+## Independent read pilot
+
+Reference [beta2.10](https://github.com/Ncorror/NekoFlash-2.0/commit/941d3bf754a857725f5b19f0ed3a60bb342db2ff) · [CI](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53275003809) · APK SHA-256 `815ac6eecc212fdd2d1b685aec56e4dfc17a72d7114f79eb0a0faeccec6e66ab`.
+
+Build with `./gradlew -PcandidateOnly :verifyPreviewModuleGraph :candidate:testDebugUnitTest :candidate:assembleDebug`.
+The original app is excluded. Both APKs compile the same read adapters from shared/read/java.
+Candidate owns a separate sandbox, journal and session. Its command box accepts only `:inventory` and
+`:inventory refresh` against a fixture. The document picker hashes a real local stream once.
+No USB, native payload, writes to targets, URI grant migration or automatic replay. Return to the
+reference APK to roll back. Candidate history and file access stay isolated.
+
+Acceptance pending CI and manual picker/rotation checks. Real USB read qualification and
+USBFS 16 KiB alignment remain separate. Kroka Edition stays frozen.
+
 ## Experimental development baseline
 
 The independent experimental history starts at [7aa8328](https://github.com/Ncorror/NekoFlash-2.0/commit/7aa8328abd7716d1dba08257ad86f41caeacfed7), with the exact tree of [beta2 main 98934821](https://github.com/Ncorror/NekoFlash-2.0/tree/989348217a6c1b428e73920d3e02f9e78780ef32). See the [architecture and parity inventory](ARCHITECTURE.md). The first preview CI is push-only, isolated by application ID and excludes signing and publishing. [Experimental CI #1](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53173503628) at `3df20315b7d4f5e0a850b01e210d523167de6c4d` passed all four jobs: 863 JVM tests, 49 installed tests each on API 26 and 34, 8 filesystem checks, zero Lint findings. API 34's first attempt stopped during instrumentation without test output; its retry on the same APK passed. [Preview tester kit](https://github.com/Ncorror/NekoFlash-2.0/actions/runs/53173503628/artifacts/18417358720), APK SHA-256 `5f5cc216644a426aa40b2953f88e7ebf1e867bb26e3972a8caa4a74d99437273`. No physical run.

@@ -1,0 +1,22 @@
+<resources>
+    <string name="heading">NekoFlash  /  Candidate</string>
+    <string name="note">Inventory uses a simulated Fastboot device. SHA-256 reads a file you select.</string>
+    <string name="inventory">Read demo partitions</string>
+    <string name="hash">Choose file for SHA-256</string>
+    <string name="submit">Run command</string>
+    <string name="cancel">Cancel</string>
+    <string name="hint">:inventory refresh</string>
+    <string name="no_file">Unable to open document</string>
+    <string name="busy">Another read is active</string>
+    <string name="invalid">Use :inventory or :inventory refresh</string>
+    <string name="idle">Ready</string>
+    <string name="restoring">Checking history…</string>
+    <string name="reading">Reading…</string>
+    <string name="history">Previous session · saved result</string>
+    <string name="stopping">Stopping…</string>
+    <string name="cancelled">Cancelled</string>
+    <string name="lost">Session lost</string>
+    <string name="failed">Read failed</string>
+    <string name="done">Read complete</string>
+    <string name="bytes">Bytes read · %1$d</string>
+</resources>

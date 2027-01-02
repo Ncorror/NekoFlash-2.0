@@ -31,6 +31,7 @@ def terminalPreview = System.getenv('NEKOFLASH_TERMINAL_PREVIEW') == 'true' ||
         providers.gradleProperty('terminalPreview').orNull == 'true'
 
 android {
+    sourceSets.main.java.srcDir(rootProject.file('shared/read/java'))
     namespace = 'ru.forum.adbfastboottool'
     compileSdk = 36
     ndkVersion = '27.2.12479018'

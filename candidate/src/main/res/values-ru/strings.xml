@@ -1,0 +1,22 @@
+<resources>
+    <string name="heading">NekoFlash  /  Candidate</string>
+    <string name="note">Инвентаризация использует имитатор Fastboot. SHA-256 читает выбранный тобой файл.</string>
+    <string name="inventory">Прочитать демо-разделы</string>
+    <string name="hash">Выбрать файл для SHA-256</string>
+    <string name="submit">Выполнить команду</string>
+    <string name="cancel">Отменить</string>
+    <string name="hint">:inventory refresh</string>
+    <string name="no_file">Не удалось открыть документ</string>
+    <string name="busy">Уже идёт чтение</string>
+    <string name="invalid">Введи :inventory или :inventory refresh</string>
+    <string name="idle">Готово</string>
+    <string name="restoring">Проверка истории…</string>
+    <string name="reading">Чтение…</string>
+    <string name="history">Предыдущий сеанс · запись журнала</string>
+    <string name="stopping">Остановка…</string>
+    <string name="cancelled">Отменено</string>
+    <string name="lost">Связь потеряна</string>
+    <string name="failed">Ошибка чтения</string>
+    <string name="done">Чтение завершено</string>
+    <string name="bytes">Прочитано байт · %1$d</string>
+</resources>

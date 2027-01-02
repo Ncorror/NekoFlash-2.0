@@ -109,6 +109,18 @@ jobs:
           ln -s "$PWD/build/terminal-tools/jniLibs/x86_64/libneko_busybox.so" "$QA_BIN/busybox"
           python3 tests/check_p1_qa_wget.py --trust-env NEKO_TLS_CA_FILE -- "$QA_BIN/busybox" wget
 
+      - name: Build and verify independent candidate without app
+        run: |
+          ./gradlew -PcandidateOnly :verifyPreviewModuleGraph :candidate:testDebugUnitTest :candidate:assembleDebug :candidate:assembleDebugAndroidTest :candidate:lintDebug --no-daemon --console=plain
+          python3 tests/check_candidate.py
+          cd candidate/build/outputs/apk
+          sha256sum debug/candidate-debug.apk androidTest/debug/candidate-debug-androidTest.apk > SHA256SUMS
+      - name: Upload independent candidate
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NekoFlash-Candidate-${{ github.sha }}
+          path: candidate/build/outputs/apk/
+          if-no-files-found: error
       - name: Kotlin JVM queue and diagnostic regression tests
         timeout-minutes: 15
         run: ./gradlew :verifyPreviewModuleGraph :engine:test :device:test :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
@@ -294,6 +306,10 @@ jobs:
         with:
           name: NekoFlash-${{ github.sha }}-android-test
           path: emulator-test-apk
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: NekoFlash-Candidate-${{ github.sha }}
+          path: emulator-candidate
       - name: Prepare emulator access and independent fsck tools
         run: |
           sudo chmod 666 /dev/kvm
@@ -321,6 +337,15 @@ jobs:
             python3 tests/collect_android_ui.py --output android-interface-ui
             python3 tests/verify_android_filesystems.py --output android-mkfs-images
             bash tests/stage31_process_death.sh "${{ env.DEV_PACKAGE }}"
+            adb shell am force-stop "${{ env.DEV_PACKAGE }}"
+            (cd emulator-candidate && sha256sum -c SHA256SUMS)
+            adb install emulator-candidate/debug/candidate-debug.apk
+            adb install emulator-candidate/androidTest/debug/candidate-debug-androidTest.apk
+            adb shell am instrument -w ru.forum.adbfastboottool.dev.candidate.test/androidx.test.runner.AndroidJUnitRunner | tee candidate-test.txt
+            grep -Fq 'OK (1 test)' candidate-test.txt
+            adb shell am force-stop ru.forum.adbfastboottool.dev.candidate
+            adb shell am start -W -n ru.forum.adbfastboottool.dev.candidate/ru.forum.adbfastboottool.candidate.CandidateActivity
+            python3 tests/check_candidate.py --restored
       # The filesystem regression creates thousands of 16 KiB parts.
       # Uploading them individually can hit artifact-service timeouts.
       # Keep the complete evidence, including partially produced failure logs,

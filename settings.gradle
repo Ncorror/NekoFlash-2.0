@@ -32,4 +32,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "NekoFlash"
-include(':app', ':engine', ':device')
+include(':candidate', ':engine', ':device')
+if (!providers.gradleProperty('candidateOnly').isPresent()) include(':app')

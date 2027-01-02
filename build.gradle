@@ -9,9 +9,11 @@ plugins {
 }
 
 // Inspect actual Gradle project dependencies, not spelling in build scripts.
-def previewModuleDependencies = [':app': [':device', ':engine'] as Set,
+def previewModuleDependencies = [':candidate': [':device', ':engine'] as Set,
+                                 ':app': [':device', ':engine'] as Set,
                                  ':device': [':engine'] as Set,
                                  ':engine': [] as Set]
+if (findProject(':app') == null) previewModuleDependencies.remove(':app')
 subprojects { module ->
     def expected = previewModuleDependencies[module.path]
     if (expected == null) return
@@ -24,7 +26,7 @@ subprojects { module ->
                     // hidden test classpaths (VariantDependenciesBuilder). This is not a
                     // module edge. Explicit implementation/testImplementation self-edges
                     // remain forbidden, as do all unexpected edges between projects.
-                    !(module.path == ':app' && module.plugins.hasPlugin('com.android.application') &&
+                    !((module.path in [':app', ':candidate']) && module.plugins.hasPlugin('com.android.application') &&
                         dependency.path == module.path && !configuration.visible &&
                         configuration.canBeResolved && !configuration.canBeConsumed &&
                         configuration.name ==~ /(?:debug|release)(?:UnitTest|AndroidTest)(?:Compile|Runtime)Classpath/)
@@ -32,7 +34,7 @@ subprojects { module ->
             } as Set
             assert actual == expected : "Incorrect project dependencies for ${module.path}: ${actual}"
             println "Preview module ${module.path} -> ${actual.sort()}"
-            if (module.path == ':app') return
+            if ((module.path in [':app', ':candidate'])) return
 
             assert module.plugins.hasPlugin('org.jetbrains.kotlin.jvm') : "${module.path} must remain a JVM module"
             assert !module.plugins.hasPlugin('com.android.library') && !module.plugins.hasPlugin('com.android.application') :

@@ -103,6 +103,43 @@ env:
   DEV_PACKAGE: ru.forum.adbfastboottool.dev.engine
   NEKOFLASH_ENGINE_PREVIEW: 'true'
 """
+    anchor = "      - name: Kotlin JVM queue and diagnostic regression tests\n"
+    assert jobs.count(anchor) == 1
+    extra = """      - name: Build and verify independent candidate without app
+        run: |
+          ./gradlew -PcandidateOnly :verifyPreviewModuleGraph :candidate:testDebugUnitTest :candidate:assembleDebug :candidate:assembleDebugAndroidTest :candidate:lintDebug --no-daemon --console=plain
+          python3 tests/check_candidate.py
+          cd candidate/build/outputs/apk
+          sha256sum debug/candidate-debug.apk androidTest/debug/candidate-debug-androidTest.apk > SHA256SUMS
+      - name: Upload independent candidate
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NekoFlash-Candidate-${{ github.sha }}
+          path: candidate/build/outputs/apk/
+          if-no-files-found: error
+"""
+    jobs = jobs.replace(anchor, extra + anchor)
+    anchor = "      - name: Prepare emulator access and independent fsck tools\n"
+    assert jobs.count(anchor) == 1
+    extra = """      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: NekoFlash-Candidate-${{ github.sha }}
+          path: emulator-candidate
+"""
+    jobs = jobs.replace(anchor, extra + anchor)
+    anchor = "            bash tests/stage31_process_death.sh \"${{ env.DEV_PACKAGE }}\"\n"
+    assert jobs.count(anchor) == 1
+    extra = """            adb shell am force-stop "${{ env.DEV_PACKAGE }}"
+            (cd emulator-candidate && sha256sum -c SHA256SUMS)
+            adb install emulator-candidate/debug/candidate-debug.apk
+            adb install emulator-candidate/androidTest/debug/candidate-debug-androidTest.apk
+            adb shell am instrument -w ru.forum.adbfastboottool.dev.candidate.test/androidx.test.runner.AndroidJUnitRunner | tee candidate-test.txt
+            grep -Fq 'OK (1 test)' candidate-test.txt
+            adb shell am force-stop ru.forum.adbfastboottool.dev.candidate
+            adb shell am start -W -n ru.forum.adbfastboottool.dev.candidate/ru.forum.adbfastboottool.candidate.CandidateActivity
+            python3 tests/check_candidate.py --restored
+"""
+    jobs = jobs.replace(anchor, anchor + extra)
     result = header + jobs
     for forbidden in ("secrets.", "environment:", "contents: write", "pages: write",
                       "workflow_dispatch:", "pull_request:", "gh release create", "git push",
